@@ -168,7 +168,7 @@ function normalizeTotals(row?: Partial<AiUsageTotals> | null): AiUsageTotals {
  * and aggregates quota/usage statistics for admins and readers.
  */
 export class AiUsageService {
-  constructor(private readonly db: Db) {
+  constructor(private readonly db: Pick<Db, 'get' | 'all' | 'run'>) {
     db.run(`
       CREATE TABLE IF NOT EXISTS ai_usage_logs (
         id TEXT PRIMARY KEY,
