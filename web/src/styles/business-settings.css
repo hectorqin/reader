@@ -33,3 +33,85 @@
 .business-settings .muted {
   line-height: 1.6;
 }
+.ai-usage-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
+  min-width: 0;
+}
+.ai-usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.ai-usage-head h3,
+.ai-usage-section h4 {
+  margin: 0;
+  font-size: var(--text-title);
+  color: var(--color-ink);
+}
+.ai-usage-section h4 {
+  font-size: var(--text-ui);
+  margin-bottom: var(--space-2);
+}
+.ai-usage-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ai-usage-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+.ai-usage-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-2);
+  min-width: 0;
+}
+.ai-usage-label,
+.ai-usage-sub {
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.ai-usage-value {
+  font-size: var(--text-title);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ai-usage-list {
+  display: grid;
+  gap: var(--space-1);
+}
+.ai-usage-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font-size: var(--text-label);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.ai-usage-err {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+.ai-usage-details summary {
+  cursor: pointer;
+  font-size: var(--text-ui);
+  color: var(--color-muted);
+  margin-bottom: var(--space-2);
+}

@@ -399,6 +399,7 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
             },
           },
         ],
+        usage: { prompt_tokens: 120, completion_tokens: 45, total_tokens: 165 },
       }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )) as typeof globalThis.fetch;
@@ -516,4 +517,46 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
   assert.equal(res2.statusCode, 200);
   assert.equal(JSON.parse(res2.body).newlyExtracted, 0);
   assert.equal(assetCalls.length, 2);
+
+  // Verify AI usage & token quota stats recorded both digest extractions
+  const usageRes = await app.inject({
+    method: 'GET',
+    url: '/api/v1/admin/ai/usage?days=7',
+    headers: auth,
+  });
+  assert.equal(usageRes.statusCode, 200);
+  const usageData = JSON.parse(usageRes.body);
+  assert.equal(usageData.today.requests, 2);
+  assert.equal(usageData.today.totalTokens, 330);
+  assert.equal(usageData.byFeature[0].feature, 'companion_digest');
+  assert.equal(usageData.byModel[0].model, 'test-model');
+
+  // Simulate upstream HTTP 429 rate-limit error and verify lastRateLimit + friendly message
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          type: 'usage_limit_reached',
+          message: 'The usage limit has been reached',
+          resets_in_seconds: 1800,
+        },
+      }),
+      { status: 429, headers: { 'content-type': 'application/json' } },
+    )) as typeof globalThis.fetch;
+
+  const limitedRes = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/summary',
+    headers: auth,
+    payload: { bookId: onlineBookId, chapterId: 'c99', content: '一段新的测试正文用于触发429统计。' },
+  });
+  assert.equal(limitedRes.statusCode, 502);
+  assert.match(limitedRes.body, /额度已达上限/);
+
+  const usageAfter429 = JSON.parse(
+    (await app.inject({ method: 'GET', url: '/api/v1/ai/usage?days=7', headers: auth })).body,
+  );
+  assert.equal(usageAfter429.today.rateLimitedCount, 1);
+  assert.equal(usageAfter429.lastRateLimit.model, 'test-model');
+  assert.ok(usageAfter429.lastRateLimit.resetsAt > Date.now());
 });

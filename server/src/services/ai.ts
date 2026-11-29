@@ -3,6 +3,7 @@ import type { Db } from '../db/index.ts';
 import type { BusinessValues } from './business-settings.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
 import type { FastifyBaseLogger } from 'fastify';
+import { AiUsageService, extractTokenUsage, parseUpstreamAiError, type AiUsageFeature } from './ai-usage.ts';
 
 export type AiConfig = BusinessValues['ai'];
 
@@ -159,7 +160,9 @@ export class AiService {
     db.run(
       `CREATE TABLE IF NOT EXISTS ai_scan_batches(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES ai_scan_jobs(id) ON DELETE CASCADE,batch INTEGER NOT NULL,path_count INTEGER NOT NULL,paths_json TEXT NOT NULL,raw TEXT,items_json TEXT NOT NULL,state TEXT NOT NULL,error TEXT,started_at INTEGER NOT NULL,finished_at INTEGER,UNIQUE(job_id,batch))`,
     );
+    this.usage = new AiUsageService(db);
   }
+  private readonly usage: AiUsageService;
   private readonly active = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private closing = false;
   recoverJobs(): void {
@@ -413,25 +416,91 @@ export class AiService {
     if (!c.baseUrl || !c.apiKey || !c.model) throw badRequest('AI 尚未完成配置');
     return c;
   }
-  private async chat(prompt: string, system: string, c: AiConfig, signal?: AbortSignal): Promise<string> {
+  private async chat(
+    prompt: string,
+    system: string,
+    c: AiConfig,
+    signal?: AbortSignal,
+    meta: { userId?: string; bookId?: string | null; feature?: AiUsageFeature } = {},
+  ): Promise<string> {
     const base = c.baseUrl.replace(/\/$/, '');
-    const response = await this.fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
-      body: JSON.stringify({
+    const started = Date.now();
+    const userId = meta.userId ?? 'system';
+    const feature = meta.feature ?? 'scan';
+    let response: Response;
+    try {
+      response = await this.fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
+        body: JSON.stringify({
+          model: c.model,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: prompt },
+          ],
+        }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
+      });
+    } catch (error) {
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
         model: c.model,
-        temperature: 0.2,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: prompt },
-        ],
-      }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
-    });
-    if (!response.ok) throw new AppError(502, 'AI_REQUEST_FAILED', `AI 请求失败（HTTP ${response.status}）`);
-    const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        status: 502,
+        errorCode: 'AI_CONNECTION_FAILED',
+        errorMessage: error instanceof Error ? error.message : 'connection failed',
+        elapsedMs: Date.now() - started,
+      });
+      throw error;
+    }
+    const elapsedMs = Date.now() - started;
+    if (!response.ok) {
+      const rawErr = await response.text().catch(() => '');
+      const parsed = parseUpstreamAiError(response.status, rawErr);
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
+        model: c.model,
+        status: response.status,
+        errorCode: parsed.code,
+        errorMessage: parsed.message,
+        resetsAt: parsed.resetsAt,
+        elapsedMs,
+      });
+      throw new AppError(502, 'AI_REQUEST_FAILED', parsed.message);
+    }
+    const body = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: Record<string, unknown>;
+    };
+    const tokens = extractTokenUsage(body);
     const text = body.choices?.[0]?.message?.content;
-    if (typeof text !== 'string' || !text.trim()) throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI 未返回有效内容');
+    if (typeof text !== 'string' || !text.trim()) {
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
+        model: c.model,
+        ...tokens,
+        status: 502,
+        errorCode: 'AI_EMPTY_RESPONSE',
+        errorMessage: 'AI 未返回有效内容',
+        elapsedMs,
+      });
+      throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI 未返回有效内容');
+    }
+    this.usage.record({
+      userId,
+      bookId: meta.bookId ?? null,
+      feature,
+      model: c.model,
+      ...tokens,
+      status: 200,
+      elapsedMs,
+    });
     return text.trim();
   }
   async models(baseUrl?: string, apiKey?: string) {
@@ -525,7 +594,7 @@ export class AiService {
     );
     if (hit) return { answer: hit.answer, cached: true };
     const { system, prompt } = assistPrompt(request, language);
-    const answer = await this.chat(prompt, system, c);
+    const answer = await this.chat(prompt, system, c, undefined, { userId, bookId, feature: 'assist' });
     this.db.run(
       'INSERT OR REPLACE INTO ai_assists(user_id,book_id,request_hash,answer,created_at) VALUES(?,?,?,?,?)',
       userId,
@@ -550,7 +619,17 @@ export class AiService {
       promptHash,
     );
     if (hit) return { summary: hit.summary, cached: true };
-    const summary = await this.chat(`${c.summaryPrompt}\n\n章节内容：\n${limited}`, '你是专业阅读助手。', c);
+    const summary = await this.chat(
+      `${c.summaryPrompt}\n\n章节内容：\n${limited}`,
+      '你是专业阅读助手。',
+      c,
+      undefined,
+      {
+        userId,
+        bookId,
+        feature: 'summary',
+      },
+    );
     this.db.run(
       'INSERT INTO ai_summaries(user_id,book_id,chapter_id,content_hash,prompt_hash,summary,created_at) VALUES(?,?,?,?,?,?,?)',
       userId,

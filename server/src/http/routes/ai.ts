@@ -8,6 +8,7 @@ import {
   COMPANION_ENTITY_CATEGORIES,
   type CompanionEntityCategory,
 } from '../../services/ai-companion.ts';
+import { AiUsageService } from '../../services/ai-usage.ts';
 import { BusinessSettingsReader } from '../../services/business-settings.ts';
 import { withSignal } from '../request-signal.ts';
 
@@ -15,6 +16,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
   const readAi = () => new BusinessSettingsReader(ctx.db).read('ai');
   const service = new AiService(ctx.db, readAi, app.log);
   const companion = new AiCompanionService(ctx, readAi, app.log);
+  const usage = new AiUsageService(ctx.db);
   const auth = authenticate(ctx),
     admin = async (req: any, reply: any) => {
       await auth(req, reply);
@@ -34,6 +36,19 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
     },
     async (req) => ({ models: await service.models(req.body?.baseUrl, req.body?.apiKey) }),
   );
+  // AI quota & token usage statistics (admin sees global stats; users see their own).
+  app.get('/api/v1/admin/ai/usage', { preHandler: admin }, async (req) => {
+    const query = req.query as Record<string, string | undefined>;
+    const rawDays = query.days ? Number.parseInt(query.days, 10) : 30;
+    const days = Number.isSafeInteger(rawDays) && rawDays >= 1 ? Math.min(365, rawDays) : 30;
+    return usage.summary({ days });
+  });
+  app.get('/api/v1/ai/usage', { preHandler: auth }, async (req) => {
+    const query = req.query as Record<string, string | undefined>;
+    const rawDays = query.days ? Number.parseInt(query.days, 10) : 30;
+    const days = Number.isSafeInteger(rawDays) && rawDays >= 1 ? Math.min(365, rawDays) : 30;
+    return usage.summary({ userId: currentUser(req).id, days });
+  });
   // What a reader may ask for, so the client can leave out a button that would only answer AI_DISABLED.
   app.get('/api/v1/ai/capabilities', { preHandler: auth }, async () => {
     const c = new BusinessSettingsReader(ctx.db).read('ai');

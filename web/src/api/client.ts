@@ -1133,6 +1133,11 @@ export class ReaderApi {
   async businessAiModels(values?: { baseUrl?: string; apiKey?: string }): Promise<string[]> {
     return (await this.call<{ models: string[] }>('/api/v1/admin/ai/models', 'POST', values ?? {})).models;
   }
+  async businessAiUsage(days = 30) {
+    return this.get<import('../ui/ai-usage-panel.tsx').AiUsageSummary>(
+      `/api/v1/admin/ai/usage?days=${encodeURIComponent(String(days))}`,
+    );
+  }
   /** What the server's AI can do for a reader; older servers answer 404. */
   async aiCapabilities(
     options: RequestOptions = {},

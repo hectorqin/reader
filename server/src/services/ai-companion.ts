@@ -9,6 +9,7 @@ import { correctedSearchText, htmlSearchText, plainSearchText } from './book-sea
 import { resolveProgressSectionIndex } from './mcp.ts';
 import type { AiConfig } from './ai.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
+import { AiUsageService, extractTokenUsage, parseUpstreamAiError, type AiUsageFeature } from './ai-usage.ts';
 
 export type CompanionEntityCategory = 'character' | 'item' | 'place' | 'organization' | 'term';
 
@@ -231,11 +232,14 @@ export function mergeCompanionGraph(digests: readonly ChapterDigestRecord[]): {
 }
 
 export class AiCompanionService {
+  private readonly usage: AiUsageService;
+
   constructor(
     private readonly ctx: AppContext,
     private readonly config: () => AiConfig,
     private readonly log?: Pick<FastifyBaseLogger, 'info' | 'warn' | 'error'>,
   ) {
+    this.usage = new AiUsageService(ctx.db);
     ctx.db.run(`
       CREATE TABLE IF NOT EXISTS ai_chapter_digests (
         book_id TEXT NOT NULL,
@@ -319,7 +323,16 @@ export class AiCompanionService {
       );
       if (cached) return false;
 
-      const extracted = await this.extractChapterDigest(book.title, item.title, seq, limited, c, signal);
+      const extracted = await this.extractChapterDigest(
+        userId,
+        bookId,
+        book.title,
+        item.title,
+        seq,
+        limited,
+        c,
+        signal,
+      );
       this.ctx.db.run(
         `INSERT OR REPLACE INTO ai_chapter_digests
          (book_id, section_seq, section_id, content_hash, model, digest_text, entities_json, relations_json, open_threads_json, created_at)
@@ -384,7 +397,16 @@ export class AiCompanionService {
         recap = hit.recap;
         recapCached = true;
       } else {
-        recap = await this.synthesizeRecap(book.title, uptoSeq, recentDigests, graph.openThreads, c, signal);
+        recap = await this.synthesizeRecap(
+          userId,
+          bookId,
+          book.title,
+          uptoSeq,
+          recentDigests,
+          graph.openThreads,
+          c,
+          signal,
+        );
         this.ctx.db.run(
           'INSERT OR REPLACE INTO ai_recaps(user_id, book_id, upto_seq, digest_hash, model, recap, created_at) VALUES(?,?,?,?,?,?,?)',
           userId,
@@ -663,6 +685,8 @@ export class AiCompanionService {
   }
 
   private async extractChapterDigest(
+    userId: string,
+    bookId: string,
     bookTitle: string,
     chapterTitle: string,
     seq: number,
@@ -685,7 +709,7 @@ export class AiCompanionService {
       '>>>',
     ].join('\n');
 
-    const raw = await this.chat(prompt, system, c, signal);
+    const raw = await this.chat(prompt, system, c, signal, { userId, bookId, feature: 'companion_digest' });
     const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
     try {
       const parsed = JSON.parse(cleaned) as {
@@ -731,6 +755,8 @@ export class AiCompanionService {
   }
 
   private async synthesizeRecap(
+    userId: string,
+    bookId: string,
     bookTitle: string,
     uptoSeq: number,
     digests: readonly ChapterDigestRecord[],
@@ -745,10 +771,16 @@ export class AiCompanionService {
       .join('\n');
     const threads = openThreads.length ? `\n当前未解伏笔：\n- ${openThreads.slice(0, 6).join('\n- ')}` : '';
     const prompt = `读者目前读到《${bookTitle}》第 ${uptoSeq + 1} 章。请仅基于以下已读章节摘要，整理一段连贯的“前情提要”（主线进展 + 关键人物当前处境 + 值得留意的伏笔）：\n\n${body}${threads}`;
-    return this.chat(prompt, system, c, signal);
+    return this.chat(prompt, system, c, signal, { userId, bookId, feature: 'companion_recap' });
   }
 
-  private async chat(prompt: string, system: string, c: AiConfig, signal?: AbortSignal): Promise<string> {
+  private async chat(
+    prompt: string,
+    system: string,
+    c: AiConfig,
+    signal?: AbortSignal,
+    meta: { userId?: string; bookId?: string | null; feature?: AiUsageFeature } = {},
+  ): Promise<string> {
     const base = c.baseUrl.replace(/\/$/, '');
     const url = `${base}/chat/completions`;
     let parsed: URL;
@@ -760,6 +792,9 @@ export class AiCompanionService {
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
       throw badRequest('请输入有效的 HTTP 或 HTTPS 地址');
     }
+    const started = Date.now();
+    const userId = meta.userId ?? 'system';
+    const feature = meta.feature ?? 'companion_digest';
     let response: Response;
     try {
       response = await fetch(url, {
@@ -778,12 +813,68 @@ export class AiCompanionService {
       });
     } catch (error) {
       this.log?.error({ err: error, url: parsed.origin + parsed.pathname }, 'ai companion request failed');
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
+        model: c.model,
+        status: 502,
+        errorCode: 'AI_CONNECTION_FAILED',
+        errorMessage: error instanceof Error ? error.message : 'connection failed',
+        elapsedMs: Date.now() - started,
+      });
       throw new AppError(502, 'AI_CONNECTION_FAILED', 'AI 连接失败或超时，请检查服务地址及网络');
     }
-    if (!response.ok) throw new AppError(502, 'AI_REQUEST_FAILED', `AI 请求失败（HTTP ${response.status}）`);
-    const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const elapsedMs = Date.now() - started;
+    if (!response.ok) {
+      const rawErr = await response.text().catch(() => '');
+      const errInfo = parseUpstreamAiError(response.status, rawErr);
+      this.log?.warn(
+        { status: response.status, code: errInfo.code, url: parsed.origin + parsed.pathname, elapsedMs },
+        'ai companion upstream error',
+      );
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
+        model: c.model,
+        status: response.status,
+        errorCode: errInfo.code,
+        errorMessage: errInfo.message,
+        resetsAt: errInfo.resetsAt,
+        elapsedMs,
+      });
+      throw new AppError(502, 'AI_REQUEST_FAILED', errInfo.message);
+    }
+    const body = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: Record<string, unknown>;
+    };
+    const tokens = extractTokenUsage(body);
     const text = body.choices?.[0]?.message?.content;
-    if (typeof text !== 'string' || !text.trim()) throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI 未返回有效内容');
+    if (typeof text !== 'string' || !text.trim()) {
+      this.usage.record({
+        userId,
+        bookId: meta.bookId ?? null,
+        feature,
+        model: c.model,
+        ...tokens,
+        status: 502,
+        errorCode: 'AI_EMPTY_RESPONSE',
+        errorMessage: 'AI 未返回有效内容',
+        elapsedMs,
+      });
+      throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI 未返回有效内容');
+    }
+    this.usage.record({
+      userId,
+      bookId: meta.bookId ?? null,
+      feature,
+      model: c.model,
+      ...tokens,
+      status: 200,
+      elapsedMs,
+    });
     return text.trim();
   }
 }
