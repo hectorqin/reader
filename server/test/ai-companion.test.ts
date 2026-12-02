@@ -51,7 +51,7 @@ async function makeNovelEpub() {
   );
   zip.file(
     'OEBPS/ch1.xhtml',
-    '<html><body><h1>第一章 初遇</h1><p>林默与苏清在青云宗拜师，两人是同门师兄妹，师父留下一枚来历不明的玉佩。</p></body></html>',
+    '<html><body><h1>第一章 初遇</h1><p><ruby>林<rt>りん</rt></ruby>默与苏清在<ruby>青<rp>(</rp><rt>せい</rt><rp>)</rp></ruby>云宗拜师，两人是同门师兄妹，师父留下一枚来历不明的玉佩。</p></body></html>',
   );
   zip.file(
     'OEBPS/ch2.xhtml',
@@ -250,6 +250,10 @@ test('spoiler-free AI companion enforces section_seq <= uptoSeq, caches digests/
     fullData.relations.find((r: { from: string; to: string }) => r.from === '林默' && r.to === '苏清')?.label,
     '宿敌',
   );
+  // Ruby readings must not leak into the chapter text sent to the model.
+  const chapterOnePrompt = calls.find((call) => call.user.includes('章节：第 1 章'))?.user ?? '';
+  assert.match(chapterOnePrompt, /林默与苏清在青云宗拜师/);
+  assert.doesNotMatch(chapterOnePrompt, /りん|せい|\(/);
 
   // Step B: Even though chapter 3 is ALREADY cached in ai_chapter_digests, querying at
   // sectionIndex = 0 MUST physically hide chapter 2 & chapter 3 (zero spoilers, zero re-extraction)!
@@ -403,6 +407,7 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
       }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )) as typeof globalThis.fetch;
+  const digestFetch = globalThis.fetch;
 
   const config = loadConfig();
   const db = openDatabase(config);
@@ -559,4 +564,65 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
   assert.equal(usageAfter429.today.rateLimitedCount, 1);
   assert.equal(usageAfter429.lastRateLimit.model, 'test-model');
   assert.ok(usageAfter429.lastRateLimit.resetsAt > Date.now());
+
+  // Digests written by an older text extractor (e.g. with ruby readings inlined) must not
+  // satisfy the online fast-path: the chapter is re-read once, an unchanged text keeps its
+  // digest (no model call), and a changed text is re-extracted.
+  globalThis.fetch = digestFetch;
+  db.run('UPDATE ai_chapter_digests SET text_version = 0 WHERE book_id = ?', onlineBookId);
+  db.run(
+    "UPDATE ai_chapter_digests SET content_hash = 'stale-with-ruby' WHERE book_id = ? AND section_seq = 0",
+    onlineBookId,
+  );
+  const upgraded = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 1, window: 2, backfill: true, generateRecap: false },
+  });
+  assert.equal(upgraded.statusCode, 200);
+  assert.equal(JSON.parse(upgraded.body).newlyExtracted, 1);
+  assert.equal(assetCalls.length, 4);
+  const afterUpgrade = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 1, window: 2, backfill: true, generateRecap: false },
+  });
+  assert.equal(JSON.parse(afterUpgrade.body).newlyExtracted, 0);
+  assert.equal(assetCalls.length, 4);
+
+  // Older-version digests that are not re-validated (chapter unreadable now, or outside the
+  // scanned window) are never served: not counted, not in the graph, not fed to a recap.
+  db.run('UPDATE ai_chapter_digests SET text_version = 0 WHERE book_id = ? AND section_seq = 0', onlineBookId);
+  const chapters = ctx.sources!.chapters as unknown as { asset: () => Promise<unknown> };
+  chapters.asset = async () => {
+    throw new Error('source offline');
+  };
+  const stale = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 0, window: 1, generateRecap: true },
+  });
+  assert.equal(stale.statusCode, 200);
+  const staleBody = JSON.parse(stale.body);
+  assert.equal(staleBody.coveredChapters, 0);
+  // The unreadable chapter stays uncached so a later backfill can retry it.
+  assert.equal(staleBody.uncachedChapters, 1);
+  assert.equal(staleBody.hasMoreBackfill, true);
+  assert.equal(staleBody.newlyExtracted, 0);
+  assert.deepEqual(staleBody.entities, []);
+  assert.equal(staleBody.recap, '');
+  const current = JSON.parse(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/companion',
+        headers: auth,
+        payload: { bookId: onlineBookId, sectionIndex: 1, window: 1, generateRecap: false },
+      })
+    ).body,
+  );
+  assert.equal(current.coveredChapters, 1);
 });

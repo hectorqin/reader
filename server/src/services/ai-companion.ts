@@ -5,7 +5,7 @@ import type { AssetPayload, ContentItem, Manifest } from '../indexer/formats/ind
 import { FilePublications } from '../publications/files.ts';
 import { BookViewModes } from './book-view-modes.ts';
 import { ReadingOverrideService } from './reading-overrides.ts';
-import { correctedSearchText, htmlSearchText, plainSearchText } from './book-search.ts';
+import { sectionReadableText } from './book-search.ts';
 import { resolveProgressSectionIndex } from './mcp.ts';
 import type { AiConfig } from './ai.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
@@ -96,6 +96,14 @@ interface DigestRow {
 const DEFAULT_WINDOW = 8;
 const MAX_WINDOW = 20;
 const DIGEST_CHAPTER_CHAR_LIMIT = 12_000;
+/**
+ * Version of the chapter text extraction behind `ai_chapter_digests`. Bump it
+ * whenever extraction changes (1: ruby annotations removed). Only current
+ * digests are read or reused by the online-chapter fast-path; an older digest
+ * whose chapter text hashes the same is re-marked current (no model call) the
+ * next time its chapter is scanned, otherwise it is re-extracted.
+ */
+const DIGEST_TEXT_VERSION = 1;
 
 /**
  * Chronologically folds per-chapter extracted entities, relations, and open plot
@@ -256,6 +264,11 @@ export class AiCompanionService {
       )
     `);
     ctx.db.run('CREATE INDEX IF NOT EXISTS idx_ai_digests_book_seq ON ai_chapter_digests(book_id, model, section_seq)');
+    // Additive: digests written before this column existed get 0 and no longer
+    // satisfy the online-chapter fast-path (see DIGEST_TEXT_VERSION).
+    if (!ctx.db.all<{ name: string }>('PRAGMA table_info(ai_chapter_digests)').some((c) => c.name === 'text_version')) {
+      ctx.db.run('ALTER TABLE ai_chapter_digests ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0');
+    }
     ctx.db.run(`
       CREATE TABLE IF NOT EXISTS ai_recaps (
         user_id TEXT NOT NULL,
@@ -292,6 +305,10 @@ export class AiCompanionService {
 
     let newlyExtracted = 0;
     let scannedToStart = false;
+    // Chapters scanned in this call whose text could not be read (source offline,
+    // unsupported, too large). Unlike chapters too short to digest, they stay
+    // "uncached" so the client can offer another backfill later.
+    const unreadable = new Set<number>();
 
     const isChapters = this.ctx.sources?.chapters.has(bookId) ?? false;
 
@@ -302,15 +319,17 @@ export class AiCompanionService {
       // chapter & model is already digested in ai_chapter_digests.
       if (isChapters) {
         const existing = this.ctx.db.get<{ digest_text: string }>(
-          'SELECT digest_text FROM ai_chapter_digests WHERE book_id = ? AND section_seq = ? AND section_id = ? AND model = ?',
+          'SELECT digest_text FROM ai_chapter_digests WHERE book_id = ? AND section_seq = ? AND section_id = ? AND model = ? AND text_version = ?',
           bookId,
           seq,
           item.href,
           c.model,
+          DIGEST_TEXT_VERSION,
         );
         if (existing) return false;
       }
       const text = await this.tryLoadSectionText(userId, bookId, book.format, item, overrides, signal);
+      if (text === null) unreadable.add(seq);
       if (!text || text.trim().length < 20) return false;
       const limited = text.slice(0, Math.min(c.maxInputChars, DIGEST_CHAPTER_CHAR_LIMIT));
       const contentHash = sha256(limited);
@@ -321,7 +340,18 @@ export class AiCompanionService {
         contentHash,
         c.model,
       );
-      if (cached) return false;
+      if (cached) {
+        // Same text under the current extractor: mark it current so the fast-path applies again.
+        this.ctx.db.run(
+          'UPDATE ai_chapter_digests SET text_version = ? WHERE book_id = ? AND section_seq = ? AND content_hash = ? AND model = ?',
+          DIGEST_TEXT_VERSION,
+          bookId,
+          seq,
+          contentHash,
+          c.model,
+        );
+        return false;
+      }
 
       const extracted = await this.extractChapterDigest(
         userId,
@@ -335,8 +365,8 @@ export class AiCompanionService {
       );
       this.ctx.db.run(
         `INSERT OR REPLACE INTO ai_chapter_digests
-         (book_id, section_seq, section_id, content_hash, model, digest_text, entities_json, relations_json, open_threads_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (book_id, section_seq, section_id, content_hash, model, digest_text, entities_json, relations_json, open_threads_json, created_at, text_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         bookId,
         seq,
         item.href,
@@ -347,6 +377,7 @@ export class AiCompanionService {
         JSON.stringify(extracted.relations),
         JSON.stringify(extracted.openThreads),
         Date.now(),
+        DIGEST_TEXT_VERSION,
       );
       newlyExtracted += 1;
       return true;
@@ -371,8 +402,11 @@ export class AiCompanionService {
     // Physical spoiler-free SQL boundary: NEVER select section_seq > uptoSeq.
     const digests = this.readCachedDigests(bookId, c.model, uptoSeq, manifest.items);
     const graph = mergeCompanionGraph(digests);
-    const uncachedChapters = scannedToStart ? 0 : Math.max(0, uptoSeq + 1 - digests.length);
-    const hasMoreBackfill = !scannedToStart && uncachedChapters > 0;
+    const digested = new Set(digests.map((d) => d.sectionSeq));
+    const uncachedChapters = scannedToStart
+      ? [...unreadable].filter((seq) => !digested.has(seq)).length
+      : Math.max(0, uptoSeq + 1 - digests.length);
+    const hasMoreBackfill = uncachedChapters > 0;
 
     let recap = '';
     let recapCached = false;
@@ -564,11 +598,12 @@ export class AiCompanionService {
     const rows = this.ctx.db.all<DigestRow>(
       `SELECT section_seq, section_id, digest_text, entities_json, relations_json, open_threads_json, created_at
        FROM ai_chapter_digests
-       WHERE book_id = ? AND model = ? AND section_seq <= ?
+       WHERE book_id = ? AND model = ? AND section_seq <= ? AND text_version = ?
        ORDER BY section_seq ASC, created_at DESC`,
       bookId,
       model,
       uptoSeq,
+      DIGEST_TEXT_VERSION,
     );
     // Keep only the newest record per section_seq.
     const seen = new Set<number>();
@@ -663,11 +698,7 @@ export class AiCompanionService {
       }
       if (!payload.data || payload.data.length > 8 * 1024 * 1024) return null;
       const raw = payload.data.toString('utf8');
-      return correctedSearchText(
-        /html|xml/i.test(payload.contentType) ? htmlSearchText(raw) : plainSearchText(raw),
-        item.href,
-        overrides,
-      );
+      return sectionReadableText(raw, payload.contentType, item.href, overrides);
     } catch (error) {
       if (signal?.aborted) throw error;
       this.log?.warn({ err: error, bookId, href: item.href }, 'ai companion failed to load section text');
