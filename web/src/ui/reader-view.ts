@@ -1732,13 +1732,14 @@ export class ReaderView {
    */
   private syncPageTrim(): void {
     const line = this.lineHeight();
+    const page = this.pageHeight();
+    const trim = line > 0 ? page - Math.floor(page / line) * line : 0;
+    this.syncImageCap(page - trim);
     if (line <= 0) {
       this.trimApplied = null;
       this.host.style.removeProperty('--reader-page-trim');
       return;
     }
-    const page = this.pageHeight();
-    const trim = page - Math.floor(page / line) * line;
     // Only when it *changes*, and that is not an optimisation — it is what stops a loop.
     // The trim is applied to the host, and the host has a `ResizeObserver` on it (see
     // `attachResizeObserver`) which restores the offset; a write on every call therefore
@@ -1750,6 +1751,22 @@ export class ReaderView {
     if (this.trimApplied !== null && Math.abs(this.trimApplied - trim) < 0.5) return;
     this.trimApplied = trim;
     this.host.style.setProperty('--reader-page-trim', `${trim}px`);
+  }
+
+  /**
+   * Caps a picture at the height of one page (`--reader-image-max-block`, shadow.ts).
+   *
+   * The stylesheet's fallback is `100vh`, and the page is shorter than the viewport by
+   * the reader's bars and insets — so a plate sized to the screen was taller than the
+   * column it sat in and was cut across two or three pages, visible on only one of
+   * them (#747). The height comes from `pageHeight` minus the trim, both of which are
+   * independent of the images, so resizing a picture cannot feed back into it.
+   */
+  private syncImageCap(height: number): void {
+    if (this.doc.layout === 'fixed') return;
+    const value = `${Math.max(1, Math.floor(height))}px`;
+    if (this.host.style.getPropertyValue('--reader-image-max-block') !== value)
+      this.host.style.setProperty('--reader-image-max-block', value);
   }
 
   /**
@@ -1815,13 +1832,43 @@ export class ReaderView {
    * a line short still shows whole lines.
    */
   private lineHeight(): number {
-    const lines = this.lineBoxes();
+    const lines = this.textLines();
     let smallest = Number.POSITIVE_INFINITY;
     for (let i = 1; i < lines.length; i += 1) {
       const gap = lines[i]!.top - lines[i - 1]!.top;
-      if (gap > 0.5 && gap < smallest) smallest = gap;
+      // Two boxes on the *same* line (a superscript, a span in a larger size) are a few
+      // pixels apart; the next line is at least most of a text box further down.
+      if (gap > 0.5 && gap > lines[i - 1]!.height * 0.5 && gap < smallest) smallest = gap;
     }
     return Number.isFinite(smallest) ? smallest : 0;
+  }
+
+  /**
+   * The rectangles of the chapter's *text*, for measuring the line grid.
+   *
+   * Text only, not the block boxes `lineBoxes` also reports. On a page that is a
+   * picture there are no lines, and the gaps between the image's fragments and its
+   * wrappers are not a line height: they move when the trim moves the column, the
+   * trim is computed from them, and the page flickered between trims for as long as
+   * it was open (#747). Ruby annotations (`rt`/`rp`) sit half a line above their base
+   * text and are left out for the same reason.
+   */
+  private textLines(): Array<{ top: number; height: number }> {
+    const root = this.host.flow.firstElementChild;
+    const lines: Array<{ top: number; height: number }> = [];
+    if (!root) return lines;
+    const range = document.createRange();
+    if (typeof range.getClientRects !== 'function') return lines;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.nodeValue?.trim()) continue;
+      if (node.parentElement?.closest('rt, rp, script, style, [data-reader-mark]')) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects())
+        if (rect.height > 0) lines.push({ top: rect.top, height: rect.height });
+    }
+    lines.sort((a, b) => a.top - b.top);
+    return lines;
   }
 
   /**

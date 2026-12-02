@@ -169,6 +169,28 @@ describe('EPUB loading', () => {
     expect(joined).toContain('text-indent:2em');
   });
 
+  it('inlines @import chains from the archive instead of leaving them to the site root (#747)', async () => {
+    const bytes = await makeEpub({
+      chapters: [{ id: 'c1', href: 'ch1.xhtml', title: '一' }],
+      styles: [
+        {
+          path: 'styles/book-style.css',
+          css: '@import "style-reset.css";\n@import url(base/style-standard.css) screen;\n@import "missing.css";\n@import "book-style.css";\n.own{color:red}',
+        },
+        { path: 'styles/style-reset.css', css: 'html{margin:0}' },
+        { path: 'styles/base/style-standard.css', css: '.fit{height:100%;background:url(../../i/bg.png)}' },
+      ],
+    });
+    const { doc } = await loadBook(ctx(bytes, 'book.epub'));
+    // The imported files are applied once, where they are imported, not again on their own.
+    expect(doc.styles).toHaveLength(1);
+    const css = doc.styles[0]!;
+    expect(css).toContain('html{margin:0}');
+    expect(css).toContain('@media screen {\n.fit{height:100%;background:url(reader-res:OEBPS/i/bg.png)}\n}');
+    expect(css.indexOf('html{margin:0}')).toBeLessThan(css.indexOf('.own{color:red}'));
+    expect(css).not.toMatch(/@import/);
+  });
+
   it('rewrites image references inside chapter markup', async () => {
     const bytes = await makeEpub({
       chapters: [
