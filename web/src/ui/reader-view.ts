@@ -9,7 +9,7 @@ import { bookPercentage, formatLocator, LOCATOR_OFFSET_ROUNDING_ERROR, parseLoca
 import { collectSpokenChunks, type SpokenChunk } from '../render/tts-text.ts';
 import { adoptWindow } from '../formats/windowed.ts';
 import { BOOK_RESOURCE_MARKER, chapterRefFromLink } from '../formats/book-resource.ts';
-import { anchorRange, selectedAnchor, type TextAnchor } from './text-anchor.ts';
+import { anchorRange, readingText, selectedAnchor, type TextAnchor } from './text-anchor.ts';
 import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 
@@ -843,8 +843,14 @@ export class ReaderView {
     const element = node instanceof Element ? node : node?.parentElement;
     const block = element?.closest('p, li, blockquote, dd, td, div, section');
     if (!block || block === this.host.flow || !this.host.flow.contains(block)) return '';
-    const text = (block.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const text = readingText(block).replace(/\s+/g, ' ').trim();
     return text.length <= limit ? text : '';
+  }
+
+  /** The selected text without ruby annotations, as a reader reads it; the raw quote if the range is gone. */
+  readingQuote(anchor: TextAnchor): string {
+    const range = anchorRange(this.host.flow, anchor);
+    return (range && readingText(range.cloneContents())) || anchor.quote;
   }
 
   /** Plain text of the currently rendered chapter (pierces Shadow DOM, skips overlays/styles). */
@@ -855,7 +861,7 @@ export class ReaderView {
     let lastBlock: Element | null = null;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || parent.closest('script, style, noscript, template, [data-reader-mark]')) continue;
+      if (!parent || parent.closest('script, style, noscript, template, rt, rp, [data-reader-mark]')) continue;
       const text = node.nodeValue ?? '';
       if (!text.trim()) continue;
       const block = parent.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, dd, dt, td, th, div, section');
