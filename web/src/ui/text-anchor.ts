@@ -27,9 +27,52 @@ export function textNodes(root: Node): Text[] {
  */
 export function readingText(root: Node): string {
   return textNodes(root)
-    .filter((node) => !node.parentElement?.closest('rt,rp'))
+    .filter((node) => !isRubyAnnotation(node))
     .map((node) => node.data)
     .join('');
+}
+
+function isRubyAnnotation(node: Text): boolean {
+  return !!node.parentElement?.closest('rt,rp');
+}
+
+/**
+ * Text to match against, kept in two coordinate systems: `full` is what anchors count
+ * in (every text node, ruby annotations included), `reading` is what a reader reads
+ * (annotations dropped). `offsets[i]` is where `reading[i]` sits in `full`; null when
+ * the two are the same text.
+ */
+export interface ReadingMap {
+  full: string;
+  reading: string;
+  offsets: number[] | null;
+}
+
+export function readingMap(nodes: readonly Text[]): ReadingMap {
+  const full: string[] = [],
+    reading: string[] = [];
+  let offsets: number[] | null = null,
+    length = 0,
+    readingLength = 0;
+  for (const node of nodes) {
+    full.push(node.data);
+    if (isRubyAnnotation(node)) {
+      if (!offsets) offsets = Array.from({ length: readingLength }, (_, i) => i);
+    } else {
+      reading.push(node.data);
+      readingLength += node.length;
+      if (offsets) for (let i = 0; i < node.length; i++) offsets.push(length + i);
+    }
+    length += node.length;
+  }
+  const text = full.join('');
+  return { full: text, reading: offsets ? reading.join('') : text, offsets };
+}
+
+/** Maps a [start, end) match in `reading` onto the `full` text anchors count in. */
+export function fullSpan(map: ReadingMap, start: number, end: number): [number, number] {
+  if (!map.offsets || end <= start) return [start, end];
+  return [map.offsets[start]!, map.offsets[end - 1]! + 1];
 }
 
 export function anchorFor(sectionId: string, text: string, start: number, end: number): TextAnchor {
@@ -164,22 +207,41 @@ export function searchableText(html: string, markup = true): string {
     .join('');
 }
 
+/** Like searchableText, but matchable without ruby annotations (漢字<rt>かんじ</rt>を finds 漢字を). */
+export function searchableReading(html: string): ReadingMap {
+  return readingMap(textNodes(new DOMParser().parseFromString(html, 'text/html').body));
+}
+
 export interface SearchHit {
   title: string;
   excerpt: string;
   anchor: TextAnchor;
 }
-export function findText(sectionId: string, title: string, text: string, query: string, limit = 200): SearchHit[] {
+/**
+ * Finds `query` in a section. Plain text (e.g. a PDF page) is matched as is; a
+ * ReadingMap is matched on its ruby-free reading text while anchors stay in full-text
+ * coordinates, so 「魔法」 finds <ruby>魔<rt>ま</rt></ruby><ruby>法<rt>ほう</rt></ruby>.
+ */
+export function findText(
+  sectionId: string,
+  title: string,
+  text: string | ReadingMap,
+  query: string,
+  limit = 200,
+): SearchHit[] {
   const result: SearchHit[] = [];
   if (!query.trim()) return result;
-  let start = text.indexOf(query);
+  const map: ReadingMap = typeof text === 'string' ? { full: text, reading: text, offsets: null } : text;
+  const reading = map.reading;
+  let start = reading.indexOf(query);
   while (start >= 0 && result.length < limit) {
+    const [from, to] = fullSpan(map, start, start + query.length);
     result.push({
       title,
-      excerpt: text.slice(Math.max(0, start - 35), start + query.length + 65),
-      anchor: anchorFor(sectionId, text, start, start + query.length),
+      excerpt: reading.slice(Math.max(0, start - 35), start + query.length + 65),
+      anchor: anchorFor(sectionId, map.full, from, to),
     });
-    start = text.indexOf(query, start + Math.max(1, query.length));
+    start = reading.indexOf(query, start + Math.max(1, query.length));
   }
   return result;
 }

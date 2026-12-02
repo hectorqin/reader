@@ -54,7 +54,7 @@ import { flushSync } from 'react-dom';
 import { ReaderChrome, type ChromeState, type ChromeTocEntry } from './reader-chrome.tsx';
 import { OFFLINE_FILE, PublicationCache, publicationScope } from '../store/publications.ts';
 import { ReadingTools, type SearchSection } from './reading-tools.tsx';
-import { decodeAnchor, encodeAnchor, searchableText, type TextAnchor } from './text-anchor.ts';
+import { decodeAnchor, encodeAnchor, searchableReading, type ReadingMap, type TextAnchor } from './text-anchor.ts';
 import { AnnotationPopover, type AnnotationTarget } from './annotation-popover.tsx';
 import { newId } from '../core/id.ts';
 import { htmlToText, isTextOnlyMarkup, textToChapterHtml } from '../formats/segments.ts';
@@ -453,6 +453,7 @@ export class ReaderScreen {
                   sync={this.options.sync}
                   manifest={this.manifest}
                   selection={this.toolsSelection}
+                  readingQuote={(anchor) => this.readingQuote(anchor)}
                   locator={this.view?.position()?.locator ?? ''}
                   chapterTitle={this.view?.position()?.chapterTitle ?? ''}
                   returnLocator={this.toolsReturn}
@@ -622,7 +623,7 @@ export class ReaderScreen {
     const anchor = this.annotation?.anchor;
     if (!anchor) return;
     // Ruby annotations (<rt>) stay out of what the model sees: 漢字<rt>かんじ</rt> is 漢字.
-    const quote = this.view?.readingQuote(anchor) || anchor.quote;
+    const quote = this.readingQuote(anchor);
     const context = this.view?.passageAround(anchor) || `${anchor.prefix}${anchor.quote}${anchor.suffix}`;
     this.assist = { anchor, quote, context };
     this.annotation = null;
@@ -656,7 +657,7 @@ export class ReaderScreen {
         bookId: book.id,
         type: 'note',
         locator: encodeAnchor(assist.anchor),
-        text: assist.anchor.quote,
+        text: assist.quote,
         comment,
         color: '#ffd54f',
         ...(chapterTitle !== undefined ? { chapterTitle } : {}),
@@ -1196,7 +1197,8 @@ export class ReaderScreen {
         bookId: this.book.id,
         type,
         locator: encodeAnchor(anchor),
-        text: anchor.quote,
+        // The quote as read (no ruby annotations); the locator keeps full-text offsets.
+        text: this.readingQuote(anchor),
         comment,
         color,
         ...(chapterTitle !== undefined ? { chapterTitle } : {}),
@@ -1214,10 +1216,13 @@ export class ReaderScreen {
     this.paintNotes();
   }
 
-  private searchText(html: string, sectionId: string): string {
+  private readingQuote(anchor: TextAnchor): string {
+    return this.view?.readingQuote(anchor) || anchor.quote;
+  }
+  private searchText(html: string, sectionId: string): ReadingMap {
     const root = new DOMParser().parseFromString(html, 'text/html').body;
     applyCorrections(root, sectionId, this.overrides);
-    return searchableText(root.innerHTML);
+    return searchableReading(root.innerHTML);
   }
   private async *searchSections(signal: AbortSignal): AsyncGenerator<SearchSection> {
     const doc = this.doc,
