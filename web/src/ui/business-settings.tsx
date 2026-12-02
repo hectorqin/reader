@@ -3,6 +3,7 @@ import { FloatingNotice } from './floating-notice.tsx';
 import { Callout } from './toolkit.tsx';
 import { Select as ThemedSelect } from './select.tsx';
 import { ConfirmSheet } from './sheet.tsx';
+import { AiUsagePanel, type AiUsageSummary } from './ai-usage-panel.tsx';
 import '../styles/business-settings.css';
 import type { ChangeEvent, ReactNode } from 'react';
 
@@ -10,6 +11,7 @@ export interface SettingsTransport {
   businessSettingsRequest<T>(path?: string, method?: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   businessTtsPreview(values: Record<string, unknown>, voice: string): Promise<Blob>;
   businessAiModels?(values?: { baseUrl?: string; apiKey?: string }): Promise<string[]>;
+  businessAiUsage?(days?: number): Promise<AiUsageSummary>;
 }
 interface SettingsView {
   group: string;
@@ -341,6 +343,9 @@ export function BusinessSettings({
             />
           )}
           {selected === 'ai' && models.length > 0 && <p className="muted">可用模型：{models.join('、')}</p>}
+          {selected === 'ai' && api.businessAiUsage && (
+            <AiUsagePanel load={(days) => api.businessAiUsage!(days)} Select={Select} />
+          )}
           {selected === 'tts' && (
             <div className="user-manager-form">
               <label>
