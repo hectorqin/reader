@@ -96,8 +96,10 @@ function sectionSearchSource(raw: string, contentType: string): SearchSource {
  * Applies personal corrections on the annotated full text (the coordinates
  * their anchors were recorded in) and keeps the ruby ranges aligned: ranges
  * before the replaced span stay, later ones shift, overlapping ones are
- * clipped to their untouched parts. A replacement entirely inside one
- * annotation stays annotation text.
+ * clipped to their untouched parts. The replacement takes the annotation state
+ * of the first replaced character, matching the client, which deletes the
+ * range and inserts the replacement at its start (inside that `<rt>`/`<rp>`
+ * text node when the range starts in one).
  */
 export function correctedSearchSource(
   source: SearchSource,
@@ -117,24 +119,33 @@ export function correctedSearchSource(
         if (start < 0 || text.indexOf(anchor.quote, start + 1) >= 0) continue;
       }
     }
-    const stop = start + anchor.quote.length,
-      delta = replacement.length - anchor.quote.length;
+    const stop = start + anchor.quote.length;
     text = text.slice(0, start) + replacement + text.slice(stop);
-    if (ruby.length) ruby = shiftRuby(ruby, start, stop, delta);
+    if (ruby.length) ruby = shiftRuby(ruby, start, stop, replacement.length);
   }
   return { text, ruby };
 }
-function shiftRuby(ruby: Array<[number, number]>, start: number, stop: number, delta: number) {
-  const out: Array<[number, number]> = [];
+function shiftRuby(ruby: Array<[number, number]>, start: number, stop: number, length: number) {
+  const delta = length - (stop - start),
+    pieces: Array<[number, number]> = [];
+  let annotated = false;
   for (const [a, b] of ruby) {
-    if (b <= start) out.push([a, b]);
-    else if (a >= stop) out.push([a + delta, b + delta]);
-    else if (a <= start && stop <= b) {
-      if (b + delta > a) out.push([a, b + delta]);
-    } else {
-      if (a < start) out.push([a, start]);
-      if (b > stop) out.push([stop + delta, b + delta]);
+    if (a <= start && start < b) annotated = true;
+    if (b <= start) pieces.push([a, b]);
+    else if (a >= stop) pieces.push([a + delta, b + delta]);
+    else {
+      if (a < start) pieces.push([a, start]);
+      if (b > stop) pieces.push([stop + delta, b + delta]);
     }
+  }
+  if (annotated) pieces.push([start, start + length]);
+  pieces.sort((x, y) => x[0] - y[0]);
+  const out: Array<[number, number]> = [];
+  for (const piece of pieces) {
+    if (piece[1] <= piece[0]) continue;
+    const last = out.at(-1);
+    if (last && last[1] >= piece[0]) last[1] = Math.max(last[1], piece[1]);
+    else out.push(piece);
   }
   return out;
 }

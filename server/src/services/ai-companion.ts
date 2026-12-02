@@ -96,6 +96,13 @@ interface DigestRow {
 const DEFAULT_WINDOW = 8;
 const MAX_WINDOW = 20;
 const DIGEST_CHAPTER_CHAR_LIMIT = 12_000;
+/**
+ * Version of the chapter text extraction behind `ai_chapter_digests`. Bump it
+ * whenever extraction changes (1: ruby annotations removed). Local books are
+ * re-validated by `content_hash` anyway; this keeps the online-chapter
+ * fast-path from reusing digests made from differently extracted text.
+ */
+const DIGEST_TEXT_VERSION = 1;
 
 /**
  * Chronologically folds per-chapter extracted entities, relations, and open plot
@@ -256,6 +263,11 @@ export class AiCompanionService {
       )
     `);
     ctx.db.run('CREATE INDEX IF NOT EXISTS idx_ai_digests_book_seq ON ai_chapter_digests(book_id, model, section_seq)');
+    // Additive: digests written before this column existed get 0 and no longer
+    // satisfy the online-chapter fast-path (see DIGEST_TEXT_VERSION).
+    if (!ctx.db.all<{ name: string }>('PRAGMA table_info(ai_chapter_digests)').some((c) => c.name === 'text_version')) {
+      ctx.db.run('ALTER TABLE ai_chapter_digests ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0');
+    }
     ctx.db.run(`
       CREATE TABLE IF NOT EXISTS ai_recaps (
         user_id TEXT NOT NULL,
@@ -302,11 +314,12 @@ export class AiCompanionService {
       // chapter & model is already digested in ai_chapter_digests.
       if (isChapters) {
         const existing = this.ctx.db.get<{ digest_text: string }>(
-          'SELECT digest_text FROM ai_chapter_digests WHERE book_id = ? AND section_seq = ? AND section_id = ? AND model = ?',
+          'SELECT digest_text FROM ai_chapter_digests WHERE book_id = ? AND section_seq = ? AND section_id = ? AND model = ? AND text_version = ?',
           bookId,
           seq,
           item.href,
           c.model,
+          DIGEST_TEXT_VERSION,
         );
         if (existing) return false;
       }
@@ -321,7 +334,18 @@ export class AiCompanionService {
         contentHash,
         c.model,
       );
-      if (cached) return false;
+      if (cached) {
+        // Same text under the current extractor: mark it current so the fast-path applies again.
+        this.ctx.db.run(
+          'UPDATE ai_chapter_digests SET text_version = ? WHERE book_id = ? AND section_seq = ? AND content_hash = ? AND model = ?',
+          DIGEST_TEXT_VERSION,
+          bookId,
+          seq,
+          contentHash,
+          c.model,
+        );
+        return false;
+      }
 
       const extracted = await this.extractChapterDigest(
         userId,
@@ -335,8 +359,8 @@ export class AiCompanionService {
       );
       this.ctx.db.run(
         `INSERT OR REPLACE INTO ai_chapter_digests
-         (book_id, section_seq, section_id, content_hash, model, digest_text, entities_json, relations_json, open_threads_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (book_id, section_seq, section_id, content_hash, model, digest_text, entities_json, relations_json, open_threads_json, created_at, text_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         bookId,
         seq,
         item.href,
@@ -347,6 +371,7 @@ export class AiCompanionService {
         JSON.stringify(extracted.relations),
         JSON.stringify(extracted.openThreads),
         Date.now(),
+        DIGEST_TEXT_VERSION,
       );
       newlyExtracted += 1;
       return true;

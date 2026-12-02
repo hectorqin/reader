@@ -407,6 +407,7 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
       }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )) as typeof globalThis.fetch;
+  const digestFetch = globalThis.fetch;
 
   const config = loadConfig();
   const db = openDatabase(config);
@@ -563,4 +564,31 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
   assert.equal(usageAfter429.today.rateLimitedCount, 1);
   assert.equal(usageAfter429.lastRateLimit.model, 'test-model');
   assert.ok(usageAfter429.lastRateLimit.resetsAt > Date.now());
+
+  // Digests written by an older text extractor (e.g. with ruby readings inlined) must not
+  // satisfy the online fast-path: the chapter is re-read once, an unchanged text keeps its
+  // digest (no model call), and a changed text is re-extracted.
+  globalThis.fetch = digestFetch;
+  db.run('UPDATE ai_chapter_digests SET text_version = 0 WHERE book_id = ?', onlineBookId);
+  db.run(
+    "UPDATE ai_chapter_digests SET content_hash = 'stale-with-ruby' WHERE book_id = ? AND section_seq = 0",
+    onlineBookId,
+  );
+  const upgraded = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 1, window: 2, backfill: true, generateRecap: false },
+  });
+  assert.equal(upgraded.statusCode, 200);
+  assert.equal(JSON.parse(upgraded.body).newlyExtracted, 1);
+  assert.equal(assetCalls.length, 4);
+  const afterUpgrade = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 1, window: 2, backfill: true, generateRecap: false },
+  });
+  assert.equal(JSON.parse(afterUpgrade.body).newlyExtracted, 0);
+  assert.equal(assetCalls.length, 4);
 });
