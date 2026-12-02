@@ -1,4 +1,4 @@
-import { textNodes } from './text-anchor.ts';
+import { fullSpan, readingMap, textNodes } from './text-anchor.ts';
 
 export interface GlossaryTermRef {
   key: string;
@@ -76,8 +76,12 @@ export function findGlossaryRanges(
 ): Array<{ term: GlossaryTermRef; range: Range }> {
   const nodes = textNodes(root);
   if (!nodes.length || !terms.length) return [];
-  const text = nodes.map((n) => n.data).join('');
-  const spans = findGlossaryMatchSpans(text, terms);
+  // Terms are matched as read (ruby annotations dropped), then mapped back onto the text nodes.
+  const map = readingMap(nodes);
+  const spans = findGlossaryMatchSpans(map.reading, terms).map((span) => {
+    const [start, end] = fullSpan(map, span.start, span.end);
+    return { ...span, start, end };
+  });
   if (!spans.length) return [];
 
   const doc = root.ownerDocument!;
