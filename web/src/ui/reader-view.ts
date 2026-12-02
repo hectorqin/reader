@@ -9,7 +9,7 @@ import { bookPercentage, formatLocator, parseLocator } from './locator.ts';
 import { collectSpokenChunks, type SpokenChunk } from '../render/tts-text.ts';
 import { adoptWindow } from '../formats/windowed.ts';
 import { BOOK_RESOURCE_MARKER, chapterRefFromLink } from '../formats/book-resource.ts';
-import { anchorRange, selectedAnchor, type TextAnchor } from './text-anchor.ts';
+import { anchorRange, readingText, selectedAnchor, type TextAnchor } from './text-anchor.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 
 export interface ReaderViewOptions {
@@ -839,8 +839,14 @@ export class ReaderView {
     const element = node instanceof Element ? node : node?.parentElement;
     const block = element?.closest('p, li, blockquote, dd, td, div, section');
     if (!block || block === this.host.flow || !this.host.flow.contains(block)) return '';
-    const text = (block.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const text = readingText(block).replace(/\s+/g, ' ').trim();
     return text.length <= limit ? text : '';
+  }
+
+  /** The selected text without ruby annotations, as a reader reads it; the raw quote if the range is gone. */
+  readingQuote(anchor: TextAnchor): string {
+    const range = anchorRange(this.host.flow, anchor);
+    return (range && readingText(range.cloneContents())) || anchor.quote;
   }
 
   showTextAnchor(anchor: TextAnchor): boolean {

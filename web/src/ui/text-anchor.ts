@@ -20,6 +20,18 @@ export function textNodes(root: Node): Text[] {
   return nodes;
 }
 
+/**
+ * The text a reader actually reads under `root`: ruby annotations (<rt>/<rp>) are
+ * dropped so 漢字<rt>かんじ</rt> reads 漢字. Only for text handed elsewhere (e.g. to a
+ * model); anchor offsets keep counting every text node so saved notes still resolve.
+ */
+export function readingText(root: Node): string {
+  return textNodes(root)
+    .filter((node) => !node.parentElement?.closest('rt,rp'))
+    .map((node) => node.data)
+    .join('');
+}
+
 export function anchorFor(sectionId: string, text: string, start: number, end: number): TextAnchor {
   return {
     sectionId,

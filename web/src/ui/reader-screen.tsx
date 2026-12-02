@@ -257,7 +257,7 @@ export class ReaderScreen {
   /** Whether the server offers the AI 选区助手; unknown and old servers are "no". */
   private assistAvailable = false;
   /** The passage the AI sheet is open on. */
-  private assist: { anchor: TextAnchor; context: string } | null = null;
+  private assist: { anchor: TextAnchor; quote: string; context: string } | null = null;
   private toolsSelection: TextAnchor | null = null;
   private toolsReturn = '';
   private preview: SpeechEngine | null = null;
@@ -367,7 +367,7 @@ export class ReaderScreen {
               {this.assist && (
                 <AiAssistSheet
                   key={encodeAnchor(this.assist.anchor)}
-                  quote={this.assist.anchor.quote}
+                  quote={this.assist.quote}
                   ask={(action, question) => this.askAi(action, question)}
                   keep={(comment) => this.keepAnswer(comment)}
                   onClose={() => {
@@ -574,8 +574,10 @@ export class ReaderScreen {
   private openAssist(): void {
     const anchor = this.annotation?.anchor;
     if (!anchor) return;
+    // Ruby annotations (<rt>) stay out of what the model sees: 漢字<rt>かんじ</rt> is 漢字.
+    const quote = this.view?.readingQuote(anchor) || anchor.quote;
     const context = this.view?.passageAround(anchor) || `${anchor.prefix}${anchor.quote}${anchor.suffix}`;
-    this.assist = { anchor, context };
+    this.assist = { anchor, quote, context };
     this.annotation = null;
     this.patch({});
   }
@@ -584,11 +586,11 @@ export class ReaderScreen {
     const book = this.book,
       assist = this.assist;
     if (!book || !assist) throw new Error('阅读器已关闭');
-    const { anchor, context } = assist;
+    const { quote, context } = assist;
     const result = await this.options.api.aiAssist(book.id, {
       action,
-      text: anchor.quote,
-      ...(context !== anchor.quote ? { context } : {}),
+      text: quote,
+      ...(context !== quote ? { context } : {}),
       ...(question ? { question } : {}),
     });
     return result.answer;

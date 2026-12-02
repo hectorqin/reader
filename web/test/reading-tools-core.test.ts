@@ -11,6 +11,7 @@ import {
   encodeAnchor,
   decodeAnchor,
   findText,
+  readingText,
   searchableText,
 } from '../src/ui/text-anchor.ts';
 import { OFFLINE_FILE, PublicationCache } from '../src/store/publications.ts';
@@ -51,6 +52,16 @@ describe('navigation and text anchors', () => {
     expect(anchorRange(root, { ...hits[0]!.anchor, start: 90, prefix: '不存在', suffix: '不存在' })).toBeNull();
     const spanning = anchorFor('s', searchableText(root.innerHTML), 2, 6);
     expect(anchorRange(root, spanning)?.toString()).toBe('词语结尾');
+  });
+  it('reads ruby base text without its annotations while anchors keep counting them', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p>今日は<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>を<ruby>読<rt>よ</rt></ruby>む</p>';
+    const text = searchableText(root.innerHTML);
+    expect(text).toBe('今日は漢字(かんじ)を読よむ');
+    const anchor = anchorFor('s', text, 3, 13);
+    const range = anchorRange(root, anchor)!;
+    expect(readingText(range.cloneContents())).toBe('漢字を読');
+    expect(readingText(root)).toBe('今日は漢字を読む');
   });
   it('captures a browser selection and relocates a unique quote after edits', () => {
     const root = document.createElement('div');
