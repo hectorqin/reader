@@ -305,6 +305,10 @@ export class AiCompanionService {
 
     let newlyExtracted = 0;
     let scannedToStart = false;
+    // Chapters scanned in this call whose text could not be read (source offline,
+    // unsupported, too large). Unlike chapters too short to digest, they stay
+    // "uncached" so the client can offer another backfill later.
+    const unreadable = new Set<number>();
 
     const isChapters = this.ctx.sources?.chapters.has(bookId) ?? false;
 
@@ -325,6 +329,7 @@ export class AiCompanionService {
         if (existing) return false;
       }
       const text = await this.tryLoadSectionText(userId, bookId, book.format, item, overrides, signal);
+      if (text === null) unreadable.add(seq);
       if (!text || text.trim().length < 20) return false;
       const limited = text.slice(0, Math.min(c.maxInputChars, DIGEST_CHAPTER_CHAR_LIMIT));
       const contentHash = sha256(limited);
@@ -397,8 +402,11 @@ export class AiCompanionService {
     // Physical spoiler-free SQL boundary: NEVER select section_seq > uptoSeq.
     const digests = this.readCachedDigests(bookId, c.model, uptoSeq, manifest.items);
     const graph = mergeCompanionGraph(digests);
-    const uncachedChapters = scannedToStart ? 0 : Math.max(0, uptoSeq + 1 - digests.length);
-    const hasMoreBackfill = !scannedToStart && uncachedChapters > 0;
+    const digested = new Set(digests.map((d) => d.sectionSeq));
+    const uncachedChapters = scannedToStart
+      ? [...unreadable].filter((seq) => !digested.has(seq)).length
+      : Math.max(0, uptoSeq + 1 - digests.length);
+    const hasMoreBackfill = uncachedChapters > 0;
 
     let recap = '';
     let recapCached = false;

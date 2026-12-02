@@ -608,6 +608,9 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
   assert.equal(stale.statusCode, 200);
   const staleBody = JSON.parse(stale.body);
   assert.equal(staleBody.coveredChapters, 0);
+  // The unreadable chapter stays uncached so a later backfill can retry it.
+  assert.equal(staleBody.uncachedChapters, 1);
+  assert.equal(staleBody.hasMoreBackfill, true);
   assert.equal(staleBody.newlyExtracted, 0);
   assert.deepEqual(staleBody.entities, []);
   assert.equal(staleBody.recap, '');

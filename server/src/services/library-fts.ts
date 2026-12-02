@@ -148,21 +148,25 @@ export class LibraryFtsService {
       newlyIndexed = res.indexed;
     }
 
-    const allowedIds = this.resolveAllowedBookIds(userId, options.bookIds);
-    if (allowedIds.length === 0) {
+    const visibleIds = this.resolveAllowedBookIds(userId, options.bookIds);
+    if (visibleIds.length === 0) {
       return { query, indexedBooks: 0, newlyIndexed, hits: [] };
     }
 
-    const placeholders = allowedIds.map(() => '?').join(',');
-    const indexedBooks =
-      this.ctx.db.get<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM book_fts_state WHERE book_id IN (${placeholders})`,
-        ...allowedIds,
-      )?.n ?? 0;
-
+    // Only books indexed by the current text extractor are searched; rows left by an
+    // older one (e.g. with inlined ruby readings) wait until the book is re-indexed.
+    const allowedIds = this.ctx.db
+      .all<{ book_id: string }>(
+        `SELECT book_id FROM book_fts_state WHERE text_version = ? AND book_id IN (${visibleIds.map(() => '?').join(',')})`,
+        FTS_TEXT_VERSION,
+        ...visibleIds,
+      )
+      .map((r) => r.book_id);
+    const indexedBooks = allowedIds.length;
     if (indexedBooks === 0) {
       return { query, indexedBooks: 0, newlyIndexed, hits: [] };
     }
+    const placeholders = allowedIds.map(() => '?').join(',');
 
     // FTS5 trigram handles queries >= 3 chars via index; shorter CJK/word queries fall back to instr().
     const useMatch = this.ftsAvailable && query.length >= 3;

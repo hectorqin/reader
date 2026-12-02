@@ -438,4 +438,21 @@ test('MCP reading tools, spoiler protection, notes sync, resources and prompts',
   assert.equal(ftsRebuiltData.newlyIndexed, 1);
   assert.equal(ftsRebuiltData.hits.length, 1);
   assert.doesNotMatch(ftsRebuiltData.hits[0].excerpt, /りん/);
+
+  // Without (or before) re-indexing, rows from an older extractor are never searched.
+  ctx.db.run(
+    "UPDATE book_fts SET content = '林りん默在第一章提出了 Raft 领导りーだー者选举协议。' WHERE section_seq = 0",
+  );
+  ctx.db.run('UPDATE book_fts_state SET text_version = 0');
+  for (const query of ['林りん默', 'りーだー']) {
+    const stale = await rpc(token, {
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'tools/call',
+      params: { name: 'search_library_content', arguments: { query, autoIndex: false } },
+    });
+    const staleData = JSON.parse(stale.json.result.content[0].text);
+    assert.equal(staleData.indexedBooks, 0);
+    assert.deepEqual(staleData.hits, []);
+  }
 });
