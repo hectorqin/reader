@@ -591,4 +591,35 @@ test('AI companion backfill fetches unfetched online chapters on demand via sour
   });
   assert.equal(JSON.parse(afterUpgrade.body).newlyExtracted, 0);
   assert.equal(assetCalls.length, 4);
+
+  // Older-version digests that are not re-validated (chapter unreadable now, or outside the
+  // scanned window) are never served: not counted, not in the graph, not fed to a recap.
+  db.run('UPDATE ai_chapter_digests SET text_version = 0 WHERE book_id = ? AND section_seq = 0', onlineBookId);
+  const chapters = ctx.sources!.chapters as unknown as { asset: () => Promise<unknown> };
+  chapters.asset = async () => {
+    throw new Error('source offline');
+  };
+  const stale = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/companion',
+    headers: auth,
+    payload: { bookId: onlineBookId, sectionIndex: 0, window: 1, generateRecap: true },
+  });
+  assert.equal(stale.statusCode, 200);
+  const staleBody = JSON.parse(stale.body);
+  assert.equal(staleBody.coveredChapters, 0);
+  assert.equal(staleBody.newlyExtracted, 0);
+  assert.deepEqual(staleBody.entities, []);
+  assert.equal(staleBody.recap, '');
+  const current = JSON.parse(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/companion',
+        headers: auth,
+        payload: { bookId: onlineBookId, sectionIndex: 1, window: 1, generateRecap: false },
+      })
+    ).body,
+  );
+  assert.equal(current.coveredChapters, 1);
 });

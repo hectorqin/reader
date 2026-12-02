@@ -98,9 +98,10 @@ const MAX_WINDOW = 20;
 const DIGEST_CHAPTER_CHAR_LIMIT = 12_000;
 /**
  * Version of the chapter text extraction behind `ai_chapter_digests`. Bump it
- * whenever extraction changes (1: ruby annotations removed). Local books are
- * re-validated by `content_hash` anyway; this keeps the online-chapter
- * fast-path from reusing digests made from differently extracted text.
+ * whenever extraction changes (1: ruby annotations removed). Only current
+ * digests are read or reused by the online-chapter fast-path; an older digest
+ * whose chapter text hashes the same is re-marked current (no model call) the
+ * next time its chapter is scanned, otherwise it is re-extracted.
  */
 const DIGEST_TEXT_VERSION = 1;
 
@@ -589,11 +590,12 @@ export class AiCompanionService {
     const rows = this.ctx.db.all<DigestRow>(
       `SELECT section_seq, section_id, digest_text, entities_json, relations_json, open_threads_json, created_at
        FROM ai_chapter_digests
-       WHERE book_id = ? AND model = ? AND section_seq <= ?
+       WHERE book_id = ? AND model = ? AND section_seq <= ? AND text_version = ?
        ORDER BY section_seq ASC, created_at DESC`,
       bookId,
       model,
       uptoSeq,
+      DIGEST_TEXT_VERSION,
     );
     // Keep only the newest record per section_seq.
     const seen = new Set<number>();
