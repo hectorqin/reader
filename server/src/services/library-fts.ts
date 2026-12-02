@@ -3,7 +3,7 @@ import type { AssetPayload, ContentItem, Manifest } from '../indexer/formats/ind
 import { FilePublications } from '../publications/files.ts';
 import { BookViewModes } from './book-view-modes.ts';
 import { ReadingOverrideService } from './reading-overrides.ts';
-import { correctedSearchText, htmlSearchText, plainSearchText } from './book-search.ts';
+import { sectionReadableText } from './book-search.ts';
 import { resolveProgressSectionIndex } from './mcp.ts';
 import { badRequest } from '../lib/errors.ts';
 
@@ -34,6 +34,12 @@ interface FtsRow {
 const MAX_AUTO_INDEX_BOOKS = 10;
 const MAX_CHAPTERS_PER_BOOK_INDEX = 500;
 const MAX_SEARCH_HITS = 50;
+/**
+ * Version of the text extraction behind `book_fts.content`. Bump it whenever
+ * extraction changes (1: ruby annotations removed) so indexed books are rebuilt
+ * on their next search even though their `content_hash` is unchanged.
+ */
+const FTS_TEXT_VERSION = 1;
 
 /**
  * Lazy SQLite FTS5 full-text index across books.
@@ -55,6 +61,10 @@ export class LibraryFtsService {
         indexed_at INTEGER NOT NULL
       )
     `);
+    // Additive: rows written before this column existed get 0 and are re-indexed.
+    if (!ctx.db.all<{ name: string }>('PRAGMA table_info(book_fts_state)').some((c) => c.name === 'text_version')) {
+      ctx.db.run('ALTER TABLE book_fts_state ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0');
+    }
     let hasFts = false;
     try {
       ctx.db.run(`
@@ -103,11 +113,11 @@ export class LibraryFtsService {
       }
       const row = this.ctx.db.get<{ content_hash: string }>('SELECT content_hash FROM books WHERE id = ?', book.id);
       if (!row) continue;
-      const state = this.ctx.db.get<{ content_hash: string }>(
-        'SELECT content_hash FROM book_fts_state WHERE book_id = ?',
+      const state = this.ctx.db.get<{ content_hash: string; text_version: number }>(
+        'SELECT content_hash, text_version FROM book_fts_state WHERE book_id = ?',
         book.id,
       );
-      if (state && state.content_hash === row.content_hash) {
+      if (state && state.content_hash === row.content_hash && state.text_version === FTS_TEXT_VERSION) {
         skipped += 1;
         continue;
       }
@@ -256,16 +266,18 @@ export class LibraryFtsService {
         stmt.run(bookId, entry.seq, entry.href, entry.title, entry.text);
       }
       this.ctx.db.run(
-        `INSERT INTO book_fts_state(book_id, content_hash, chapter_count, indexed_at)
-         VALUES(?, ?, ?, ?)
+        `INSERT INTO book_fts_state(book_id, content_hash, chapter_count, indexed_at, text_version)
+         VALUES(?, ?, ?, ?, ?)
          ON CONFLICT(book_id) DO UPDATE SET
            content_hash = excluded.content_hash,
            chapter_count = excluded.chapter_count,
-           indexed_at = excluded.indexed_at`,
+           indexed_at = excluded.indexed_at,
+           text_version = excluded.text_version`,
         bookId,
         contentHash,
         extracted.length,
         Date.now(),
+        FTS_TEXT_VERSION,
       );
     });
     return extracted.length;
@@ -318,11 +330,7 @@ export class LibraryFtsService {
       }
       if (!payload.data || payload.data.length > 8 * 1024 * 1024) return null;
       const raw = payload.data.toString('utf8');
-      return correctedSearchText(
-        /html|xml/i.test(payload.contentType) ? htmlSearchText(raw) : plainSearchText(raw),
-        item.href,
-        overrides,
-      );
+      return sectionReadableText(raw, payload.contentType, item.href, overrides);
     } catch {
       return null;
     } finally {

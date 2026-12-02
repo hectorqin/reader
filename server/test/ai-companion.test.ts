@@ -51,7 +51,7 @@ async function makeNovelEpub() {
   );
   zip.file(
     'OEBPS/ch1.xhtml',
-    '<html><body><h1>第一章 初遇</h1><p>林默与苏清在青云宗拜师，两人是同门师兄妹，师父留下一枚来历不明的玉佩。</p></body></html>',
+    '<html><body><h1>第一章 初遇</h1><p><ruby>林<rt>りん</rt></ruby>默与苏清在<ruby>青<rp>(</rp><rt>せい</rt><rp>)</rp></ruby>云宗拜师，两人是同门师兄妹，师父留下一枚来历不明的玉佩。</p></body></html>',
   );
   zip.file(
     'OEBPS/ch2.xhtml',
@@ -250,6 +250,10 @@ test('spoiler-free AI companion enforces section_seq <= uptoSeq, caches digests/
     fullData.relations.find((r: { from: string; to: string }) => r.from === '林默' && r.to === '苏清')?.label,
     '宿敌',
   );
+  // Ruby readings must not leak into the chapter text sent to the model.
+  const chapterOnePrompt = calls.find((call) => call.user.includes('章节：第 1 章'))?.user ?? '';
+  assert.match(chapterOnePrompt, /林默与苏清在青云宗拜师/);
+  assert.doesNotMatch(chapterOnePrompt, /りん|せい|\(/);
 
   // Step B: Even though chapter 3 is ALREADY cached in ai_chapter_digests, querying at
   // sectionIndex = 0 MUST physically hide chapter 2 & chapter 3 (zero spoilers, zero re-extraction)!

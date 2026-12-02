@@ -57,7 +57,7 @@ async function makeMultiChapterEpub() {
   );
   zip.file(
     'OEBPS/ch1.xhtml',
-    '<html><body><h1>第一章 复制与共识</h1><p>林默在第一章提出了 Raft 领导者选举协议。</p></body></html>',
+    '<html><body><h1>第一章 复制与共识</h1><p><ruby>林<rp>(</rp><rt>りん</rt><rp>)</rp></ruby>默在第一章提出了 Raft <ruby>领导<rt>りーだー</rt></ruby>者选举协议。</p></body></html>',
   );
   zip.file(
     'OEBPS/ch2.xhtml',
@@ -299,6 +299,9 @@ test('MCP reading tools, spoiler protection, notes sync, resources and prompts',
   assert.equal(ch1Read.json.result.isError, undefined);
   const ch1Data = JSON.parse(ch1Read.json.result.content[0].text);
   assert.match(ch1Data.text, /Raft/);
+  // Ruby annotations are reading aids for humans, not chapter text for agents.
+  assert.match(ch1Data.text, /林默在第一章提出了 Raft 领导者选举协议/);
+  assert.doesNotMatch(ch1Data.text, /りん|りーだー|\(/);
 
   const ch3Blocked = await rpc(token, {
     jsonrpc: '2.0',
@@ -320,6 +323,7 @@ test('MCP reading tools, spoiler protection, notes sync, resources and prompts',
   assert.equal(safeHits.maxSectionIndex, 0);
   assert.equal(safeHits.hits.length, 1);
   assert.equal(safeHits.hits[0].sectionIndex, 0);
+  assert.doesNotMatch(JSON.stringify(safeHits.hits[0].excerpt ?? ''), /りん/);
 
   // Without respectProgress, both ch1 and ch3 match
   const fullSearch = await rpc(token, {
@@ -417,4 +421,21 @@ test('MCP reading tools, spoiler protection, notes sync, resources and prompts',
   assert.equal(ftsSafeShortData.hits.length, 1);
   assert.equal(ftsSafeShortData.hits[0].sectionIndex, 0);
   assert.doesNotMatch(ftsSafeShortData.hits[0].excerpt, /反派/);
+  assert.doesNotMatch(ftsSafeShortData.hits[0].excerpt, /りん|りーだー/);
+
+  // Rows indexed by an older text extractor (e.g. with ruby readings inlined) are rebuilt once.
+  ctx.db.run(
+    "UPDATE book_fts SET content = '林りん默在第一章提出了 Raft 领导りーだー者选举协议。' WHERE section_seq = 0",
+  );
+  ctx.db.run('UPDATE book_fts_state SET text_version = 0');
+  const ftsRebuilt = await rpc(token, {
+    jsonrpc: '2.0',
+    id: 22,
+    method: 'tools/call',
+    params: { name: 'search_library_content', arguments: { query: '林默', respectProgress: true } },
+  });
+  const ftsRebuiltData = JSON.parse(ftsRebuilt.json.result.content[0].text);
+  assert.equal(ftsRebuiltData.newlyIndexed, 1);
+  assert.equal(ftsRebuiltData.hits.length, 1);
+  assert.doesNotMatch(ftsRebuiltData.hits[0].excerpt, /りん/);
 });

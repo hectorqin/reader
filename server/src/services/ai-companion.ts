@@ -5,7 +5,7 @@ import type { AssetPayload, ContentItem, Manifest } from '../indexer/formats/ind
 import { FilePublications } from '../publications/files.ts';
 import { BookViewModes } from './book-view-modes.ts';
 import { ReadingOverrideService } from './reading-overrides.ts';
-import { correctedSearchText, htmlSearchText, plainSearchText } from './book-search.ts';
+import { sectionReadableText } from './book-search.ts';
 import { resolveProgressSectionIndex } from './mcp.ts';
 import type { AiConfig } from './ai.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
@@ -663,11 +663,7 @@ export class AiCompanionService {
       }
       if (!payload.data || payload.data.length > 8 * 1024 * 1024) return null;
       const raw = payload.data.toString('utf8');
-      return correctedSearchText(
-        /html|xml/i.test(payload.contentType) ? htmlSearchText(raw) : plainSearchText(raw),
-        item.href,
-        overrides,
-      );
+      return sectionReadableText(raw, payload.contentType, item.href, overrides);
     } catch (error) {
       if (signal?.aborted) throw error;
       this.log?.warn({ err: error, bookId, href: item.href }, 'ai companion failed to load section text');

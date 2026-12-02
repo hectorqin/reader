@@ -6,7 +6,7 @@ import { BookViewModes } from './book-view-modes.ts';
 import { BookReviewService } from './book-reviews.ts';
 import { NotesLibraryService } from './notes-library.ts';
 import { ReadingOverrideService } from './reading-overrides.ts';
-import { correctedSearchText, htmlSearchText, plainSearchText, searchBookPage } from './book-search.ts';
+import { searchBookPage, sectionReadableText } from './book-search.ts';
 import { AiCompanionService, COMPANION_ENTITY_CATEGORIES, type CompanionEntityCategory } from './ai-companion.ts';
 import { LibraryFtsService } from './library-fts.ts';
 import { BusinessSettingsReader } from './business-settings.ts';
@@ -821,11 +821,7 @@ export class McpService {
         throw badRequest('章节内容过大或不可用', 'CHAPTER_UNAVAILABLE');
       }
       const raw = payload.data.toString('utf8');
-      return correctedSearchText(
-        /html|xml/i.test(payload.contentType) ? htmlSearchText(raw) : plainSearchText(raw),
-        item.href,
-        overrides,
-      );
+      return sectionReadableText(raw, payload.contentType, item.href, overrides);
     } finally {
       payload?.stream?.destroy();
     }
