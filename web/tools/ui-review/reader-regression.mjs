@@ -204,17 +204,7 @@ try {
     await cdp.screenshot(join(shots, `narrow-${label}.png`));
     await cdp.click('.sheet button[aria-label="关闭"]');
   }
-  await cdp.navigate(`${origin}/#/book/review-pdf`);
-  await cdp.waitFor(
-    'document.querySelector("book-content")?.shadowRoot?.querySelector("iframe")?.src.startsWith("blob:")',
-  );
-  const pdf = await cdp.run(
-    `const frame=document.querySelector('book-content').shadowRoot.querySelector('iframe');return (await fetch(frame.src).then(r=>r.text())).slice(0,8);`,
-  );
-  assert.equal(pdf, '%PDF-1.4', 'browser viewer receives the actual PDF bytes');
-  // The browser's PDF extension starts asynchronously after the frame commits.
-  await cdp.sleep(1500);
-  await cdp.screenshot(join(shots, 'pdf.png'));
+  // PDF is rendered by PDF.js and reviewed on its own (pdf-layout.mjs, `npm run ui:review:pdf`).
   console.log('PASS: page and geometry survive chrome toggle');
 } finally {
   await cdp.close();
