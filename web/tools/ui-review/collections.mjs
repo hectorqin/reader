@@ -47,10 +47,12 @@ try {
       if (file) file.name = 'DanXiaoShiManHuaYuZhou_胆小师漫画宇宙_第一卷_完整修订版.epub';
       return route.fulfill({ json });
     }
-    if (url.pathname === '/api/v1/sources/types') return route.fulfill({ json: { types: [] } });
-    if (url.pathname === '/api/v1/sources') return route.fulfill({ json: { sources: [] } });
-    if (url.pathname === '/api/v1/plugins') return route.fulfill({ json: { plugins: [] } });
-    if (url.pathname === '/api/v1/subscriptions') return route.fulfill({ json: { subscriptions: [] } });
+    // 书库 is the local source in 发现 (docs/ui.md §3.4.1): an empty library is an empty
+    // folder there, and the upload probe says whether this mount takes new books.
+    if (empty && url.pathname === '/api/v1/sources/local/browse')
+      return route.fulfill({ json: { title: '本地书库', navigation: [], items: [] } });
+    if (url.pathname === '/api/v1/library/upload' && route.request().method() === 'GET')
+      return route.fulfill({ json: { writable, allowed: true } });
     return route.continue();
   });
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -83,26 +85,28 @@ try {
   await page.getByRole('tab', { name: '搜书', exact: true }).waitFor();
   await page.goto(base + '/#/shelf');
   await link('打开书库').click();
-  await page.getByText('书库还没有书', { exact: true }).waitFor();
+  await page.waitForURL('**/#/sources?tab=explore&source=local');
+  await page.getByText('这个文件夹里还没有书', { exact: true }).waitFor();
+  // A writable mount points at the upload control in the bar above the empty folder.
+  await page.getByText('用上方的“上传书籍”添加，或把文件放进书库目录后等待扫描。').waitFor();
+  assert.equal(await page.locator('.explore-tools label').filter({ hasText: '上传书籍' }).count(), 1);
   assert.equal(await page.getByText('0 本', { exact: true }).count(), 0);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await shot('library-empty-' + width);
   }
-  assert.equal(await button('上传书籍').count(), 0);
-  assert.equal(await page.locator('.library-header button[aria-label^=书架设置]').count(), 0);
+  assert.equal(await page.locator('button[aria-label^=书架设置]').count(), 0);
   await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
   await shot('library-empty-dark');
   await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
   writable = false;
   await page.reload();
-  await page.getByText('前往文件管理添加书籍，再回到这里浏览。').waitFor();
-  assert.equal(await button('上传书籍').count(), 0);
-  assert.equal(await button('上传第一本书').count(), 0);
+  await page.getByText('把文件放进书库目录后，扫描完成就会出现在这里。').waitFor();
+  assert.equal(await page.locator('.explore-tools label').filter({ hasText: '上传书籍' }).count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('library-readonly');
-  // The empty library's admin action opens the file manager; a read-only mount says so and disables writing.
-  await page.locator('.empty-actions').getByRole('link', { name: '文件管理', exact: true }).click();
+  // The local library's admin action opens the file manager; a read-only mount says so and disables writing.
+  await page.locator('.explore-tools').getByRole('link', { name: '文件管理', exact: true }).click();
   await page.locator('.library-files-screen').waitFor();
   await page.getByText('当前目录只读', { exact: false }).waitFor();
   assert.equal(
@@ -114,7 +118,7 @@ try {
   );
   assert.equal(await button('新建文件夹').isDisabled(), true);
   await link('返回').click();
-  await page.waitForURL('**/#/library');
+  await page.waitForURL('**/#/sources?tab=explore&source=local');
   // The fixture now has books: reload so no screen answers from the empty state's cache.
   empty = false;
   await page.goto(base + '/#/shelf');
@@ -174,20 +178,16 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.shelf-sort').getByRole('button', { name: '书名', exact: true }).click();
   await link('书库').click();
-  await page.locator('.library-browse-grid .book-card').first().waitFor();
+  await page.waitForURL('**/#/sources?tab=explore&source=local');
+  await page.locator('.explore-books .explore-book').first().waitFor();
   await shot('library-books');
-  // Folders are a query parameter now (?path=), and the crumbs walk back up.
-  await page.goto(base + '/#/library?path=folder');
-  await page.locator('.library-path').waitFor();
+  // A folder is a chip; the trail above it walks back up. (Keyword search over the
+  // library is 搜书 on the local source, reviewed by source-search.mjs.)
+  await page.locator('.explore-links').getByRole('button', { name: 'folder', exact: true }).click();
+  await page.locator('.explore-trail strong', { hasText: 'folder' }).waitFor();
   await shot('library-folder');
-  await page.locator('.library-path').getByRole('button', { name: '书库', exact: true }).click();
-  await page.waitForURL('**/#/library');
-  const librarySearch = page.getByRole('searchbox', { name: '搜索书库', exact: true });
-  await librarySearch.fill('不存在的关键词');
-  await librarySearch.press('Enter');
-  await page.getByText('没有匹配的书', { exact: true }).waitFor();
-  await shot('library-no-results');
-  await button('清除搜索').last().click();
+  await page.locator('.explore-trail').getByRole('button', { name: '本地书库', exact: true }).click();
+  await page.locator('.explore-trail strong', { hasText: '本地书库' }).waitFor();
   await page.goto(base + '/#/library/files');
   await page.getByRole('heading', { name: '文件管理', exact: true }).waitFor();
   for (const width of [320, 390, 1280]) {
@@ -205,7 +205,7 @@ try {
     .click();
   await page.waitForURL('**/#/library/files');
   await link('返回').click();
-  await page.waitForURL('**/#/library');
+  await page.waitForURL('**/#/sources?tab=explore&source=local');
   // Real desktop sizes, including a narrow window and a full-HD monitor.
   for (const [width, height] of [
     [1024, 768],
@@ -246,7 +246,8 @@ try {
       'closing settings restores keyboard focus',
     );
     await page.goto(base + '/#/library');
-    await page.locator('.library-browse-grid .book-card').first().waitFor();
+    await page.waitForURL('**/#/sources?tab=explore&source=local');
+    await page.locator('.explore-books .explore-book').first().waitFor();
     await shot('library-desktop-' + width);
     await page.goto(base + '/#/library/files');
     await page.locator('.manager-row').first().waitFor();
@@ -273,9 +274,10 @@ try {
   });
   await page.goto(base + '/#/library/files');
   await page.reload();
-  await page.locator('.library-browse-screen').waitFor();
-  assert.equal(await button('文件管理').count(), 0);
-  assert.equal(await button('上传书籍').count(), 0);
+  // The file manager sends a member to the local library in 发现, which offers no way back in.
+  await page.waitForURL('**/#/sources?tab=explore&source=local');
+  await page.locator('.explore-books .explore-book').first().waitFor();
+  assert.equal(await link('文件管理').count(), 0);
   assert.equal(await page.locator('.manager-upload-input').count(), 0);
   assert.deepEqual(errors, []);
   console.log(

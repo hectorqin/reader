@@ -481,47 +481,6 @@ export function createReviewServer({ port = 5199, ai = false } = {}) {
     const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
     const path = url.pathname;
 
-    if (path.startsWith('/api/v1/books/review-pdf')) {
-      if (path.endsWith('/manifest'))
-        return json(reply, {
-          id: 'review-pdf',
-          format: 'pdf',
-          total: 1,
-          files: [{ rel_path: 'document.pdf', size: 1024, missing: 0 }],
-        });
-      if (path.endsWith('/progress')) return json(reply, null);
-      if (path.endsWith('/toc')) return json(reply, { toc: [] });
-      if (path.endsWith('/content')) {
-        const stream = 'BT /F1 24 Tf 45 700 Td (PDF reading preview) Tj ET';
-        const objects = [
-          '<< /Type /Catalog /Pages 2 0 R >>',
-          '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-          '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 780] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-          '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-          `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-        ];
-        let pdf = '%PDF-1.4\n';
-        const offsets = [0];
-        objects.forEach((object, index) => {
-          offsets.push(pdf.length);
-          pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-        });
-        const xref = pdf.length;
-        pdf += 'xref\n0 6\n0000000000 65535 f \n';
-        pdf += offsets
-          .slice(1)
-          .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
-          .join('');
-        pdf += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-        reply.writeHead(200, { 'content-type': 'application/pdf' });
-        return reply.end(pdf);
-      }
-      return json(reply, {
-        book: { ...book, id: 'review-pdf', title: 'PDF 测试', format: 'pdf', pageCount: 1 },
-        progress: null,
-      });
-    }
-
     if (path.startsWith('/api/v1/books/review-comic')) {
       const items = Array.from({ length: 3 }, (_, seq) => ({
         id: `page-${seq}`,
@@ -995,6 +954,74 @@ export function createReviewServer({ port = 5199, ai = false } = {}) {
      * `BatchResult` shape the screen reads: `applied` is what the status line prints,
      * and `failed` is the list of paths that were not books.
      */
+    /*
+     * 书库 is the built-in local source in 发现 (docs/ui.md §3.4.1), so the review
+     * answers the source API for it: the shelf's 书库 button lands on
+     * `#/sources?tab=explore&source=local`, which lists a folder through `browse`.
+     *
+     * The entries line up with the library fixture above (same titles, same ids) and
+     * carry `metadata.publicationId` only for books already on the shelf, as the real
+     * local source does. The first two volumes are off the shelf until 加入书架 records
+     * them in `shelvedBooks`: the scene that presses the button photographs the
+     * after-state, and the measurement that runs later still finds one to offer.
+     */
+    if (path === '/api/v1/sources') {
+      return json(reply, {
+        sources: [
+          {
+            id: 'local',
+            pluginId: 'reader.local',
+            sourceType: 'local',
+            name: '本地书库',
+            enabled: true,
+            isDefault: true,
+            descriptor: {
+              id: 'local',
+              label: '本地书库',
+              version: '1.0.0',
+              builtin: true,
+              capabilities: ['browse', 'search', 'detail'],
+            },
+          },
+        ],
+      });
+    }
+    if (path === '/api/v1/sources/types') return json(reply, { types: [] });
+    if (path === '/api/v1/plugins') return json(reply, { plugins: [] });
+    if (path === '/api/v1/subscriptions') return json(reply, { subscriptions: [] });
+    if (path === '/api/v1/library/upload' && request.method === 'GET') {
+      return json(reply, { writable: true, allowed: true });
+    }
+    const localEntry = (index) => {
+      const id = index === 0 ? BOOK_ID : `${BOOK_ID}-${index}`;
+      const onShelf = index > 1 || shelvedBooks.has(id);
+      return {
+        ref: id,
+        title: `${TITLE} 第${index + 1}卷`,
+        authors: [AUTHOR],
+        description: '一段简介，用来看列表里两行截断的样子。',
+        options: [{ id: 'read', label: '加入书架', available: true }],
+        metadata: { format: 'epub', ...(onShelf ? { publicationId: id } : {}) },
+      };
+    };
+    if (path === '/api/v1/sources/local/browse') {
+      const folder = url.searchParams.get('ref') === 'folder';
+      return json(reply, {
+        title: folder ? 'folder' : '本地书库',
+        navigation: folder ? [] : [{ ref: 'folder', title: 'folder' }],
+        items: Array.from({ length: folder ? 3 : 12 }, (_v, index) => localEntry(index)),
+      });
+    }
+    if (path === '/api/v1/sources/local/entries') {
+      const ref = url.searchParams.get('ref') ?? '';
+      const index = ref === BOOK_ID ? 0 : Number(ref.slice(BOOK_ID.length + 1)) || 0;
+      return json(reply, localEntry(index));
+    }
+    if (path === '/api/v1/sources/local/acquire') {
+      const entryRef = jsonBodies.get(request)?.entryRef;
+      if (typeof entryRef === 'string') shelvedBooks.add(entryRef);
+      return json(reply, { kind: 'ready', publicationId: entryRef });
+    }
     if (path === '/api/v1/library/browse/shelf') {
       /*
        * The one *write* this harness models, and it models it because the *state after
