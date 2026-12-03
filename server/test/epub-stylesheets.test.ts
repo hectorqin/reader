@@ -70,3 +70,44 @@ test('without stylesheet links a chapter is unchanged', async () => {
     html,
   );
 });
+
+test('a linked stylesheet inlines its @import chain, each file resolving its own references (#747)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'epub-css-import-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const absPath = join(dir, 'book.epub');
+  await writeFile(
+    absPath,
+    await epub({
+      'OEBPS/styles/book-style.css':
+        '@charset "utf-8";\n@import "style-reset.css";\n@import url(\'base/style-standard.css\') screen and (min-width: 1px);\n@import "loop.css";\n@import "missing.css";\n@import url(https://example.com/x.css);\n.own { color: red; }',
+      'OEBPS/styles/style-reset.css': 'html { margin: 0; }',
+      'OEBPS/styles/base/style-standard.css': '.fit { height: 100%; background: url(../../images/bg.png); }',
+      'OEBPS/styles/loop.css': '@import "book-style.css"; @import "loop.css"; .loop { color: blue; }',
+      'OEBPS/images/bg.png': 'png',
+      'OEBPS/text/c1.xhtml':
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" href="../styles/book-style.css"/></head><body><p><img class="fit" src="../images/bg.png"/></p></body></html>',
+    }),
+  );
+  const handler = fileHandlerForExtension('epub')!;
+  const payload = await handler.asset(
+    { relPath: 'book.epub', absPath, bookId: 'b1' },
+    { ref: 'xhtml:OEBPS/text/c1.xhtml' },
+  );
+  const html = payload.data!.toString('utf8');
+  const style = /<style data-href="OEBPS\/styles\/book-style\.css">([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
+  const base = '/api/v1/books/b1/assets?__reader-book-resource__=1&ref=';
+  assert.ok(style.includes('html { margin: 0; }'), style);
+  assert.ok(
+    style.includes(
+      `@media screen and (min-width: 1px) {\n.fit { height: 100%; background: url(${base}OEBPS%2Fimages%2Fbg.png); }\n}`,
+    ),
+    style,
+  );
+  assert.ok(style.includes('.loop { color: blue; }'), style);
+  assert.ok(style.indexOf('html { margin: 0; }') < style.indexOf('.own { color: red; }'));
+  // No relative import is left for the browser to fetch from the site root, and a cycle is cut.
+  assert.doesNotMatch(style, /@import\s+["']/);
+  assert.doesNotMatch(style, /missing\.css|book-style\.css|@charset/);
+  assert.equal(style.match(/\.own \{/g)?.length, 1);
+  assert.ok(style.includes('@import url(https://example.com/x.css);'));
+});

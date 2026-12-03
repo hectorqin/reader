@@ -68,13 +68,18 @@ export async function loadEpub(ctx: LoadContext): Promise<BookDoc> {
     });
   }
 
-  const styles: string[] = [];
+  // A stylesheet another one imports is applied where it is imported, not again on
+  // its own: injected twice, its rules would come back *after* the ones that were
+  // written to override them.
+  const sheets: Array<{ path: string; css: string }> = [];
+  const imported = new Set<string>();
   for (const item of pkg.manifest) {
     if (item.mediaType !== 'text/css') continue;
     const path = resolveHref(pkg.baseDir, item.href);
-    const text = await archive.text(path);
-    if (text) styles.push(rewriteCss(text, path));
+    const css = await resolveStylesheet(path, (target) => archive.text(target), [], imported);
+    if (css) sheets.push({ path, css });
   }
+  const styles = sheets.filter((sheet) => !imported.has(sheet.path)).map((sheet) => sheet.css);
 
   const sections: Section[] = [];
   const spinePaths =
@@ -193,6 +198,54 @@ export function rewriteCss(css: string, cssPath: string): string {
     const rewritten = rewriteUrl(value, baseDir);
     return `url(${quote}${rewritten}${quote})`;
   });
+}
+
+const IMPORT_RULE = /@import\s+(?:url\(\s*(['"]?)([^'")]+)\1\s*\)|(['"])([^'"]+)\3)\s*([^;]*);/gi;
+/** `@import` nesting deeper than this is not followed (real books use one or two levels). */
+const MAX_IMPORT_DEPTH = 8;
+
+/**
+ * A stylesheet with its `url()`s resolved and its `@import`s inlined in place.
+ *
+ * The book's CSS is injected as `<style>` text, where a relative `@import "reset.css"`
+ * resolves against the *page* and is fetched from the site root (#747), so an import
+ * inside the archive is replaced by the imported file (resolved from its own folder;
+ * a media list becomes an `@media` block). Imports of other origins are left as
+ * written, and one that cannot be inlined (missing, a cycle, a `layer`/`supports()`
+ * condition) is dropped rather than fetched from the wrong place. Every inlined path
+ * is added to `imported`.
+ */
+async function resolveStylesheet(
+  cssPath: string,
+  read: (path: string) => Promise<string | null>,
+  chain: readonly string[],
+  imported: Set<string>,
+): Promise<string | null> {
+  const css = await read(cssPath);
+  if (css === null) return null;
+  const parts: string[] = [];
+  const nested = [...chain, cssPath];
+  let last = 0;
+  const source = css.replace(/^\uFEFF/, '').replace(/@charset\s+(['"])[^'"]*\1\s*;/gi, '');
+  for (const match of source.matchAll(IMPORT_RULE)) {
+    parts.push(rewriteCss(source.slice(last, match.index), cssPath));
+    last = match.index + match[0].length;
+    const value = (match[2] ?? match[4] ?? '').trim();
+    const condition = (match[5] ?? '').trim();
+    if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(value)) {
+      parts.push(match[0]);
+      continue;
+    }
+    const path = resolveHref(dirnameOf(cssPath), splitFragment(value)[0]);
+    if (!path || nested.includes(path) || nested.length > MAX_IMPORT_DEPTH || /\b(?:layer|supports)\b/i.test(condition))
+      continue;
+    const inline = await resolveStylesheet(path, read, nested, imported);
+    if (inline === null) continue;
+    imported.add(path);
+    parts.push(condition ? `@media ${condition} {\n${inline}\n}` : inline);
+  }
+  parts.push(rewriteCss(source.slice(last), cssPath));
+  return parts.join('');
 }
 
 async function readPackage(archive: BookArchive): Promise<Package> {

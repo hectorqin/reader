@@ -325,26 +325,103 @@ export async function inlineStylesheets(
     if (!href || /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(href)) continue;
     const cssPath = posix.normalize(baseDir === '.' ? splitFragment(href)[0] : `${baseDir}/${splitFragment(href)[0]}`);
     if (!archive.exists(cssPath) || archive.size(cssPath) > MAX_STYLESHEET_BYTES) continue;
-    let css: string;
-    try {
-      css = await archive.read(cssPath);
-    } catch {
-      continue;
-    }
-    const cssDir = posix.dirname(cssPath);
-    const resolved = css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (whole: string, quote: string, value: string) => {
-      const trimmed = value.trim();
-      if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(trimmed)) return whole;
-      const [target, fragment] = splitFragment(trimmed);
-      const full = posix.normalize(cssDir === '.' ? target : `${cssDir}/${target}`);
-      return archive.exists(full) ? `url(${quote}${archive.assetUrl(full, fragment)}${quote})` : whole;
-    });
+    const resolved = await resolveStylesheet(cssPath, archive, [], { bytes: 0 });
+    if (resolved === null) continue;
     replacements.set(
       tag,
       `<style data-href="${escapeAttribute(cssPath)}">${resolved.replace(/<\/style/gi, '<\\/style')}</style>`,
     );
   }
   return replacements.size ? xhtml.replace(/<link\b[^>]*>/gi, (tag) => replacements.get(tag) ?? tag) : xhtml;
+}
+
+/** `@import` nesting deeper than this is not followed (real books use one or two levels). */
+const MAX_IMPORT_DEPTH = 8;
+
+/** A relative reference that resolves inside the archive, or null for schemes, fragments and `//host`. */
+function cssTarget(dir: string, value: string): [string, string] | null {
+  const trimmed = value.trim();
+  if (!trimmed || /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(trimmed)) return null;
+  const [target, fragment] = splitFragment(trimmed);
+  if (!target) return null;
+  return [posix.normalize(dir === '.' ? target : `${dir}/${target}`), fragment];
+}
+
+/**
+ * One stylesheet with its `url()`s made absolute and its `@import`s inlined in place.
+ *
+ * An imported stylesheet has to be inlined, not linked: inside the chapter's `<style>`
+ * a relative `@import "reset.css"` resolves against the *page*, so the browser asks the
+ * site root for it and gets the app's HTML back (#747). Each imported file resolves its
+ * own references from its own folder. A media list on the import becomes an `@media`
+ * block around the inlined text; any other condition (`layer`, `supports()`) cannot be
+ * expressed that way, so that import stays an import, pointed at the asset URL.
+ * Returns null when the stylesheet cannot be read.
+ */
+async function resolveStylesheet(
+  cssPath: string,
+  archive: {
+    exists(path: string): boolean;
+    size(path: string): number;
+    read(path: string): Promise<string>;
+    assetUrl(path: string, fragment: string): string;
+  },
+  chain: readonly string[],
+  budget: { bytes: number },
+): Promise<string | null> {
+  let css: string;
+  try {
+    css = await archive.read(cssPath);
+  } catch {
+    return null;
+  }
+  budget.bytes += css.length;
+  const dir = posix.dirname(cssPath);
+  const imports: string[] = [];
+  // Imports are taken out first so the url() pass below cannot touch them (or the
+  // already-resolved text an import is replaced by).
+  const withoutImports = css
+    .replace(/^\uFEFF/, '')
+    .replace(/@charset\s+(['"])[^'"]*\1\s*;/gi, '')
+    .replace(/@import\s+(?:url\(\s*(['"]?)([^'")]+)\1\s*\)|(['"])([^'"]+)\3)\s*([^;]*);/gi, (whole: string) => {
+      imports.push(whole);
+      return `\u0000import${imports.length - 1}\u0000`;
+    });
+  let resolved = withoutImports.replace(
+    /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi,
+    (whole: string, quote: string, value: string) => {
+      const target = cssTarget(dir, value);
+      return target && archive.exists(target[0])
+        ? `url(${quote}${archive.assetUrl(target[0], target[1])}${quote})`
+        : whole;
+    },
+  );
+  for (const [index, rule] of imports.entries()) {
+    const match = /@import\s+(?:url\(\s*(['"]?)([^'")]+)\1\s*\)|(['"])([^'"]+)\3)\s*([^;]*);/i.exec(rule)!;
+    const value = match[2] ?? match[4] ?? '';
+    const condition = (match[5] ?? '').trim();
+    const target = cssTarget(dir, value);
+    let replacement = target ? '' : rule;
+    if (target && archive.exists(target[0])) {
+      const path = target[0];
+      const plainMedia = !/\b(?:layer|supports)\b/i.test(condition);
+      const inline =
+        plainMedia &&
+        !chain.includes(path) &&
+        path !== cssPath &&
+        chain.length < MAX_IMPORT_DEPTH &&
+        budget.bytes + archive.size(path) <= MAX_STYLESHEET_BYTES
+          ? await resolveStylesheet(path, archive, [...chain, cssPath], budget)
+          : null;
+      if (inline !== null) replacement = condition ? `@media ${condition} {\n${inline}\n}` : inline;
+      else if (!chain.includes(path) && path !== cssPath)
+        replacement = `@import url("${archive.assetUrl(path, '')}")${condition ? ` ${condition}` : ''};`;
+    }
+    // A relative import that cannot be resolved is dropped: left in place it would be
+    // fetched from the site root and come back as HTML.
+    resolved = resolved.replace(`\u0000import${index}\u0000`, () => replacement);
+  }
+  return resolved;
 }
 
 /**
