@@ -1,237 +1,299 @@
 /**
  * Encoding detection for plain-text books.
  *
- * This is not a nicety. A large share of Chinese TXT libraries on a NAS were
- * produced by desktop tools in the 2000s and are GB18030, with no BOM and no
- * declaration. Decoding those as UTF-8 produces replacement characters on
- * nearly every line — the file becomes unreadable rather than slightly wrong.
+ * KEEP IN SYNC: this file exists twice, byte for byte —
+ * `web/src/formats/text-encoding.ts` and `server/src/indexer/formats/text-encoding.ts`.
+ * The server and the client are separate build targets with no shared module,
+ * and a TXT the server splits into chapters with one encoding while the client
+ * decodes it with another is a book whose table of contents points at the
+ * wrong text. A server test compares the two files, so edit one and copy it.
  *
- * Two decisions run through this file:
+ * This is not a nicety. A large share of Chinese and Japanese TXT libraries on
+ * a NAS were produced by desktop tools in the 2000s and are GB18030, Big5 or
+ * Shift_JIS (and some Windows tools wrote UTF-16), with no declaration.
+ * Decoding those with the wrong codec produces a wall of mojibake — the file
+ * becomes unreadable rather than slightly wrong.
  *
- * 1. **Strict UTF-8 first, always.** A byte sequence that decodes as strict
- *    UTF-8 is by construction almost never valid GB18030 text of this kind, so
- *    the check is reliable in the direction that matters. Every other encoding
- *    is only considered after it fails.
+ * The order of decisions, and why:
  *
- * 2. **Between GB18030 and Big5, pick the better decode rather than a fixed
- *    order.** Most legacy Chinese TXT is Simplified (GB18030), but not all of
- *    it, and the two codecs overlap heavily: the same bytes usually decode
- *    successfully as both, so "try GB18030, then Big5" never reaches the second
- *    candidate. The bytes that expose the difference are the ones that land in
- *    each decoder's gap — they come out as private-use or replacement
- *    characters, or as kana out of a page of Han text. Scoring both decodes on
- *    that evidence and taking the cleaner one is what makes Traditional Big5
- *    readable without giving up the Simplified majority.
+ * 1. **A byte order mark is trusted outright.** It is an explicit declaration.
+ *
+ * 2. **UTF-16 without a BOM, by its NUL bytes.** Latin text, digits, spaces and
+ *    line breaks in UTF-16 are `xx 00` (LE) or `00 xx` (BE), so one byte
+ *    position is full of zeros and the other almost never is. This runs before
+ *    the UTF-8 check because NUL is valid UTF-8 — ASCII-heavy UTF-16 would
+ *    otherwise "pass" as UTF-8 and render as spaced-out garbage. Binary data
+ *    has zeros at both positions and is rejected by the balance requirement.
+ *
+ * 3. **Strict UTF-8.** A byte sequence that decodes as strict UTF-8 is by
+ *    construction almost never legacy CJK text, so the check is reliable in
+ *    the direction that matters. Every legacy codec is considered only after
+ *    it fails.
+ *
+ * 4. **Among the legacy codecs, pick the decode that reads best.** GB18030,
+ *    Big5, Shift_JIS and EUC-KR overlap heavily: the same bytes usually decode
+ *    *successfully* under several of them, so "try A, then B" never reaches B.
+ *    Each candidate decodes a sample and is scored on what real text looks
+ *    like — the most frequent Chinese characters (Simplified and Traditional),
+ *    kana for Japanese, the most frequent Hangul syllables for Korean — minus
+ *    the damage a wrong codec leaves (replacement and private-use characters,
+ *    control codes). UTF-16 without NULs (pure CJK prose) competes here too.
+ *    GB18030 wins unless another candidate is clearly better, because it is
+ *    what the overwhelming majority of these files are; a Simplified-Chinese
+ *    GBK file must decode exactly as it did before this scoring existed.
+ *
+ * Only the first {@link SAMPLE_BYTES} are examined, so a 20 MB novel costs a
+ * handful of 64 KB decodes before the one full decode.
  */
 
-const GB18030 = 'gb18030';
-const BIG5 = 'big5';
-const UTF16LE = 'utf-16le';
-const UTF16BE = 'utf-16be';
+export type TextEncodingName =
+  'utf-8' | 'utf-16le' | 'utf-16be' | 'gb18030' | 'big5' | 'shift_jis' | 'euc-jp' | 'euc-kr';
 
 export interface DecodedText {
   text: string;
-  encoding: string;
-  /** True when the chosen encoding is a fallback rather than a declaration. */
+  encoding: TextEncodingName;
+  /** True when the chosen encoding is a guess rather than a declaration or valid UTF-8. */
   guessed: boolean;
 }
 
-function hasUtf8Bom(bytes: Uint8Array): boolean {
-  return bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-}
+/** How much of the file the heuristics look at. */
+export const SAMPLE_BYTES = 64 * 1024;
 
-function bomOf(bytes: Uint8Array): string | null {
-  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return UTF16LE;
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return UTF16BE;
-  return null;
+/**
+ * UTF-16 by NUL bytes: the share of code units whose high byte is zero must be
+ * at least this, and the share whose low byte is zero at most
+ * {@link UTF16_NUL_MAX_OTHER}. Prose in any Latin script clears the first bar
+ * by a mile (most code units are ASCII); CJK prose often does not, and is left
+ * to the scoring below.
+ */
+const UTF16_NUL_MIN = 0.2;
+const UTF16_NUL_MAX_OTHER = 0.02;
+/** Fewer code units than this and the NUL ratio means nothing. */
+const UTF16_MIN_UNITS = 8;
+
+/**
+ * How much better than GB18030 another legacy candidate has to score to be
+ * chosen. Scores are a share of characters, so 0.1 is "one in ten characters
+ * reads better". GB18030 is the majority answer and must not lose a coin toss.
+ */
+const PREFER_GB18030_MARGIN = 0.1;
+
+/**
+ * Share of a decode that may look like damage (weighted) before the candidate
+ * is rejected outright, so a wrong codec is never preferred merely because it
+ * happens to hit a few common characters.
+ */
+const MAX_DAMAGE_RATIO = 0.01;
+
+const LEGACY_CANDIDATES: readonly TextEncodingName[] = [
+  'gb18030',
+  'big5',
+  'shift_jis',
+  'euc-jp',
+  'euc-kr',
+  'utf-16le',
+  'utf-16be',
+];
+
+/**
+ * The 400 most frequent Simplified Chinese characters, plus the Traditional
+ * forms of those that differ. One set serves both scripts: a Big5 decode can
+ * only produce Traditional forms and a GB18030 decode of Simplified text only
+ * Simplified ones, while a *wrong* decode lands on characters scattered across
+ * the whole repertoire, which rarely hit either list.
+ */
+const COMMON_HAN = new Set(
+  Array.from(
+    '的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还' +
+      '进好小部其些主样理心她本前开但因只从想实日军者意无力它与长把机十民第公此已工使情明性知全三又关点正业外将两高间由问很最重并物手应战向头文体政美相见被利什二等产或' +
+      '新己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变四神总何电数安少报才结反受目太' +
+      '量再感建务做接必场件计管期市直德资命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交' +
+      '规万取拉格望觉术领共确传师观清今切院让识候带导争运笑飞风步改收根干造言联持组每济车亲极林服快办议往元英士证近失转夫令准布始怎呢存未远叫台单影具罗字爱击流备兵连调' +
+      '這個們來為國說時會對著過發經學現當沒動還進樣開從實軍無長關點業將兩間問應戰頭見產話內給門東聲員論處義認條題爾別變總電數報結務場計資許統區隊決馬書則卻達強難權設' +
+      '記類邊張該規覺術領傳師觀讓識帶導爭運飛風聯組濟車親辦議證轉遠單羅愛擊備連調後裡麼於與機體氣種嗎妳',
+  ),
+);
+
+/** The most frequent Hangul syllables in modern Korean prose. */
+const COMMON_HANGUL = new Set(
+  Array.from(
+    '이다는의에하고을를가지기사한로서리으도자대어아나수인시정그해게있들일적것보상만부전주국장동라니문과성위소원우구화제경진학여생면내년중연와조비무신방실공관마요' +
+      '했었습데말때거더안없등또각결러까선음식간물오분발세유새저호모운행입계현통심알개번날된될할던려처영회명미르김외당단받차같점불반술되며야예듯금민집청른본살님',
+  ),
+);
+
+/**
+ * Decodes a text book, detecting the encoding.
+ *
+ * Never throws: when nothing decodes cleanly the result is a lenient GB18030
+ * decode marked `guessed`, so the UI offers the manual override — a book with
+ * a few mangled characters beats an error screen.
+ */
+export function decodeText(input: Uint8Array): DecodedText {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+
+  const bom = bomOf(bytes);
+  if (bom) {
+    // Strip the BOM: decoding it into the string leaves a zero-width character
+    // at the start of every book, which then breaks chapter-title matching.
+    return { text: decodeLenient(bytes.subarray(bom.length), bom.encoding), encoding: bom.encoding, guessed: false };
+  }
+
+  const sample = bytes.subarray(0, Math.min(bytes.length, SAMPLE_BYTES));
+
+  const utf16 = detectUtf16ByNuls(sample);
+  if (utf16) return { text: decodeLenient(bytes, utf16), encoding: utf16, guessed: true };
+
+  const utf8 = decodeStrictOrNull(bytes, 'utf-8');
+  if (utf8 !== null) return { text: utf8, encoding: 'utf-8', guessed: false };
+
+  const encoding = chooseLegacyEncoding(sample);
+  return { text: decodeLenient(bytes, encoding), encoding, guessed: true };
 }
 
 /** Strict UTF-8 validation. Returns false when any replacement would occur. */
 export function isValidUtf8(bytes: Uint8Array): boolean {
-  let index = 0;
-  const length = bytes.length;
-  while (index < length) {
-    const byte = bytes[index]!;
-    if (byte <= 0x7f) {
-      index += 1;
-      continue;
-    }
-    let needed: number;
-    let min: number;
-    let code: number;
-    if ((byte & 0xe0) === 0xc0) {
-      needed = 1;
-      min = 0x80;
-      code = byte & 0x1f;
-    } else if ((byte & 0xf0) === 0xe0) {
-      needed = 2;
-      min = 0x800;
-      code = byte & 0x0f;
-    } else if ((byte & 0xf8) === 0xf0) {
-      needed = 3;
-      min = 0x10000;
-      code = byte & 0x07;
-    } else {
-      return false;
-    }
-    if (index + needed >= length) return false;
-    for (let offset = 1; offset <= needed; offset += 1) {
-      const next = bytes[index + offset]!;
-      if ((next & 0xc0) !== 0x80) return false;
-      code = (code << 6) | (next & 0x3f);
-    }
-    if (code < min) return false; // overlong encoding
-    if (code > 0x10ffff) return false;
-    if (code >= 0xd800 && code <= 0xdfff) return false; // lone surrogate
-    index += needed + 1;
+  return decodeStrictOrNull(bytes, 'utf-8') !== null;
+}
+
+function bomOf(bytes: Uint8Array): { encoding: TextEncodingName; length: number } | null {
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return { encoding: 'utf-8', length: 3 };
   }
-  return true;
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return { encoding: 'utf-16le', length: 2 };
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return { encoding: 'utf-16be', length: 2 };
+  return null;
 }
 
 /**
- * Decodes a text book.
- *
- * `TextDecoder` with an unsupported label throws in the browser, so each
- * fallback is attempted and dropped if unavailable. The final fallback is
- * lenient UTF-8, which always returns *something*: a book with a few mangled
- * characters beats an error screen.
+ * UTF-16 without a BOM, recognised by where its zero bytes fall. The decode is
+ * then checked for damage (lone surrogates, control codes), which is what
+ * keeps a binary file with a lopsided run of zeros from being called text.
  */
-export function decodeText(bytes: Uint8Array): DecodedText {
-  const typed = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const bom = bomOf(typed);
-  if (bom === 'utf-8') {
-    return { text: decodeStrict(typed.subarray(3), 'utf-8'), encoding: 'utf-8', guessed: false };
+export function detectUtf16ByNuls(sample: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  const units = Math.floor(sample.length / 2);
+  if (units < UTF16_MIN_UNITS) return null;
+  let evenNuls = 0;
+  let oddNuls = 0;
+  for (let index = 0; index < units * 2; index += 2) {
+    if (sample[index] === 0) evenNuls += 1;
+    if (sample[index + 1] === 0) oddNuls += 1;
   }
-  if (bom === UTF16LE || bom === UTF16BE) {
-    // Strip the BOM: decoding it into the string leaves a zero-width character
-    // at the start of every book, which then breaks chapter-title matching.
-    return { text: decodeStrict(typed.subarray(2), bom), encoding: bom, guessed: false };
-  }
-  if (isValidUtf8(typed)) {
-    return { text: decodeStrict(typed, 'utf-8'), encoding: 'utf-8', guessed: false };
-  }
-
-  // No BOM and not valid UTF-8: it is one of the CJK legacy encodings.
-  const best = chooseLegacyEncoding(typed);
-  if (best) return { text: best.text, encoding: best.encoding, guessed: true };
-
-  // Nothing decodes cleanly. Return *something* — a book with a few mangled
-  // characters beats an error screen — and mark it guessed so the UI offers the
-  // manual override, which is the only thing that can rescue a genuinely odd
-  // file.
-  return { text: decodeLenient(typed, 'utf-8'), encoding: 'utf-8', guessed: true };
+  let encoding: 'utf-16le' | 'utf-16be' | null = null;
+  if (oddNuls >= UTF16_NUL_MIN * units && evenNuls <= UTF16_NUL_MAX_OTHER * units) encoding = 'utf-16le';
+  else if (evenNuls >= UTF16_NUL_MIN * units && oddNuls <= UTF16_NUL_MAX_OTHER * units) encoding = 'utf-16be';
+  if (!encoding) return null;
+  const text = decodeLenient(sample.subarray(0, units * 2), encoding);
+  return scoreDecode(text) === null ? null : encoding;
 }
 
 /**
- * Picks between GB18030 and Big5 by decoding with both and scoring the result.
- *
- * Returns `null` when neither survives, leaving the caller to fall back rather
- * than committing to a decode that is visibly broken.
+ * Picks the legacy codec whose decode of the sample reads most like real text.
+ * See the file comment for why GB18030 is the default and needs beating.
  */
-function chooseLegacyEncoding(bytes: Uint8Array): { text: string; encoding: string } | null {
-  const candidates: Array<{ text: string; encoding: string; score: number }> = [];
-  for (const encoding of [GB18030, BIG5]) {
-    const text = decodeStrict(bytes, encoding);
-    if (!text) continue;
+export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
+  let gbScore: number | null = null;
+  let best: { encoding: TextEncodingName; score: number } | null = null;
+  for (const encoding of LEGACY_CANDIDATES) {
+    const bytes = encoding.startsWith('utf-16') ? sample.subarray(0, sample.length - (sample.length % 2)) : sample;
+    const text = decodeLenientOrNull(bytes, encoding);
+    if (text === null) continue;
     const score = scoreDecode(text);
     if (score === null) continue;
-    // GB18030 wins ties. It is both the far more common source for these files
-    // and the superset of the two, so an ambiguous byte sequence is more likely
-    // to be Simplified than Traditional.
-    candidates.push({ text, encoding, score: score + (encoding === GB18030 ? 1 : 0) });
+    if (encoding === 'gb18030') gbScore = score;
+    if (!best || score > best.score) best = { encoding, score };
   }
-  if (candidates.length === 0) return null;
-  candidates.sort((left, right) => right.score - left.score);
-  const best = candidates[0]!;
-  // A clean decode scores exactly zero. Requiring a positive score would reject
-  // the best possible answer, so the bar is "at least as clean as no damage at
-  // all" — anything below that shows damage the manual override can do better.
-  return best.score >= 0 ? { text: best.text, encoding: best.encoding } : null;
+  // Another codec has to *beat* GB18030, not merely survive: with GB18030
+  // rejected (counted as zero) a candidate still needs positive evidence —
+  // common characters, kana, Hangul — or a few bytes of noise that happen to
+  // decode as UTF-16 would be called text.
+  if (!best || best.encoding === 'gb18030' || best.score < (gbScore ?? 0) + PREFER_GB18030_MARGIN) return 'gb18030';
+  return best.encoding;
 }
 
 /**
- * Scores a decode by how much damage it shows. Higher is better; `null` means
- * "give up on this candidate".
+ * How much a decode reads like CJK text: the share of its non-ASCII
+ * characters that are common Han characters, kana, common Hangul syllables or
+ * CJK punctuation, minus weighted damage. `null` means "this is not the
+ * codec": too much damage for its length.
  *
- * The penalties are ordered by how strong the evidence is:
- *
- *  - Replacement characters mean the decoder hit an invalid sequence. One is
- *    fatal evidence that this is the wrong codec.
- *  - Private-use characters are GB18030's escape hatch for bytes it defines but
- *    does not map to a real character. A page of Chinese text containing them
- *    is a mis-decode.
- *  - Fullwidth/halfwidth compatibility forms (`﹍`, `Ａ`) come from the same
- *    corner of the CJK blocks and almost never appear in book prose.
- *  - Kana in a wall of Han text is the tell that Big5 bytes are being read as
- *    GB18030: several Big5 sequences land in the hiragana block. A Japanese
- *    book is legitimate, but it would also be valid UTF-8 in practice, so it
- *    never reaches this function.
- *
- * A candidate is dropped outright when its damage exceeds a proportion of its
- * length, rather than an absolute count: a 4 MB novel with a handful of
- * genuinely malformed bytes is still the right decode, while a 200-character
- * chapter with one is a wrong one.
+ * Replacement characters near the end are ignored — the sample is cut at a
+ * byte count and may end in the middle of a character.
  */
-function scoreDecode(text: string): number | null {
-  if (text.length === 0) return null;
-  let score = 0;
+export function scoreDecode(text: string): number | null {
+  const chars = Array.from(text);
+  const tailStart = chars.length - 2;
+  let total = 0;
+  let good = 0;
   let damage = 0;
-  for (const char of text) {
+  for (let index = 0; index < chars.length; index += 1) {
+    const char = chars[index]!;
     const code = char.codePointAt(0)!;
+    if (code < 0x80) {
+      // Control codes other than whitespace are what binary data, and a UTF-16
+      // file read byte-wise, look like.
+      if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d && code !== 0x0c) damage += 3;
+      continue;
+    }
+    total += 1;
     if (code === 0xfffd) {
-      damage += 5;
-    } else if (inPrivateUse(code)) {
+      if (index < tailStart) damage += 5;
+    } else if (inPrivateUse(code) || (code >= 0x80 && code <= 0x9f)) {
       damage += 3;
-    } else if (isCompatibilityForm(code)) {
+    } else if (code >= 0xd800 && code <= 0xdfff) {
+      damage += 5;
+    } else if (code >= 0xfe30 && code <= 0xfe4f) {
+      // Vertical/compatibility forms: the same corner of the tables a wrong
+      // codec falls into, and almost never in book prose.
       damage += 2;
-    } else if (isKana(code)) {
-      damage += 1;
+    } else if (isCjkPunctuation(code) || isKana(code) || COMMON_HAN.has(char) || COMMON_HANGUL.has(char)) {
+      good += 1;
     }
   }
-  if (damage > CONCERNING_DAMAGE_RATIO * text.length) return null;
-  score -= damage;
-  return score;
+  if (damage > MAX_DAMAGE_RATIO * Math.max(chars.length, 1)) return null;
+  if (total === 0) return 0;
+  return (good - damage) / total;
 }
 
 function inPrivateUse(code: number): boolean {
   return (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000 && code <= 0x10fffd);
 }
 
-function isCompatibilityForm(code: number): boolean {
-  return code >= 0xfe30 && code <= 0xfe4f;
-}
-
 function isKana(code: number): boolean {
-  return (code >= 0x3040 && code <= 0x309f) || (code >= 0x30a0 && code <= 0x30ff);
+  return code >= 0x3041 && code <= 0x30ff;
 }
 
-/**
- * Share of a text that may look like damage before the decode is rejected
- * outright, so a wrong codec is never preferred merely because it is long.
- */
-const CONCERNING_DAMAGE_RATIO = 0.01;
+function isCjkPunctuation(code: number): boolean {
+  return (
+    (code >= 0x3000 && code <= 0x303f) || // 、。「」《》 and the ideographic space
+    (code >= 0xff01 && code <= 0xff5e) || // fullwidth ！，：？ and fullwidth ASCII
+    (code >= 0x2010 && code <= 0x2027) // dashes, curly quotes, ellipsis
+  );
+}
 
-function decodeStrict(bytes: Uint8Array, encoding: string): string {
+function decodeStrictOrNull(bytes: Uint8Array, encoding: string): string | null {
   try {
+    // `fatal: true` is what makes the fallback safe: without it every invalid
+    // byte becomes U+FFFD and we would never know the guess was wrong.
     return new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
-    try {
-      return new TextDecoder(encoding).decode(bytes);
-    } catch {
-      return '';
-    }
+    return null;
+  }
+}
+
+function decodeLenientOrNull(bytes: Uint8Array, encoding: string): string | null {
+  try {
+    return new TextDecoder(encoding).decode(bytes);
+  } catch {
+    // An engine without this codec (a label `TextDecoder` does not know throws).
+    return null;
   }
 }
 
 function decodeLenient(bytes: Uint8Array, encoding: string): string {
-  try {
-    return new TextDecoder(encoding).decode(bytes);
-  } catch {
-    let out = '';
-    for (const byte of bytes) out += String.fromCharCode(byte);
-    return out;
-  }
+  const text = decodeLenientOrNull(bytes, encoding);
+  if (text !== null) return text;
+  let out = '';
+  for (const byte of bytes) out += String.fromCharCode(byte);
+  return out;
 }
-
-export { hasUtf8Bom };

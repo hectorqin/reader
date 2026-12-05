@@ -11,17 +11,17 @@ import {
   type TocEntry,
 } from './registry.ts';
 import { filenameMetadata } from '../metadata.ts';
+import { decodeText, type DecodedText } from './text-encoding.ts';
 
 /**
  * Plain text and Markdown.
  *
  * Two things make this more than a `readFile().toString()`:
  *
- *  1. **Encoding.** A large share of Chinese `.txt` novels on disk are GBK or
- *     GB18030. Decoding those as UTF-8 yields a wall of replacement characters,
- *     and there is no recovering it downstream. We therefore try UTF-8 strictly
- *     first (an invalid byte sequence throws) and only then fall back, so valid
- *     UTF-8 is never misread as GB18030.
+ *  1. **Encoding.** A large share of Chinese and Japanese `.txt` novels on disk
+ *     are GBK/GB18030, Big5 or Shift_JIS, and some are UTF-16. Decoding those
+ *     as UTF-8 yields a wall of replacement characters, and there is no
+ *     recovering it downstream. See `text-encoding.ts` for the detection rules.
  *
  *  2. **Chapter splitting.** A 20MB novel with no navigation is unusable on a
  *     phone. The widely used `第N章` headings give us a real table of contents.
@@ -73,33 +73,17 @@ const CHAPTER_HTML_REF = 'chapter-html:';
 /** A heading has to be short; a 200-character line is prose, not a title. */
 const MAX_HEADING_LENGTH = 60;
 
-export interface DecodedText {
-  text: string;
-  encoding: 'utf-8' | 'utf-16le' | 'gb18030';
-}
+export type { DecodedText, TextEncodingName } from './text-encoding.ts';
 
 /**
- * Decode a text buffer, preferring UTF-8 and only falling back on failure.
- * Byte order marks are trusted outright — they are an explicit declaration.
+ * Decode a TXT book, detecting its encoding (BOMs, UTF-16 without a BOM, strict
+ * UTF-8, then the best-reading of GB18030/Big5/Shift_JIS/EUC-JP/EUC-KR). The
+ * rules live in `text-encoding.ts`, which is the same file the web client
+ * decodes with, so the chapters the server splits are the chapters the client
+ * reads.
  */
 export function decodeTextBuffer(buf: Buffer): DecodedText {
-  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
-    return { text: buf.subarray(3).toString('utf8'), encoding: 'utf-8' };
-  }
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return { text: buf.subarray(2).toString('utf16le'), encoding: 'utf-16le' };
-  }
-
-  try {
-    // `fatal: true` is what makes the fallback safe: without it every invalid
-    // byte becomes U+FFFD and we would never know the file was not UTF-8.
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
-    return { text, encoding: 'utf-8' };
-  } catch {
-    // GB18030 is a superset of GBK and GB2312, covering essentially every
-    // Chinese text file in the wild.
-    return { text: new TextDecoder('gb18030').decode(buf), encoding: 'gb18030' };
-  }
+  return decodeText(buf);
 }
 
 export interface Chapter {
