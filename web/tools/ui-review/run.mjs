@@ -95,9 +95,10 @@ const SCENES = [
   },
   {
     name: '11-library',
-    label: '书库 · 浏览',
-    what: '搜索框与封面网格；「加入书架」只画在不在书架的书上，管理员可进入文件管理；没有上传或书架设置入口',
-    openLibraryAt: '#/library',
+    label: '书库 · 发现（本地书库）',
+    what: '从书架点「书库」进入发现的本地书库：来源选择、上传 / 刷新 / 文件管理与列表·网格切换在同一行；网格里已在书架的书是「阅读」，不在的是「加入书架」',
+    openLibraryAt: '#/sources?tab=explore&source=local',
+    grid: true,
   },
   {
     name: '12-library-files',
@@ -117,17 +118,11 @@ const SCENES = [
   },
   {
     name: '15-library-preview-shelve',
-    label: '书库 · 浏览 · 上架',
-    what: '点了某本书的「加入书架」之后：报告、目录重读，以及角标消失的那一本',
-    openLibraryAt: '#/library',
+    label: '书库 · 发现 · 加入书架',
+    what: '点了某本书的「加入书架」之后：提示「已加入书架」，那本书的按钮变成「阅读」',
+    openLibraryAt: '#/sources?tab=explore&source=local',
+    grid: true,
     shelveFirst: true,
-  },
-  {
-    name: '16-library-search',
-    label: '书库 · 浏览 · 搜索',
-    what: '商城式布局的搜索框：输入之后 URL 带上查询、网格只剩匹配的书，字段两边的留白让控件不贴着封面',
-    openLibraryAt: '#/library',
-    search: '第2卷',
   },
   {
     name: '13-reader-paged-scrub',
@@ -172,7 +167,7 @@ async function audit(cdp, origin, scenes, results) {
     if (!ok) failures.push(`${name}: ${detail}`);
   };
 
-  check('手机阅读交互回归', true, 'reader-regression.mjs: 显隐、翻页、面板、主题、EPUB、漫画、PDF 加载、320px 窄屏');
+  check('手机阅读交互回归', true, 'reader-regression.mjs: 显隐、翻页、面板、主题、EPUB、漫画、320px 窄屏');
 
   // Back to scroll mode before the traffic window.
   //
@@ -605,167 +600,77 @@ async function audit(cdp, origin, scenes, results) {
   );
 
   /*
-   * The library's two halves, as two screens.
+   * 书库, which is the built-in local source in 发现 (docs/ui.md §3.4.1).
    *
-   * This block replaces the one that checked a *tab* — which is the whole of what the
-   * review's second round asked to change (#40: 「书库预览页和管理页拆开，两者列表显示
-   * 逻辑不一样。预览页需要显示搜索框，类似一个商城的布局。而书库管理页面只有管理员才能
-   * 看到使用」). So there are four facts to measure, and each is one the previous
-   * arrangement made impossible to state:
-   *
-   *  - the browsing page has a **search field** and the file manager does not;
-   *  - the browsing page's grid **fills the window** rather than being capped to the
-   *    shelf's measure (the shop layout, as opposed to the shelf's);
-   *  - the file manager is reachable **only by its own URL** — there is no control on
-   *    the browsing page that merely switches a tab, and the one that does exist says
-   *    it is leaving for a different page;
-   *  - the search field is **inset from the covers**, which is the shelf's own
-   *    complaint (「书架的搜索框两边需要增加 margin」) and the same control.
-   *
-   * The two pages are reached by their own routes rather than by pressing something,
-   * because that is now what they *are*: `#/library` is the reader's and
-   * `#/library/files` is the administrator's.
+   * The browsing page that used to live at `#/library` was folded into 发现 (3239211),
+   * and its keyword search became 搜书 over the same source, which source-search.mjs
+   * reviews. What is measured here is what a reader does on the page: the shelf's 书库
+   * button lands on the local library, the bar carries what only the local library
+   * offers, the grid fills its card, and each book offers 阅读 when it is already on
+   * the shelf and 加入书架 when it is not — never the same control on every book, which
+   * is what a page that stopped reading the shelf state would look like.
    */
-  await cdp.navigate(`${origin}/#/library`);
-  await cdp.waitFor('document.querySelector(".library-browse-screen") !== null', 20_000);
-  await cdp.waitFor('document.querySelector(".book-card:not(.skeleton), .empty-state") !== null', 20_000);
+  await cdp.navigate(`${origin}/#/shelf`);
+  await cdp.waitFor('document.querySelector(".book-card:not(.skeleton)") !== null', 20_000);
+  await cdp.clickText('.shelf-links a', '书库');
+  await cdp.waitFor('document.querySelector(".explore-book, .explore-card, .catalog-empty") !== null', 20_000);
+  await cdp.clickText('.explore-layout button', '网格');
+  await cdp.waitFor('document.querySelector(".explore-grid .explore-card") !== null', 10_000);
   await cdp.sleep(400);
   const browse = await cdp.evaluate(`(() => {
     ${LABEL_OF}
-    const screen = document.querySelector('.library-browse-screen');
-    const cards = document.querySelectorAll('.book-card');
-    const pills = [...document.querySelectorAll('.book-shelve')].map((node) => node.getAttribute('aria-label'));
-    const header = [...screen.querySelectorAll('.collection-header :is(button, a, label)')].filter(node => node.getClientRects().length > 0).map(labelOf);
-    const search = document.querySelector('.library-search');
-    const field = document.querySelector('.library-search input');
-    const sr = search?.getBoundingClientRect();
-    const fr = field?.getBoundingClientRect();
-    const firstCard = document.querySelector('.library-browse-grid .book-card')?.getBoundingClientRect();
-    const grid = document.querySelector('.library-browse-grid');
-    const gr = grid?.getBoundingClientRect();
+    const tools = [...document.querySelectorAll('.explore-tools :is(button, a, label)')]
+      .filter((node) => node.getClientRects().length > 0)
+      .map(labelOf);
+    const cards = [...document.querySelectorAll('.explore-grid .explore-card')];
+    const actions = cards.map((card) => [...card.querySelectorAll(':scope > button')].map((b) => b.textContent.trim()).pop() ?? '');
+    const grid = document.querySelector('.explore-grid')?.getBoundingClientRect();
+    const box = document.querySelector('.sources-card.explore');
+    const style = box ? getComputedStyle(box) : null;
+    const inner = box ? box.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : 0;
     return {
-      present: screen !== null,
+      hash: location.hash,
       cards: cards.length,
       rows: document.querySelectorAll('.manager-row').length,
-      pills,
-      header,
-      uploadInput: screen.querySelector('input[type="file"]') !== null,
-      hasSearch: search !== null,
-      searchLabel: field?.getAttribute('aria-label') ?? '',
-      /*
-       * The two gutters, measured the way the shelf's are and for the same reason.
-       *
-       * The field's own inset is the row's padding, which is what the reader asked for
-       * (「两边需要增加 margin」). It is measured against the *page*, not against the
-       * covers, and the covers are measured separately — because "both are inset" and
-       * "both are inset by the same amount" are different claims and only the first is
-       * the requirement: a shop's search box spans the content column while its covers
-       * keep the page's gutter, so the field ends up *wider* than the grid rather than
-       * flush with it.
-       */
-      fieldInset: sr && fr ? Math.round(fr.left - sr.left) : null,
-      fieldInsetRight: sr && fr ? Math.round(sr.right - fr.right) : null,
-      // The field's box against the covers' column: positive means the covers start
-      // inside the field's edge, which is what stops the pill's border and its 40px
-      // clear button from sitting on top of the first cover.
-      cardInset: sr && firstCard ? Math.round(firstCard.left - sr.left) : null,
-      gridWidth: gr ? Math.round(gr.width) : 0,
-      viewport: window.innerWidth,
-      // How many distinct top edges the cards occupy, i.e. how many rows the grid drew
-      // — a shop fills the window, so this is what says the columns followed it.
-      rowCount: new Set([...cards].map((card) => Math.round(card.getBoundingClientRect().top))).size,
+      tools,
+      add: actions.filter((label) => label === '加入书架').length,
+      read: actions.filter((label) => label === '阅读').length,
+      gridWidth: grid ? Math.round(grid.width) : 0,
+      inner: Math.round(inner),
+      rowCount: new Set(cards.map((card) => Math.round(card.getBoundingClientRect().top))).size,
     };
   })()`);
   check(
-    '书库: 浏览页是封面网格，没有文件行',
-    browse.present && browse.cards > 0 && browse.rows === 0,
+    '书库: 书架的「书库」进入发现里的本地书库',
+    browse.hash.includes('tab=explore') && browse.hash.includes('source=local'),
+    `hash=${browse.hash}`,
+  );
+  check(
+    '书库: 本地书库是封面网格，没有文件行',
+    browse.cards > 0 && browse.rows === 0,
     `封面 ${browse.cards} 张 / 文件行 ${browse.rows} 行`,
   );
   check(
-    '书库: 浏览页有搜索框（商城式布局）',
-    browse.hasSearch && browse.searchLabel.length > 0,
-    `搜索框=${browse.hasSearch} label="${browse.searchLabel}"`,
+    '书库: 工具栏有上传、刷新和文件管理，没有书架设置',
+    browse.tools.includes('上传书籍') &&
+      browse.tools.includes('文件管理') &&
+      browse.tools.some((label) => /刷新/.test(label)) &&
+      !browse.tools.some((label) => /书架设置/.test(label)),
+    `工具栏=${browse.tools.join(' / ') || '（空）'}`,
   );
   check(
-    '书库: 搜索框两边留白，不贴着封面',
-    browse.fieldInset !== null &&
-      browse.fieldInset > 0 &&
-      browse.fieldInsetRight !== null &&
-      Math.abs(browse.fieldInset - browse.fieldInsetRight) <= 1 &&
-      browse.cardInset !== null &&
-      browse.cardInset > browse.fieldInset,
-    browse.fieldInset === null
-      ? '没有找到搜索框或封面'
-      : `字段左 ${browse.fieldInset}px / 右 ${browse.fieldInsetRight}px，封面比字段再内缩 ` +
-          `${(browse.cardInset ?? 0) - (browse.fieldInset ?? 0)}px`,
+    '书库: 网格铺满本地书库的内容宽度，封面不止一行',
+    browse.gridWidth > 0 && browse.gridWidth >= browse.inner - 2 && browse.rowCount >= 2,
+    `网格 ${browse.gridWidth}px / 内容宽 ${browse.inner}px，封面占 ${browse.rowCount} 行`,
   );
   check(
-    '书库: 浏览页的网格铺满窗口，而不是被书架的宽度上限截住',
-    browse.gridWidth > 0 && browse.gridWidth >= browse.viewport - 2 && browse.rowCount >= 2,
-    `网格 ${browse.gridWidth}px / 窗口 ${browse.viewport}px，封面占 ${browse.rowCount} 行`,
-  );
-  check(
-    '书库: 浏览页提供文件管理入口，不放上传、新建或书架设置',
-    browse.header.includes('文件管理') &&
-      !browse.uploadInput &&
-      !browse.header.some((label) => /上传|新建文件夹|书架设置/.test(label)),
-    `头部控件=${browse.header.join(' / ') || '（空）'}`,
-  );
-  /*
-   * 浏览页的「加入书架」角标 —— #40 的第三条要求，量的是**卡片上有几个控件**。
-   *
-   * The count matters and not just the presence: the control is drawn for the books
-   * that are *off* the shelf, and the page it was asked for is one where a reader who
-   * took a book off their shelf can put it back. A page that drew the badge on nothing
-   * (because it was listing the shelf, which cannot contain an off-shelf book) and a
-   * page that drew it on everything (because it stopped reading `shelfState`) both
-   * look like a working page in a screenshot, and both are the defect.
-   */
-  const offShelfCards = await cdp.evaluate('document.querySelectorAll(".library-browse-grid .book-shelve").length');
-  check(
-    '书库: 浏览页只给不在书架的书画「加入书架」，且不是全给',
-    offShelfCards > 0 && offShelfCards < browse.cards,
-    `角标 ${offShelfCards} 个 / 卡片 ${browse.cards} 张`,
-  );
-  /*
-   * The search *works*, which is the half a screenshot cannot show.
-   *
-   * Typed and then submitted, as the 搜索 key does: submitting is what turns the
-   * query into the URL's `q`, so the check reads the URL rather than the field.
-   */
-  await cdp.navigate(`${origin}/#/library`);
-  await cdp.waitFor('document.querySelector(".library-search input") !== null', 20_000);
-  await cdp.sleep(400);
-  const beforeSearch = await cdp.evaluate('document.querySelectorAll(".book-card").length');
-  await cdp.fill('.library-search input', '第1卷');
-  await cdp.run(`document.querySelector('.library-search').requestSubmit();`);
-  await cdp.waitFor(`location.hash.includes('q=')`, 10_000);
-  await cdp.sleep(600);
-  const searched = await cdp.evaluate(`(() => ({
-    hash: location.hash,
-    cards: document.querySelectorAll('.book-card').length,
-    titles: [...document.querySelectorAll('.book-card .title')].map((n) => n.textContent.trim()),
-    field: document.querySelector('.library-search input').value,
-  }))()`);
-  check(
-    '书库: 输入搜索词后 URL 与网格一起变，只剩匹配的书',
-    searched.cards > 0 &&
-      searched.cards < beforeSearch &&
-      searched.titles.some((title) => title.includes('第1卷')) &&
-      // The book that must be *gone* is named rather than counted: "fewer covers" is
-      // also what a broken page looks like, and the fixture's later volumes are the
-      // ones a filter has to remove.
-      !searched.titles.some((title) => title.includes('第3卷')),
-    `前 ${beforeSearch} 张 → 后 ${searched.cards} 张（${searched.titles.join(' / ')}），hash=${searched.hash}`,
-  );
-  check(
-    '书库: 搜索词进 URL，成为可以发给别人的链接',
-    searched.hash.includes('q=') && searched.field === '第1卷',
-    `hash=${searched.hash} 字段="${searched.field}"`,
+    '书库: 已在书架的书是「阅读」，不在的是「加入书架」，且不是全给',
+    browse.add > 0 && browse.read > 0 && browse.add + browse.read === browse.cards,
+    `加入书架 ${browse.add} / 阅读 ${browse.read} / 卡片 ${browse.cards}`,
   );
 
   // Enter through the actual admin action; a deep link alone misses broken navigation.
-  await cdp.clickText('.library-browse-screen .collection-links a', '文件管理');
+  await cdp.clickText('.explore-tools a', '文件管理');
   await cdp.waitFor('document.querySelector(".library-files-screen") !== null', 20_000);
   await cdp.waitFor('document.querySelector(".manager-row") !== null', 20_000);
   await cdp.sleep(400);
@@ -821,22 +726,21 @@ async function audit(cdp, origin, scenes, results) {
   /*
    * The switch back, taken as a *navigation*.
    *
-   * The review's first round made this a tab, and the second round made it two
-   * screens — so the property that has to hold is that pressing the entry point
-   * *leaves* the file manager for the browsing page and that Back comes home. A tab
-   * would satisfy neither: it would keep one history entry and the same URL.
+   * The property that has to hold is that Back *leaves* the file manager for the
+   * local library in 发现 — a new page and a new URL, not a tab inside one screen.
    */
   await cdp.click('.library-files-screen .collection-header a[aria-label="返回"]');
-  await cdp.waitFor('document.querySelector(".library-browse-screen") !== null', 20_000);
+  await cdp.waitFor('document.querySelector(".sources-card.explore") !== null', 20_000);
+  await cdp.waitFor('document.querySelector(".explore-book, .explore-card") !== null', 20_000);
   await cdp.sleep(500);
   const switched = await cdp.evaluate(`(() => ({
-    browse: document.querySelector('.library-browse-screen') !== null,
+    browse: document.querySelector('.sources-card.explore') !== null,
     files: document.querySelector('.library-files-screen') !== null,
     hash: location.hash,
-    cards: document.querySelectorAll('.book-card').length,
+    cards: document.querySelectorAll('.explore-book, .explore-card').length,
   }))()`);
   check(
-    '书库: 从文件管理回到浏览是换页，URL 也跟着换',
+    '书库: 从文件管理返回本地书库是换页，URL 也跟着换',
     switched.browse && !switched.files && switched.cards > 0 && !switched.hash.includes('/files'),
     `浏览=${switched.browse} 文件=${switched.files} hash=${switched.hash} 封面 ${switched.cards} 张`,
   );
@@ -1029,8 +933,12 @@ async function main() {
           await cdp.navigate(`${origin}${scene.openLibraryAt}`);
           await cdp.waitFor('document.querySelector(".library-files-screen") !== null', 20_000);
         } else {
-          await cdp.click('a.collection-link[href="#/library"]');
-          await cdp.waitFor('document.querySelector(".library-browse-screen") !== null', 20_000);
+          // 书库 is the local library in 发现 (docs/ui.md §3.4.1); the shelf's button goes there.
+          await cdp.clickText('.shelf-links a', '书库');
+          await cdp.waitFor(
+            `location.hash.startsWith('#/sources') && document.querySelector('.sources-card.explore') !== null`,
+            20_000,
+          );
         }
         /*
          * A folder is walked from the *file* page, and that is not an accident of the
@@ -1051,24 +959,17 @@ async function main() {
         } else if (files) {
           await cdp.waitFor('document.querySelector(".manager-row, .empty-state") !== null', 20_000);
         } else {
-          await cdp.waitFor('document.querySelector(".book-card, .empty-state") !== null', 20_000);
+          await cdp.waitFor('document.querySelector(".explore-book, .explore-card, .catalog-empty") !== null', 20_000);
+          if (scene.grid) {
+            await cdp.clickText('.explore-layout button', '网格');
+            await cdp.waitFor('document.querySelector(".explore-grid .explore-card") !== null', 10_000);
+          }
         }
         if (scene.page) {
           // The pager under whichever list is showing: both classes exist and the
           // scene names the page, not the control.
           await cdp.click(`.manager-pager button[aria-label="第 ${scene.page} 页"]`);
           await cdp.sleep(400);
-        }
-        /*
-         * The shop's search, typed the way a reader types it, then submitted: the
-         * query becomes the URL's `q`, which is what the scene waits for.
-         */
-        if (scene.search) {
-          await cdp.fill('.library-search input', scene.search);
-          // The query is applied on submit (it becomes the URL's `q`), as the 搜索 key does.
-          await cdp.run(`document.querySelector('.library-search').requestSubmit();`);
-          await cdp.waitFor(`location.hash.includes('q=')`, 10_000);
-          await cdp.sleep(500);
         }
         await cdp.sleep(300);
       }
@@ -1111,12 +1012,13 @@ async function main() {
       }
 
       if (scene.shelveFirst) {
-        await cdp.click('.book-shelve');
-        // The browsing page reports the write in the reader's own verb ("加入书架 N 本"):
-        // it is a *shop*, and `已更新 N 本` describes a batch of rows rather than a tap on
-        // one cover. The wait is for the *report*, which is what proves the write
-        // happened and the folder was read back.
-        await cdp.waitFor(`/加入书架 \\d+ 本/.test(document.querySelector('.notyf')?.textContent ?? '')`, 10_000);
+        const offers = `[...document.querySelectorAll('.explore-card button')].filter((b) => b.textContent.trim() === '加入书架').length`;
+        const before = await cdp.evaluate(offers);
+        await cdp.clickText('.explore-card button', '加入书架');
+        // The wait is for the report *and* the card turning into 阅读: the first proves
+        // the write happened, the second that the page shows its result.
+        await cdp.waitFor(`/已加入书架/.test(document.querySelector('.notyf')?.textContent ?? '')`, 10_000);
+        await cdp.waitFor(`${offers} === ${before - 1}`, 10_000);
         await cdp.sleep(500);
       }
 
