@@ -79,6 +79,17 @@ export interface Section {
    */
   bodyIsMarkup?: boolean;
   /**
+   * This section carries on the chapter of the section before it.
+   *
+   * An EPUB chapter often spans several files — the text, a full-page picture, the
+   * rest of the text — and the table of contents names only the first. Such a file
+   * shares that chapter's label and its pages are counted with it, so the reader's
+   * 「本章第 X/Y 页」 does not restart at every file (#750).
+   */
+  continues?: boolean;
+  /** Byte length of the section's document, for estimating pages not yet laid out. */
+  size?: number;
+  /**
    * Path this section's bytes can be fetched from, when the section is one
    * addressable file. This is what lets a native host fetch a page itself
    * instead of being handed a buffer by the web layer.

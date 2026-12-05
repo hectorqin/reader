@@ -348,14 +348,17 @@ export function registerLibraryRoutes(app: FastifyInstance, ctx: AppContext): vo
 
     // Default: the format has no navigation of its own, so its items are its
     // table of contents. `pdf` and `image` land here.
+    // A file that only continues the chapter before it is not an entry of its own.
     const manifest = await handler.manifest(context);
     return {
-      toc: manifest.items.map((item: ContentItem) => ({
-        href: item.href,
-        title: item.title,
-        level: 0,
-        spine: item.seq,
-      })),
+      toc: manifest.items
+        .filter((item: ContentItem) => !item.continues)
+        .map((item: ContentItem) => ({
+          href: item.href,
+          title: item.title,
+          level: 0,
+          spine: item.seq,
+        })),
     };
   });
 

@@ -12,6 +12,7 @@ import { BOOK_RESOURCE_MARKER, chapterRefFromLink } from '../formats/book-resour
 import { anchorRange, readingText, selectedAnchor, type TextAnchor } from './text-anchor.ts';
 import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
+import { chapterSpan, locateSpanPage, pagesPerByte, spanPageCounts, type MeasuredPages } from './chapter-span.ts';
 
 export interface ReaderViewOptions {
   onSelection?(anchor: TextAnchor | null, rect: DOMRect | null): void;
@@ -153,6 +154,9 @@ export interface ViewSettings {
   focus: boolean;
 }
 
+/** Settings that repaint the page without moving anything on it. */
+const PAINT_ONLY_SETTINGS = new Set<keyof ViewSettings>(['brightness', 'focus', 'theme', 'pageAnimation', 'tapZone']);
+
 /** A stand-in for the section index being out of range, so a caller need not guard. */
 const EMPTY_SECTION: Section = { id: '', label: '', depth: 0 };
 const SCROLL_PIXEL_TOLERANCE = 1;
@@ -245,6 +249,20 @@ export class ReaderView {
   private sectionIndex = 0;
   private sectionOffset = 0;
   private lastEmitted = '';
+  /**
+   * Page counts of files already laid out, for chapters that span several files.
+   *
+   * Valid only for the layout they were measured under: `pageCacheKey` names the
+   * typography and the viewport, and a change to either empties the cache rather
+   * than letting a count measured at another font size stand in for a real one.
+   */
+  private pageCache = new Map<string, MeasuredPages>();
+  private pageCacheKey = '';
+  /** The section whose body is in the stage right now; null while one is being drawn. */
+  private renderedSectionId: string | null = null;
+  /** The latest whole-chapter page a scrub asked for, while an earlier one is still opening its file. */
+  private pendingSeek: number | null = null;
+  private seekLoop: Promise<void> | null = null;
   private readonly options: ReaderViewOptions;
   private resizeObserver: ResizeObserver | null = null;
   private currentObjectUrl: string | null = null;
@@ -482,11 +500,14 @@ export class ReaderView {
    * panel for a book that plainly has chapters.
    */
   chapterLabels(): Array<{ id: string; label: string; depth: number }> {
-    return this.doc.sections.map((section) => ({
-      id: section.id,
-      label: section.label,
-      depth: section.depth,
-    }));
+    // A file that continues the chapter before it shares its label; listing it would repeat the entry.
+    return this.doc.sections
+      .filter((section) => !section.continues)
+      .map((section) => ({
+        id: section.id,
+        label: section.label,
+        depth: section.depth,
+      }));
   }
 
   /** The identifier of the section at a local index, or null when out of range. */
@@ -555,6 +576,9 @@ export class ReaderView {
     // second measurement would read the half-reflowed page and lose the place.
     if (next && relayout && !this.relayoutPending) this.measureWithin();
     if (next) this.settings = { ...this.settings, ...next };
+    // Remembered page counts were laid out under the old typography. Paint-only
+    // settings (colours, the turn animation, which side turns forward) move nothing.
+    if (!changed || changed.some((key) => !PAINT_ONLY_SETTINGS.has(key))) this.pageCache.clear();
     this.host.setAttribute('data-paginated', String(this.settings.mode === 'paged'));
     this.scheduleFocus();
     this.container.style.setProperty('--reader-font-scale', String(this.settings.fontScale));
@@ -704,6 +728,7 @@ export class ReaderView {
       if (shouldPrefetch()) void this.staged.loadSection(index + 1).catch(() => undefined);
     }
     this.sectionIndex = index;
+    this.renderedSectionId = null;
     this.sectionOffset = Math.min(1, Math.max(0, offset));
     // The search box belongs to the chapter it was found in; a new chapter's
     // content has already dropped the box itself.
@@ -715,6 +740,7 @@ export class ReaderView {
     } else {
       await this.renderReflowable(section);
     }
+    if (this.sectionIndex === index) this.renderedSectionId = section.id;
     this.options.onChapterChange?.(index, section);
     this.refreshSpokenChunks();
     this.restoreOffset();
@@ -1104,13 +1130,66 @@ export class ReaderView {
   /**
    * The page the reader is on, and how many the chapter has.
    *
-   * Both are derived from the same measurement the progress fraction uses, so
-   * the two can never disagree. A fixed-layout section is atomic — one page —
-   * and a chapter that fits the screen entirely is one page, which is why the
-   * counts are clamped to at least one rather than reported as zero.
+   * A chapter is the run of files the table of contents counts as one
+   * (`Section.continues`): the file on screen is measured, files laid out before
+   * are remembered, and files never laid out are estimated from their size — so the
+   * count carries on across an illustration or the rest of the text instead of
+   * restarting at every file (#750). A book whose sections are all chapters of
+   * their own gets exactly the file's own count, as before.
    */
   private chapterPaging(): { current: number; total: number } {
     if (this.doc.layout === 'fixed') return { current: 1, total: 1 };
+    const file = this.filePaging();
+    const chapter = this.chapterFiles(file.total);
+    if (!chapter) return file;
+    let before = 0;
+    for (let at = 0; at < this.sectionIndex - chapter.start; at++) before += chapter.counts[at]!;
+    const total = chapter.counts.reduce((sum, count) => sum + count, 0);
+    return { current: before + file.current, total };
+  }
+
+  /**
+   * The files of the chapter on screen and their page counts, or null for a chapter
+   * that is one file. `current` is the measured count of the file on screen, which
+   * is also remembered here for when the reader comes back to it.
+   */
+  private chapterFiles(current: number): { start: number; counts: number[] } | null {
+    const sections = this.doc.sections;
+    const section = sections[this.sectionIndex];
+    if (!section) return null;
+    const key = this.layoutKey();
+    if (key !== this.pageCacheKey) {
+      this.pageCache.clear();
+      this.pageCacheKey = key;
+    }
+    // Only a file that is actually in the stage is measured: while the next one is
+    // being drawn, the stage still holds the previous file's pages.
+    const rendered = this.renderedSectionId === section.id;
+    if (rendered) this.pageCache.set(section.id, { pages: current, ...(section.size ? { size: section.size } : {}) });
+    const span = chapterSpan(sections, this.sectionIndex);
+    if (span.start === span.end) return null;
+    const counts = spanPageCounts(
+      sections,
+      span,
+      (id) => (id === section.id ? current : this.pageCache.get(id)?.pages),
+      pagesPerByte(this.pageCache.values()),
+    );
+    return { start: span.start, counts };
+  }
+
+  /**
+   * What a page count depends on beyond the settings: the size of the stage.
+   *
+   * The container's, not the scroller's: the scroller loses a scrollbar's width on a
+   * file that fits one screen (a picture page), and keying on it would forget every
+   * count each time the reader passed one.
+   */
+  private layoutKey(): string {
+    return `${this.settings.mode}:${this.container.clientWidth}x${this.container.clientHeight}`;
+  }
+
+  /** The page of the file on screen, and how many it has. */
+  private filePaging(): { current: number; total: number } {
     // The *scroll container*, not the content column inside it — and the two are
     // different elements. In scroll mode the host scrolls and the column is
     // taller than it; in paged mode the column scrolls sideways inside a host
@@ -1201,10 +1280,51 @@ export class ReaderView {
    * the next press will move *from*, and the counter beside the slider names it.
    * A target outside the chapter is clamped rather than followed: the slider is
    * bounded by `chapterPages`, and a jump to page 900 of a 9-page chapter would
-   * have to invent a destination.
+   * have to invent a destination. A chapter spanning several files is one run of
+   * pages here, as it is in `chapterPaging`: a page that falls in another file of
+   * the chapter opens that file (#750).
    */
   async seekPageInChapter(page: number): Promise<void> {
     if (this.doc.layout === 'fixed') return;
+    // A drag sends a page per pixel, and a page in another file means opening that
+    // file. Only the latest request matters: earlier ones still waiting are dropped
+    // rather than each opening a file in turn.
+    this.pendingSeek = page;
+    if (this.seekLoop) return this.seekLoop;
+    this.seekLoop = (async () => {
+      try {
+        while (this.pendingSeek !== null) {
+          const target = this.pendingSeek;
+          this.pendingSeek = null;
+          await this.seekChapterPage(target);
+        }
+      } finally {
+        this.seekLoop = null;
+      }
+    })();
+    return this.seekLoop;
+  }
+
+  /**
+   * One scrub step. A chapter spanning several files is addressed as one run of
+   * pages: a page in another file opens that file and lands on its page there,
+   * where the estimate it was found by is replaced by a measurement.
+   */
+  private async seekChapterPage(page: number): Promise<void> {
+    const file = this.filePaging();
+    const chapter = this.chapterFiles(file.total);
+    if (chapter) {
+      const at = locateSpanPage(chapter.counts, page);
+      const index = chapter.start + at.file;
+      if (index !== this.sectionIndex) await this.open(index, 0);
+      this.seekFilePage(at.page);
+      return;
+    }
+    this.seekFilePage(page);
+  }
+
+  /** Jumps to a 0-based page of the file on screen, clamped to it. */
+  private seekFilePage(page: number): void {
     if (this.settings.mode === 'paged') {
       this.settleDrag();
       const columns = this.columnCount();
@@ -1552,7 +1672,9 @@ export class ReaderView {
     const position = this.position();
     // Scroll events fire per frame; only report when the position meaningfully
     // moved, so a lazy reader does not generate a sync write every frame.
-    const key = `${position.sectionId}:${position.within.toFixed(3)}`;
+    // The page numbers are part of it: a chapter's total can change without the
+    // reader moving (an estimate replaced by a measurement), and the footer must see it.
+    const key = `${position.sectionId}:${position.within.toFixed(3)}:${position.pageInChapter}/${position.chapterPages}`;
     if (key === this.lastEmitted) return;
     this.lastEmitted = key;
     this.options.onPositionChange?.(position);

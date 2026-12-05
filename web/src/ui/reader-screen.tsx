@@ -30,14 +30,16 @@ import type { ContentItem, TocEntry } from '../api/types.ts';
 
 /** The directory of a chapter book, straight from its items: volumes and notes included. */
 const tocOf = (items: ContentItem[]): ChromeTocEntry[] =>
-  items.map((item) => ({
-    id: item.href,
-    label: item.title,
-    depth: 0,
-    spine: item.seq,
-    ...(item.volume ? { volume: item.volume } : {}),
-    ...(item.note ? { note: item.note } : {}),
-  }));
+  items
+    .filter((item) => !item.continues)
+    .map((item) => ({
+      id: item.href,
+      label: item.title,
+      depth: 0,
+      spine: item.seq,
+      ...(item.volume ? { volume: item.volume } : {}),
+      ...(item.note ? { note: item.note } : {}),
+    }));
 import type { NativePageHost } from './native-page.ts';
 import { TtsEngine, type TtsSnapshot } from '../render/tts.ts';
 import type { SpokenChunk } from '../render/tts-text.ts';
@@ -946,14 +948,17 @@ export class ReaderScreen {
       }
     }
     if (toc.length === 0) {
-      toc = (content.items ?? []).map((item) => ({
-        href: item.href,
-        title: item.title,
-        level: 0,
-        spine: item.seq,
-        ...(item.volume ? { volume: item.volume } : {}),
-        ...(item.note ? { note: item.note } : {}),
-      }));
+      // A file that only continues the chapter before it is not a contents entry.
+      toc = (content.items ?? [])
+        .filter((item) => !item.continues)
+        .map((item) => ({
+          href: item.href,
+          title: item.title,
+          level: 0,
+          spine: item.seq,
+          ...(item.volume ? { volume: item.volume } : {}),
+          ...(item.note ? { note: item.note } : {}),
+        }));
     }
     if (token !== this.loadingToken) return null;
 

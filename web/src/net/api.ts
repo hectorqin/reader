@@ -32,6 +32,8 @@ export interface ContentItem {
   format?: 'text' | 'html';
   /** Byte length when known, so a prefetch can be budgeted. */
   size?: number;
+  /** Carries on the chapter of the item before it (an EPUB chapter split over several files). */
+  continues?: boolean;
 }
 
 export interface ContentGroup {

@@ -157,16 +157,17 @@ export const epubHandler = registerFileHandler({
     const pkg = await readPackage(archive);
     const spines = pkg.spine;
     const total = spines.length;
-    const titles = pkg.titles;
+    const chapters = chapterTitles(spines, pkg.titles);
 
     return {
       kind: 'reflowable',
       total,
-      groups: buildGroups(spines, titles),
+      groups: buildGroups(chapters),
       items: spines.map((item, index) => ({
         id: item.path,
         seq: index,
-        title: titles.get(item.path) ?? `第 ${index + 1} 章`,
+        title: chapters[index]!.title,
+        ...(chapters[index]!.continues ? { continues: true } : {}),
         kind: 'chapter' as const,
         mediaType: 'application/xhtml+xml',
         // Path-addressed, never index-addressed: see the module comment.
@@ -621,6 +622,31 @@ async function readPackageWith(archive: ZipArchive, withTitles: boolean): Promis
   return { spine, titles, toc };
 }
 
+interface ChapterTitle {
+  title: string;
+  /** No title of its own: the file carries on the chapter before it. */
+  continues: boolean;
+}
+
+/**
+ * The chapter title of every spine file.
+ *
+ * A table of contents names the first file of each chapter only; the files after
+ * it — an illustration on a page of its own, the rest of the text — belong to that
+ * chapter, so they take its title rather than a made-up 「第 N 章」 that makes the
+ * reader's chapter name jump on every file (#750). Files before the first named one
+ * (a cover, a title page) continue nothing and keep the positional fallback.
+ */
+function chapterTitles(spine: SpineItem[], titles: Map<string, string>): ChapterTitle[] {
+  let current: string | undefined;
+  return spine.map((item, index) => {
+    const own = titles.get(item.path);
+    if (own !== undefined) current = own;
+    if (current === undefined) return { title: `第 ${index + 1} 章`, continues: false };
+    return { title: current, continues: own === undefined };
+  });
+}
+
 /**
  * Groups of at most `CHAPTER_WINDOW` spine entries.
  *
@@ -629,12 +655,12 @@ async function readPackageWith(archive: ZipArchive, withTitles: boolean): Promis
  * previous `count`s works only if the client has every group, which is exactly
  * what windowed loading avoids.
  */
-function buildGroups(spine: SpineItem[], titles: Map<string, string>): Manifest['groups'] {
-  if (spine.length === 0) return [];
+function buildGroups(chapters: ChapterTitle[]): Manifest['groups'] {
+  if (chapters.length === 0) return [];
   const groups: Manifest['groups'] = [];
-  for (let offset = 0; offset < spine.length; offset += CHAPTER_WINDOW) {
-    const count = Math.min(CHAPTER_WINDOW, spine.length - offset);
-    const label = (index: number): string => titles.get(spine[index]!.path) ?? `第 ${index + 1} 章`;
+  for (let offset = 0; offset < chapters.length; offset += CHAPTER_WINDOW) {
+    const count = Math.min(CHAPTER_WINDOW, chapters.length - offset);
+    const label = (index: number): string => chapters[index]!.title;
     groups.push({
       id: `spine:${offset}`,
       seq: groups.length,
