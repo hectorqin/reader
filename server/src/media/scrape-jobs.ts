@@ -203,6 +203,18 @@ export class MediaScrapeJobs {
       throw conflict('任务仍在运行，请先取消并等待结束', 'SCRAPE_RUNNING');
     this.db.run('DELETE FROM media_scrape_jobs WHERE id=?', id);
   }
+  /** Cancels running jobs that include works of the library and waits for them to stop. */
+  async stopLibrary(libraryId: string) {
+    const jobs = [...this.active.entries()].filter(([id]) =>
+      this.db.get(
+        'SELECT 1 FROM media_scrape_job_items j JOIN media_items i ON i.id=j.item_id WHERE j.job_id=? AND i.library_id=? LIMIT 1',
+        id,
+        libraryId,
+      ),
+    );
+    for (const [, job] of jobs) job.controller.abort();
+    await Promise.all(jobs.map(([, job]) => job.done));
+  }
   async wait(id: string) {
     await this.active.get(id)?.done;
   }

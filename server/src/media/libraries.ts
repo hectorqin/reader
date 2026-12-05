@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { constants } from 'node:fs';
+import { access, lstat, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { MediaDatabase } from './read-database.ts';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { LocalMediaStorage } from './storage/local.ts';
 import { OpenListMediaStorage, normalizeOpenList } from './storage/openlist.ts';
 import type { OpenListConnection } from './storage/openlist.ts';
@@ -56,6 +57,8 @@ export class MediaLibraries {
     initialize = true,
     private readonly accounts: MediaAccounts = new DatabaseMediaAccounts(db),
     private readonly references?: MediaAccountReferences,
+    /** Local roots must stay outside DATA_DIR (reader.db, media.db, signing keys). */
+    private readonly dataDir?: string,
   ) {
     if (!initialize) return;
     db.transaction(() => {
@@ -240,42 +243,149 @@ export class MediaLibraries {
     return this.get(actor, id);
   }
 
+  /**
+   * Resolve and check a new local root: an existing, readable directory, outside
+   * DATA_DIR and neither inside nor containing another local library's root.
+   */
+  private async localRoot(input: string, libraryId: string): Promise<string> {
+    if (typeof input !== 'string' || !input.trim() || input.length > 4000 || input.includes('\0') || !isAbsolute(input))
+      throw badRequest('服务器目录必须是绝对路径', 'MEDIA_ROOT_INVALID');
+    let root: string;
+    try {
+      root = await realpath(input);
+      if (!(await lstat(root)).isDirectory()) throw badRequest('服务器目录不是文件夹', 'MEDIA_ROOT_INVALID');
+      await access(root, constants.R_OK | constants.X_OK);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw badRequest('服务器目录不存在或不可读取', 'MEDIA_DIRECTORY_UNAVAILABLE');
+    }
+    if (this.dataDir) {
+      const data = await realpath(this.dataDir).catch(() => resolve(this.dataDir!));
+      if (contains(data, root)) throw badRequest('媒体库目录不能位于数据目录内', 'MEDIA_ROOT_IN_DATA_DIR');
+    }
+    this.assertNoOverlap(root, libraryId);
+    return root;
+  }
+
+  private assertNoOverlap(root: string, libraryId: string): void {
+    for (const other of this.db.all<{ id: string; name: string; root: string }>(
+      `SELECT l.id,l.name,l.root FROM media_libraries l WHERE l.id<>?
+      AND NOT EXISTS (SELECT 1 FROM media_library_openlist o WHERE o.library_id=l.id)`,
+      libraryId,
+    ))
+      if (contains(other.root, root) || contains(root, other.root))
+        throw conflict(`目录与媒体库“${other.name}”的目录重叠`, 'MEDIA_ROOT_OVERLAP');
+  }
+
+  /**
+   * Name, OpenList credentials and the root directory. `rootChanged` tells the
+   * caller to rescan; assets keep their identity by library-relative path.
+   */
   async update(
     actor: MediaActor,
     id: string,
-    input: { name?: string; openlist?: Pick<OpenListConnection, 'token' | 'password'> },
-  ): Promise<MediaLibrary> {
+    input: { name?: string; root?: string; openlist?: Pick<OpenListConnection, 'token' | 'password'> },
+    /** Runs after validation and before the write, e.g. to stop a scan of the old root. */
+    beforeWrite?: (rootChanged: boolean) => Promise<void>,
+  ): Promise<MediaLibrary & { rootChanged: boolean }> {
     this.admin(actor);
     const row = this.accessible(actor, id),
       old = this.openlist(id);
     if (input.name !== undefined && (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 200))
       throw badRequest('invalid library name');
-    if (input.openlist !== undefined) {
-      if (!old) throw badRequest('this library is not connected to OpenList');
-      const next = normalizeOpenList(
-        {
-          baseUrl: old.base_url,
-          token: input.openlist.token ?? old.token,
-          password: input.openlist.password ?? old.password,
-        },
-        row.root,
-      );
-      await new OpenListMediaStorage(next.connection, next.root).validate();
-      return this.db.transaction(() => {
-        // Do not silently overwrite another administrator's concurrently refreshed credentials.
-        const latest = this.openlist(id);
-        if (!latest || JSON.stringify(latest) !== JSON.stringify(old))
-          throw conflict('OpenList 配置已变更，请刷新后重试', 'MEDIA_CONFIGURATION_CHANGED');
+    if (input.openlist !== undefined && !old) throw badRequest('this library is not connected to OpenList');
+    if (input.root !== undefined && typeof input.root !== 'string') throw badRequest('invalid media library root');
+    let root = row.root;
+    if (input.root !== undefined && input.root !== row.root)
+      root = old
+        ? normalizeOpenList({ baseUrl: old.base_url }, input.root).root
+        : input.root.trim() === row.root
+          ? row.root
+          : await this.localRoot(input.root.trim(), id);
+    const rootChanged = root !== row.root;
+    const next =
+      old && (input.openlist !== undefined || rootChanged)
+        ? normalizeOpenList(
+            {
+              baseUrl: old.base_url,
+              token: input.openlist?.token ?? old.token,
+              password: input.openlist?.password ?? old.password,
+            },
+            root,
+          )
+        : undefined;
+    if (next) await new OpenListMediaStorage(next.connection, next.root).validate();
+    await beforeWrite?.(rootChanged);
+    return this.db.transaction(() => {
+      // Validation awaited I/O: do not silently overwrite another administrator's concurrent change.
+      const latest = this.db.get<{ root: string }>('SELECT root FROM media_libraries WHERE id=?', id);
+      if (!latest) throw notFound('media library not found');
+      if (latest.root !== row.root || JSON.stringify(this.openlist(id)) !== JSON.stringify(old))
+        throw conflict('媒体库配置已变更，请刷新后重试', 'MEDIA_CONFIGURATION_CHANGED');
+      if (next)
         this.db.run(
           'UPDATE media_library_openlist SET token=?,password=? WHERE library_id=?',
           next.connection.token || '',
           next.connection.password || '',
           id,
         );
-        return this.rename(actor, id, input.name ?? this.accessible(actor, id).name);
-      });
-    }
-    return input.name === undefined ? this.get(actor, id) : this.rename(actor, id, input.name);
+      if (rootChanged) {
+        if (!old) this.assertNoOverlap(root, id);
+        this.db.run('UPDATE media_libraries SET root=?,updated_at=? WHERE id=?', root, Date.now(), id);
+      }
+      const library = input.name === undefined ? this.get(actor, id) : this.rename(actor, id, input.name);
+      return { ...library, rootChanged };
+    });
+  }
+
+  /**
+   * Removes the library and every catalog/user record derived from it in one
+   * transaction. Storage files are never touched. Callers stop scans and other
+   * background work for the library first.
+   */
+  remove(actor: MediaActor, id: string): void {
+    this.admin(actor);
+    this.db.transaction(() => {
+      this.accessible(actor, id);
+      // Tables belong to optional collaborators; a bare setup may not have created them.
+      const has = (table: string) => !!this.db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", table);
+      const run = (table: string, sql: string) => {
+        if (has(table)) this.db.run(sql, id);
+      };
+      const assets = 'SELECT id FROM media_assets WHERE library_id=?',
+        items = 'SELECT id FROM media_items WHERE library_id=?',
+        parts = `SELECT p.id FROM media_parts p JOIN media_assets a ON a.id=p.asset_id WHERE a.library_id=?`;
+      if (has('media_parts')) {
+        const partIds = new Set(this.db.all<{ id: string }>(parts, id).map((row) => row.id));
+        // Personal state references parts without cascades; it goes first.
+        for (const table of ['media_queue', 'media_progress', 'media_playback_sessions', 'media_watch_time'])
+          run(table, `DELETE FROM ${table} WHERE part_id IN (${parts})`);
+        if (partIds.size && has('media_background_grants'))
+          for (const grant of this.db.all<{ id: string; parts_json: string }>(
+            'SELECT id,parts_json FROM media_background_grants',
+          )) {
+            const all = JSON.parse(grant.parts_json) as string[],
+              remaining = all.filter((part) => !partIds.has(part));
+            if (remaining.length === all.length) continue;
+            this.db.run(
+              'UPDATE media_background_grants SET parts_json=?,revoked=CASE WHEN ?=0 THEN 1 ELSE revoked END WHERE id=?',
+              JSON.stringify(remaining),
+              remaining.length,
+              grant.id,
+            );
+          }
+        run('media_parts', `DELETE FROM media_parts WHERE asset_id IN (${assets})`);
+      }
+      run('media_scrape_job_items', `DELETE FROM media_scrape_job_items WHERE item_id IN (${items})`);
+      run('media_editions', `DELETE FROM media_editions WHERE item_id IN (${items})`);
+      // One statement: parent links inside the library are checked at its end.
+      run('media_items', 'DELETE FROM media_items WHERE library_id=?');
+      run('media_assets', 'DELETE FROM media_assets WHERE library_id=?');
+      run('ai_scan_jobs', 'DELETE FROM ai_scan_jobs WHERE library_id=?');
+      run('ai_scan_results', 'DELETE FROM ai_scan_results WHERE library_id=?');
+      // Scan jobs/stage, grants, receipts, OpenList, rules and previews cascade.
+      this.db.run('DELETE FROM media_libraries WHERE id=?', id);
+    });
   }
 
   setAccess(actor: MediaActor, id: string, access: 'all' | 'restricted', userIds: string[]): void {
@@ -317,4 +427,10 @@ export class MediaLibraries {
       ? new OpenListMediaStorage({ baseUrl: remote.base_url, token: remote.token, password: remote.password }, row.root)
       : LocalMediaStorage.create(row.root);
   }
+}
+
+/** Whether `child` is `parent` or lies below it (both canonical absolute paths). */
+function contains(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }

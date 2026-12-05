@@ -4,7 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
-import { librariesQuery } from '../queries/media.queries.ts';
+import { librariesQuery, mediaKeys } from '../queries/media.queries.ts';
 import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx';
 import { MediaLibraryEditor } from '../components/library-editor.tsx';
 import { MediaPermissions } from '../components/permissions.tsx';
@@ -57,13 +57,24 @@ export function MediaLibraryEditPage() {
           <MediaLibraryEditor
             api={runtime.mediaApi}
             library={library}
-            onSaved={(updated) => {
+            onSaved={(updated, rootChanged) => {
               queryClient.setQueryData(librariesQuery(runtime).queryKey, (value: { items: Library[] } | undefined) =>
                 value ? { items: value.items.map((item) => (item.id === updated.id ? updated : item)) } : value,
               );
+              // A new directory starts a rescan; the list shows its progress.
+              if (rootChanged) void queryClient.invalidateQueries({ queryKey: mediaKeys.root(runtime) });
               navigate(back);
             }}
             onCancel={() => navigate(back)}
+            onDeleted={() => {
+              // Leave first so this page never renders 媒体库不存在, then drop the library and
+              // re-fetch: its works, progress and favourites are gone everywhere in media.
+              navigate(back);
+              queryClient.setQueryData(librariesQuery(runtime).queryKey, (value: { items: Library[] } | undefined) =>
+                value ? { items: value.items.filter((item) => item.id !== library.id) } : value,
+              );
+              void queryClient.invalidateQueries({ queryKey: mediaKeys.root(runtime) });
+            }}
           />
         )}
         {!query.isPending && !query.error && !library && <Callout tone="error">媒体库不存在。</Callout>}

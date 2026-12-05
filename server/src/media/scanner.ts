@@ -87,6 +87,8 @@ export class MediaScanner {
     { controller: AbortController; done: Promise<void>; cancelQueued: (() => void) | undefined }
   >();
   private running = 0;
+  /** Libraries being reconfigured or deleted: no scan may start until released. */
+  private readonly held = new Set<string>();
   private pending: Array<() => void> = [];
   private readonly traces = new Map<string, ScanTrace>();
   /** Called once per scan when it ends, e.g. to start automatic scraping. Errors are the caller's. */
@@ -140,6 +142,7 @@ export class MediaScanner {
   start(actor: MediaActor, libraryId: string): MediaScanJob {
     if (actor.role !== 'admin') throw forbidden('admin role required', 'ADMIN_REQUIRED');
     this.libraries.get(actor, libraryId);
+    if (this.held.has(libraryId)) throw conflict('媒体库正在修改，请稍后再扫描', 'MEDIA_LIBRARY_BUSY');
     if (this.active.has(libraryId)) throw conflict('media scan already running', 'SCAN_RUNNING');
     const id = randomUUID(),
       controller = new AbortController(),
@@ -205,14 +208,34 @@ export class MediaScanner {
   }
   /** Libraries with a scan queued or running right now. */
   isScanning(libraryId: string): boolean {
-    return this.active.has(libraryId);
+    return this.active.has(libraryId) || this.held.has(libraryId);
+  }
+  /**
+   * Cancels the library's queued/running scan, waits until it has finished
+   * (so it can no longer publish) and blocks new scans until `release` is called.
+   */
+  async hold(libraryId: string): Promise<() => void> {
+    if (this.held.has(libraryId)) throw conflict('媒体库正在修改，请稍后重试', 'MEDIA_LIBRARY_BUSY');
+    this.held.add(libraryId);
+    try {
+      const entry = this.active.get(libraryId);
+      entry?.controller.abort();
+      entry?.cancelQueued?.();
+      await entry?.done;
+    } catch (error) {
+      this.held.delete(libraryId);
+      throw error;
+    }
+    return () => {
+      this.held.delete(libraryId);
+    };
   }
   startAll(actor: MediaActor) {
     if (actor.role !== 'admin') throw forbidden('admin role required', 'ADMIN_REQUIRED');
     const items: MediaScanJob[] = [],
       skipped: string[] = [];
     for (const library of this.libraries.list(actor)) {
-      if (this.active.has(library.id)) {
+      if (this.isScanning(library.id)) {
         skipped.push(library.id);
         continue;
       }

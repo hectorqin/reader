@@ -181,6 +181,21 @@ export class AiService {
     for (const entry of this.active.values()) entry.controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
   }
+  /** Aborts the library's AI scan jobs and waits for them to stop writing. */
+  async stopLibrary(libraryId: string): Promise<void> {
+    const ids = this.db
+      .all<{ id: string }>(
+        "SELECT id FROM ai_scan_jobs WHERE library_id=? AND state IN ('queued','running')",
+        libraryId,
+      )
+      .map((row) => row.id);
+    const jobs = ids.flatMap((id) => {
+      const entry = this.active.get(id);
+      return entry ? [entry] : [];
+    });
+    for (const entry of jobs) entry.controller.abort();
+    await Promise.all(jobs.map((entry) => entry.done));
+  }
   private jobDto(row: JobRow): AiScanJob {
     return {
       id: row.id,
