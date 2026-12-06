@@ -17,9 +17,9 @@ test('media runtime serves scan/catalog/playback HTTP in its worker and reads li
     corePath = join(root, 'reader.db'),
     mediaPath = join(root, 'media.db');
   const books = join(root, 'books'),
-    assets = join(root, 'assets');
+    // Media roots never live inside DATA_DIR (here the temporary root).
+    assets = await mkdtemp(join(tmpdir(), 'media-runtime-assets-'));
   await mkdir(books);
-  await mkdir(assets);
   await writeFile(join(assets, 'movie.mp4'), 'fixture-data');
   process.env.BOOKS_DIR = books;
   process.env.DATA_DIR = join(root, 'data');
@@ -125,5 +125,6 @@ test('media runtime serves scan/catalog/playback HTTP in its worker and reads li
     await runtime.close();
     core.close();
     await rm(root, { recursive: true, force: true });
+    await rm(assets, { recursive: true, force: true });
   }
 });

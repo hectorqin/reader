@@ -999,6 +999,26 @@ async function runMediaReview(browser, fixture, checks, errors) {
     url.hash.startsWith('#/media/video/settings/tasks?library=' + encodeURIComponent(createdId)),
   );
 
+  // Editing: the directory is an input (≥16px so iOS does not zoom), deletion is confirmed
+  // in a sheet that says files stay on disk, and the list is fetched again afterwards.
+  await page.goto(`${origin}/#/media/video/settings/libraries/${encodeURIComponent(createdId)}/edit`);
+  await waitMediaHeading(page, '编辑媒体库');
+  await page.locator('.media-library-danger').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('input[name="root"]').inputValue(), fixture.reviewRoot);
+  for (const field of ['name', 'root']) {
+    const size = await page
+      .locator(`input[name="${field}"]`)
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    assert.ok(size >= 16, `library editor ${field} input is ${size}px`);
+  }
+  await capture(page, 'media-library-edit', checks, errors);
+  await page.locator('.media-library-danger').getByRole('button', { name: '删除媒体库', exact: true }).click();
+  const deleteSheet = page.getByRole('alertdialog');
+  await deleteSheet.getByText('不会删除磁盘或 OpenList 上的任何文件', { exact: false }).waitFor();
+  await capture(page, 'media-library-delete-confirm', checks, errors);
+  await deleteSheet.getByRole('button', { name: '取消', exact: true }).click();
+  await deleteSheet.waitFor({ state: 'detached' });
+
   // Member session: browse allowed content; administrator settings denied.
   const memberContext = await browser.newContext({
     viewport: { width: 390, height: heightFor(390) },
@@ -1033,6 +1053,18 @@ async function runMediaReview(browser, fixture, checks, errors) {
   assert.equal(new URL(page.url()).hash, '#/media/video');
   await page.goForward();
   assert.equal(new URL(page.url()).hash, '#/media/music/albums');
+  // Delete the library created above (the member and back/forward checks browse it) through the editor.
+  await page.goto(`${origin}/#/media/video/settings/libraries/${encodeURIComponent(createdId)}/edit`);
+  await waitMediaHeading(page, '编辑媒体库');
+  await page.locator('.media-library-danger').getByRole('button', { name: '删除媒体库', exact: true }).click();
+  const libraryDelete = page.waitForResponse(
+    (r) => r.request().method() === 'DELETE' && r.url().endsWith('/api/v1/media/libraries/' + createdId),
+  );
+  await deleteSheet.getByRole('button', { name: '删除媒体库', exact: true }).click();
+  assert.equal((await libraryDelete).status(), 204);
+  await page.waitForURL(/#\/media\/video\/settings\/libraries$/);
+  await page.getByText('候选审阅测试库（已编辑）', { exact: false }).first().waitFor();
+  assert.equal(await page.getByText('UI审阅新建库', { exact: false }).count(), 0);
   assert.deepEqual(apiFailures, [], `media API failures: ${JSON.stringify(apiFailures)}`);
   await context.close();
 }

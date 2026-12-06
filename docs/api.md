@@ -1072,7 +1072,8 @@ Reader 对外提供的只读 OPDS 服务（`/opds`，Basic 认证；客户端凭
 | GET /libraries/:id | 单个媒体库 |
 | GET /library-summaries | 管理员：各媒体库统计摘要 |
 | GET /libraries/:id/configuration | 管理员查看连接配置摘要，不回传凭据原值 |
-| PATCH /libraries/:id | 修改名称或 OpenList 凭据 |
+| PATCH /libraries/:id | 修改名称、`root` 或 OpenList 凭据。本地库的 `root` 须为服务端可读的已存在目录，解析符号链接后不得位于 DATA_DIR 内或包含 DATA_DIR（新建本地库同样校验），也不得与其他本地库目录互相包含（`MEDIA_ROOT_INVALID`、`MEDIA_DIRECTORY_UNAVAILABLE`、`MEDIA_ROOT_IN_DATA_DIR` 返回 400，`MEDIA_ROOT_OVERLAP` 返回 409）；OpenList 库的 `root` 是以 / 开头的远端目录，保存前会连通校验。目录变化时先取消该库进行中的扫描，写入后立即重新扫描，响应附带 `scan` 任务（重扫无法启动时返回错误，但目录已保存）；文件按库内相对路径（及本地文件身份）保留原有资源、作品与进度，新目录中不存在的旧文件标记为缺失，可用缺失资源清理移除。并发修改返回 `MEDIA_CONFIGURATION_CHANGED`，正在被修改的库返回 `MEDIA_LIBRARY_BUSY` |
+| DELETE /libraries/:id | 管理员删除媒体库，返回 204。先阻止该库新的扫描、刮削和 AI 扫描（期间发起返回 409 `MEDIA_LIBRARY_BUSY`），取消进行中的任务并等待停止，再在一个事务中删除目录条目（资源、作品、版本、章节、资料覆盖、在线资料、刮削候选、识别规则与预览）、扫描任务、访问授权、所有用户在该库的播放进度、播放队列、收藏、播放会话与时长统计，并从后台播放授权中移除对应章节；经服务端转发的播放流在一秒内断开。不会删除或修改磁盘及 OpenList 上的任何文件 |
 | PUT /libraries/:id/access | body `{access: "all" \| "restricted", userIds}`，返回 204 |
 | POST /libraries/:id/scan | 提交扫描任务，返回 202 |
 | GET /scan-jobs、POST /scan-jobs、DELETE /scan-jobs/:id | 管理员：各库最近扫描任务 / 扫描全部库（202）/ 删除任务记录（204） |

@@ -74,6 +74,15 @@ export class MediaScrapeJobs {
     if (!source) throw badRequest('刮削来源未配置');
     for (const id of itemIds)
       if (!source.kinds.includes(this.catalog.detail(actor, id).kind)) throw badRequest('包含来源不支持的作品类型');
+    if (
+      this.held.size &&
+      this.db.get(
+        'SELECT 1 FROM media_items WHERE id IN (SELECT value FROM json_each(?)) AND library_id IN (SELECT value FROM json_each(?)) LIMIT 1',
+        JSON.stringify(itemIds),
+        JSON.stringify([...this.held]),
+      )
+    )
+      throw conflict('媒体库正在修改，请稍后再刮削', 'MEDIA_LIBRARY_BUSY');
     if (this.active.size) throw conflict('已有批量刮削任务正在运行', 'SCRAPE_RUNNING');
     const id = randomUUID(),
       controller = new AbortController();
@@ -202,6 +211,34 @@ export class MediaScrapeJobs {
     if (job.state === 'running' || this.active.has(id))
       throw conflict('任务仍在运行，请先取消并等待结束', 'SCRAPE_RUNNING');
     this.db.run('DELETE FROM media_scrape_jobs WHERE id=?', id);
+  }
+  /** Libraries being deleted: no job with their works may start until released. */
+  private readonly held = new Set<string>();
+  /**
+   * Blocks new jobs with works of the library, then cancels running ones that
+   * include them and waits until they stopped writing.
+   */
+  async hold(libraryId: string): Promise<() => void> {
+    if (this.held.has(libraryId)) throw conflict('媒体库正在修改，请稍后重试', 'MEDIA_LIBRARY_BUSY');
+    this.held.add(libraryId);
+    const release = () => {
+      this.held.delete(libraryId);
+    };
+    try {
+      const jobs = [...this.active.entries()].filter(([id]) =>
+        this.db.get(
+          'SELECT 1 FROM media_scrape_job_items j JOIN media_items i ON i.id=j.item_id WHERE j.job_id=? AND i.library_id=? LIMIT 1',
+          id,
+          libraryId,
+        ),
+      );
+      for (const [, job] of jobs) job.controller.abort();
+      await Promise.all(jobs.map(([, job]) => job.done));
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return release;
   }
   async wait(id: string) {
     await this.active.get(id)?.done;

@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../context.ts';
 import { authenticate, currentUser, requireAdmin } from '../auth.ts';
 import { MediaLibraries } from '../../media/libraries.ts';
+import { MediaLibraryLifecycle } from '../../media/library-lifecycle.ts';
+import type { MediaLibraryUpdate } from '../../media/library-lifecycle.ts';
 import type { CreateMediaLibrary, MediaLibraryKind } from '../../media/libraries.ts';
-import type { OpenListConnection } from '../../media/storage/openlist.ts';
 import { MediaScanner } from '../../media/scanner.ts';
 import { AppError, badRequest } from '../../lib/errors.ts';
 import { MediaCatalogReader } from '../../media/catalog-reader.ts';
@@ -56,7 +57,7 @@ export function registerMediaRoutes(
   });
   const ai = new AiService(database, () => settings.read('ai'), app.log);
   ai.recoverJobs();
-  const libraries = new MediaLibraries(database, true, accounts, references),
+  const libraries = new MediaLibraries(database, true, accounts, references, ctx.config.dataDir),
     scanner = new MediaScanner(database, libraries, undefined, app.log, () => settings.read('scanning'));
   const playback = new MediaPlayback(database, libraries, accounts, () => settings.read('playback').mode);
   const streams = new Map<Readable, () => void>();
@@ -128,6 +129,7 @@ export function registerMediaRoutes(
     () => settings.read('scanning'),
     app.log,
   );
+  const lifecycle = new MediaLibraryLifecycle(libraries, scanner, [scrapeJobs, ai]);
   const folders = new MediaFolders(database, libraries, scanner.catalog);
   const cleanup = new MediaCleanup(database, libraries, scanner.catalog);
   const directoryRules = new MediaDirectoryRules(database),
@@ -952,10 +954,7 @@ export function registerMediaRoutes(
         .header('cache-control', 'private, no-store')
         .send(libraries.configuration(currentUser(request), request.params.id)),
   );
-  app.patch<{
-    Params: { id: string };
-    Body: { name?: string; openlist?: Pick<OpenListConnection, 'token' | 'password'> };
-  }>(
+  app.patch<{ Params: { id: string }; Body: MediaLibraryUpdate }>(
     '/api/v1/media/libraries/:id',
     {
       logLevel: 'silent',
@@ -967,6 +966,7 @@ export function registerMediaRoutes(
           minProperties: 1,
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 200 },
+            root: { type: 'string', minLength: 1, maxLength: 4000 },
             openlist: {
               type: 'object',
               additionalProperties: false,
@@ -977,7 +977,15 @@ export function registerMediaRoutes(
         },
       },
     },
-    async (request) => libraries.update(currentUser(request), request.params.id, request.body),
+    async (request) => lifecycle.update(currentUser(request), request.params.id, request.body),
+  );
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/media/libraries/:id',
+    { preHandler: [auth, async (request) => requireAdmin(request)] },
+    async (request, reply) => {
+      await lifecycle.remove(currentUser(request), request.params.id);
+      return reply.status(204).send();
+    },
   );
   app.put<{ Params: { id: string }; Body: { access: 'all' | 'restricted'; userIds: string[] } }>(
     '/api/v1/media/libraries/:id/access',

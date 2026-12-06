@@ -510,6 +510,12 @@ test('OpenList library creation, scanning, sidecars, playback, access revocation
     hasToken: false,
     hasPassword: false,
   });
+  // The remote directory can move; it is validated against the server before saving.
+  await assert.rejects(libraries.update(admin, library.id, { root: '音乐' }), { statusCode: 400 });
+  await assert.rejects(libraries.update(admin, library.id, { root: '/其他' }));
+  assert.equal(libraries.configuration(admin, library.id).root, '/音乐');
+  const unchanged = await libraries.update(admin, library.id, { root: '/音乐/' });
+  assert.equal(unchanged.rootChanged, false);
 });
 
 test('OpenList HTTP creation and credential renewal enforce admin access and sanitized responses', async (t) => {

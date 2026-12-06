@@ -17,11 +17,13 @@ import { MediaLibraries } from '../src/media/libraries.ts';
 import { MediaScanner } from '../src/media/scanner.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'media-review-'));
+// DATA_DIR sits beside the media root: a media library may not contain it.
+const dataDir = await mkdtemp(join(tmpdir(), 'media-review-data-'));
 await mkdir(join(root, 'books'));
 const playableFixture = await readFile(resolve('server/tools/fixtures/media-review.mp4'));
 await writeFile(join(root, 'review-film.mp4'), playableFixture);
 process.env.BOOKS_DIR = join(root, 'books');
-process.env.DATA_DIR = join(root, 'data');
+process.env.DATA_DIR = dataDir;
 process.env.WEB_DIR = resolve('web/dist');
 process.env.READER_TOKEN_SECRET = 'review-fixture-only';
 const config = loadConfig(),
@@ -212,6 +214,7 @@ async function close() {
   await app.close();
   db.close();
   await rm(root, { recursive: true, force: true });
+  await rm(dataDir, { recursive: true, force: true });
   process.exit(0);
 }
 process.stdin.resume();

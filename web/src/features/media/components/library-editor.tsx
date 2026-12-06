@@ -12,14 +12,22 @@ export function MediaLibraryEditor({
   library,
   onSaved,
   onCancel,
+  onDeleted,
 }: {
   api: MediaApi;
   library: Library;
-  onSaved: (library: Library) => void;
+  /** `rootChanged`: the server started a rescan of the new directory. */
+  onSaved: (library: Library, rootChanged: boolean) => void;
   onCancel: () => void;
+  /** Called after the server removed the library; the caller re-fetches and leaves. */
+  onDeleted?: () => Promise<void> | void;
 }) {
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [name, setName] = useState(library.name);
+  const [root, setRoot] = useState('');
+  const [confirmRoot, setConfirmRoot] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -28,9 +36,14 @@ export function MediaLibraryEditor({
   const [clearToken, setClearToken] = useState(false),
     [clearPassword, setClearPassword] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const rootChanged = Boolean(configuration && root.trim() && root.trim() !== configuration.root);
+  const busy = saving || removing;
   const close = () => {
-    if (saving) return;
-    if (configuration && (name !== configuration.name || token || password || clearToken || clearPassword)) {
+    if (busy) return;
+    if (
+      configuration &&
+      (name !== configuration.name || rootChanged || token || password || clearToken || clearPassword)
+    ) {
       setLeaving(true);
       return;
     }
@@ -51,6 +64,7 @@ export function MediaLibraryEditor({
         if (!controller.signal.aborted) {
           setConfiguration(config);
           setName(config.name);
+          setRoot(config.root);
         }
       })
       .catch((reason) => {
@@ -65,6 +79,11 @@ export function MediaLibraryEditor({
     // thin adapter object from resetting an in-progress edit.
   }, [library.id, attempt]);
 
+  const submit = () => {
+    if (!configuration || busy || !name.trim() || !root.trim()) return;
+    if (rootChanged) setConfirmRoot(true);
+    else void save();
+  };
   const save = async () => {
     if (!configuration || pending.current || !name.trim()) return;
     const controller = new AbortController();
@@ -81,16 +100,39 @@ export function MediaLibraryEditor({
         'PATCH',
         {
           name: name.trim(),
+          ...(rootChanged ? { root: root.trim() } : {}),
           ...(configuration.storage === 'openlist' && Object.keys(credentials).length ? { openlist: credentials } : {}),
         },
         controller.signal,
       );
-      if (!controller.signal.aborted) onSaved(updated);
+      if (!controller.signal.aborted) onSaved(updated, rootChanged);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '保存失败，请重试');
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setRemoving(true);
+    setError('');
+    try {
+      await api.request<void>(`libraries/${library.id}`, 'DELETE', undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setDeleting(false);
+      await onDeleted?.();
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setDeleting(false);
+        setError(reason instanceof Error ? reason.message : '删除失败，请重试');
+      }
+    } finally {
+      if (pending.current === controller) pending.current = null;
+      if (!controller.signal.aborted) setRemoving(false);
     }
   };
 
@@ -102,7 +144,7 @@ export function MediaLibraryEditor({
           data-media-back
           aria-label="返回媒体库管理"
           title="返回媒体库管理"
-          disabled={saving}
+          disabled={busy}
           onClick={close}
         >
           <Icon name="chevron-left" size={20} />
@@ -123,12 +165,39 @@ export function MediaLibraryEditor({
           }}
         />
       )}
+      {confirmRoot && configuration && (
+        <ConfirmSheet
+          title="更换媒体库目录？"
+          text={`保存后将重新扫描“${root.trim()}”。新目录中相对路径相同的文件保留原有作品、整理和播放进度；旧目录独有的文件会标记为缺失，可之后在目录中清理。磁盘上的文件不会被移动或删除。`}
+          confirmText="保存并重新扫描"
+          cancelText="继续编辑"
+          onCancel={() => setConfirmRoot(false)}
+          onConfirm={() => {
+            setConfirmRoot(false);
+            void save();
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmSheet
+          danger
+          busy={removing}
+          title={`删除媒体库“${library.name}”？`}
+          text="将从影音中移除此库的作品、整理结果、扫描记录、访问权限，以及所有用户在此库的播放进度、队列和收藏。不会删除磁盘或 OpenList 上的任何文件，之后可用同一目录重新建库。"
+          confirmText={removing ? '正在删除…' : '删除媒体库'}
+          cancelText="取消"
+          onCancel={() => {
+            if (!removing) setDeleting(false);
+          }}
+          onConfirm={() => void remove()}
+        />
+      )}
       <form
         className="media-form media-library-editor"
         aria-label="媒体库配置"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          submit();
         }}
       >
         {error && (
@@ -149,7 +218,7 @@ export function MediaLibraryEditor({
             required
             maxLength={200}
             value={name}
-            disabled={!configuration || saving}
+            disabled={!configuration || busy}
             onInput={(event) => setName(event.currentTarget.value)}
           />
         </label>
@@ -173,12 +242,23 @@ export function MediaLibraryEditor({
                 <p className="media-readonly-field media-library-path">{configuration.openlist?.baseUrl}</p>
               </div>
             )}
-            <div className="media-library-field">
+            <label className="media-library-field">
               <span>{configuration.storage === 'openlist' ? '远端目录' : '服务器目录'}</span>
-              <p className="media-readonly-field media-library-path">{configuration.root}</p>
-            </div>
+              <input
+                name="root"
+                required
+                maxLength={4000}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                value={root}
+                disabled={busy}
+                placeholder={configuration.storage === 'openlist' ? '/影视' : '/media/videos'}
+                onInput={(event) => setRoot(event.currentTarget.value)}
+              />
+            </label>
             {configuration.storage === 'openlist' && (
-              <fieldset disabled={saving} className="media-permission-fields media-openlist-credentials">
+              <fieldset disabled={busy} className="media-permission-fields media-openlist-credentials">
                 <legend>访问凭据</legend>
                 <label>
                   访问令牌
@@ -228,8 +308,8 @@ export function MediaLibraryEditor({
             )}
             <p className="media-manager-note">
               {configuration.storage === 'openlist'
-                ? '可更新访问凭据；服务地址、目录和内容类型保持建库时的配置。'
-                : '扫描只读取目录内文件。已建库的目录和类型不能在此修改。'}
+                ? '可更新远端目录和访问凭据；服务地址和内容类型保持建库时的配置。更换目录后会重新扫描。'
+                : '填写服务端可访问的目录，不能位于数据目录内，也不能与其他媒体库目录重叠。更换目录后会重新扫描，扫描只读取文件。'}
             </p>
             <div className="media-library-field">
               <span>访问范围</span>
@@ -241,22 +321,34 @@ export function MediaLibraryEditor({
           </>
         )}
         <div className="media-toolbar media-form-footer">
-          <button type="button" disabled={saving} onClick={close}>
+          <button type="button" disabled={busy} onClick={close}>
             取消
           </button>
           <button
             className="media-primary"
-            disabled={!configuration || saving || !name.trim()}
+            disabled={!configuration || busy || !name.trim() || !root.trim()}
             type="submit"
             onClick={(event) => {
               event.preventDefault();
-              if (configuration && !saving && name.trim()) void save();
+              submit();
             }}
           >
             {saving ? '正在保存…' : '保存修改'}
           </button>
         </div>
       </form>
+      {configuration && onDeleted && (
+        <section className="media-library-danger" aria-labelledby="media-library-danger-title">
+          <div>
+            <h2 id="media-library-danger-title">删除媒体库</h2>
+            <p>移除此库及其作品、进度和收藏记录，磁盘上的文件不会被删除。</p>
+          </div>
+          <button type="button" className="media-danger-button" disabled={busy} onClick={() => setDeleting(true)}>
+            <Icon name="trash" size={16} />
+            删除媒体库
+          </button>
+        </section>
+      )}
     </section>
   );
 }

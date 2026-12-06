@@ -3879,6 +3879,51 @@ label.media-chapter-filter {
 .media-form-footer > button {
   flex: none;
 }
+/* 删除媒体库: kept apart from the form so it is never mistaken for 保存. */
+.media-screen .media-library-workspace > .media-library-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: 700px;
+  margin: 0 auto 24px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-4);
+}
+.media-library-danger h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.media-library-danger p {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--muted);
+}
+.media-screen .media-library-danger .media-danger-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 55%, transparent);
+  color: var(--color-danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  .media-screen .media-library-danger .media-danger-button:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+  }
+}
+@media (max-width: 560px) {
+  .media-screen .media-library-workspace > .media-library-danger {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .media-screen .media-library-danger .media-danger-button {
+    justify-content: center;
+  }
+}
 .media-permissions-intro h2 {
   font-size: var(--text-display);
   margin: 0 0 8px;
