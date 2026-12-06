@@ -115,6 +115,12 @@ const SHORT_READABLE_SHARE = 0.8;
 const SHORT_MIN_HANGUL_WORD_GAPS = 2;
 
 /**
+ * EUC-JP over GB18030 for Japanese text needs at least this many common kanji
+ * in the EUC-JP decode, and twice as many as the GB18030 decode has.
+ */
+const EUC_JP_MIN_KANJI = 2;
+
+/**
  * Share of a decode that may look like damage (weighted) before the candidate
  * is rejected outright, so a wrong codec is never preferred merely because it
  * happens to hit a few common characters.
@@ -147,6 +153,22 @@ const COMMON_HAN = new Set(
       '规万取拉格望觉术领共确传师观清今切院让识候带导争运笑飞风步改收根干造言联持组每济车亲极林服快办议往元英士证近失转夫令准布始怎呢存未远叫台单影具罗字爱击流备兵连调' +
       '這個們來為國說時會對著過發經學現當沒動還進樣開從實軍無長關點業將兩間問應戰頭見產話內給門東聲員論處義認條題爾別變總電數報結務場計資許統區隊決馬書則卻達強難權設' +
       '記類邊張該規覺術領傳師觀讓識帶導爭運飛風聯組濟車親辦議證轉遠單羅愛擊備連調後裡麼於與機體氣種嗎妳',
+  ),
+);
+
+/**
+ * Frequent kanji in modern Japanese prose (Shinjitai forms). Used only to tell
+ * EUC-JP from GB18030: the two encode kana identically, so a Japanese text's
+ * kanji are the only place the right decode and the wrong one differ —
+ * `日本語です` in EUC-JP reads as `泣塑胳です` in GB18030.
+ */
+const COMMON_KANJI = new Set(
+  Array.from(
+    '日本語私時間気見言事何会思行人年大出自分手目前今後上下中子学生国長来新話家方物心地道少女男先名明外円朝夜春夏秋冬東西南北' +
+      '電車駅売買読書聞食飲休入立住働強弱高安近遠早速白黒赤青色音楽歌映画写真部屋店社員医者病院銀行図館公園旅帰着待持使作送届開閉' +
+      '始終続変決考答問題試験練習勉教室校友達兄弟姉妹父母親様君彼僕誰皆供頃番度回最半毎週曜火水木金土月午正元天雨雪風空海山川田町村' +
+      '市県都京区路橋場所点数字計算発表情報連絡説明理由意味経関係必要切単便利不有無残念結構丈夫配注準備予定約束紹介案内相談返質窓光' +
+      '声顔体足口耳頭髪背胸腕指笑泣怒喜悲楽苦痛死命愛恋夢心配私達',
   ),
 );
 
@@ -230,6 +252,7 @@ export function detectUtf16ByNuls(sample: Uint8Array): 'utf-16le' | 'utf-16be' |
  */
 export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
   let gb: DecodeScore | null = null;
+  let eucJp: DecodeScore | null = null;
   let best: (DecodeScore & { encoding: TextEncodingName }) | null = null;
   for (const encoding of LEGACY_CANDIDATES) {
     const bytes = encoding.startsWith('utf-16') ? sample.subarray(0, sample.length - (sample.length % 2)) : sample;
@@ -238,12 +261,26 @@ export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
     const scored = analyseDecode(text);
     if (scored === null) continue;
     if (encoding === 'gb18030') gb = scored;
+    if (encoding === 'euc-jp') eucJp = scored;
     if (!best || scored.score > best.score) best = { ...scored, encoding };
   }
   // Another codec has to *beat* GB18030, not merely survive: with GB18030
   // rejected (counted as zero) a candidate still needs positive evidence —
   // common characters, kana, Hangul — or a few bytes of noise that happen to
   // decode as UTF-16 would be called text.
+  // Japanese whose kana reads the same under GB18030 (EUC-JP): kana in the GB
+  // decode says the text is Japanese — Chinese prose essentially never has
+  // it — and the kanji decide which codec reads them as Japanese.
+  if (
+    gb &&
+    eucJp &&
+    gb.kana >= 1 &&
+    eucJp.kana >= gb.kana &&
+    eucJp.kanji >= EUC_JP_MIN_KANJI &&
+    eucJp.kanji >= 2 * gb.kanji
+  ) {
+    return 'euc-jp';
+  }
   const gbScore = gb ? gb.score : 0;
   if (!best || best.encoding === 'gb18030' || best.score < gbScore + PREFER_GB18030_MARGIN) return 'gb18030';
   if (gb && countHighBytes(sample) < SHORT_SAMPLE_HIGH_BYTES) {
@@ -273,6 +310,8 @@ interface DecodeScore {
   /** Of those, kana and common Hangul: script-specific evidence. */
   kana: number;
   hangul: number;
+  /** Common Japanese kanji (counted alongside, not instead of, the other classes). */
+  kanji: number;
   /** Spaces with a Hangul syllable on both sides: Korean word spacing. */
   hangulWordGaps: number;
   /** Of those, CJK punctuation, which every CJK codec shares. */
@@ -301,6 +340,7 @@ function analyseDecode(text: string): DecodeScore | null {
   let kana = 0;
   let hangul = 0;
   let hangulWordGaps = 0;
+  let kanji = 0;
   let punctuation = 0;
   let damage = 0;
   for (let index = 0; index < chars.length; index += 1) {
@@ -316,6 +356,7 @@ function analyseDecode(text: string): DecodeScore | null {
       continue;
     }
     total += 1;
+    if (COMMON_KANJI.has(char)) kanji += 1;
     if (code === 0xfffd) {
       if (index < tailStart) damage += 5;
     } else if (inPrivateUse(code) || (code >= 0x80 && code <= 0x9f)) {
@@ -340,8 +381,10 @@ function analyseDecode(text: string): DecodeScore | null {
     }
   }
   if (damage > MAX_DAMAGE_RATIO * Math.max(chars.length, 1)) return null;
-  if (total === 0) return { score: 0, chars: 0, good: 0, kana: 0, hangul: 0, hangulWordGaps: 0, punctuation: 0 };
-  return { score: (good - damage) / total, chars: total, good, kana, hangul, hangulWordGaps, punctuation };
+  if (total === 0) {
+    return { score: 0, chars: 0, good: 0, kana: 0, hangul: 0, kanji: 0, hangulWordGaps: 0, punctuation: 0 };
+  }
+  return { score: (good - damage) / total, chars: total, good, kana, hangul, kanji, hangulWordGaps, punctuation };
 }
 
 function inPrivateUse(code: number): boolean {

@@ -173,6 +173,8 @@ describe('decodeText across encodings (#751)', () => {
     ['안녕하세요', 'euc-kr'],
     ['감사합니다', 'euc-kr'],
     ['그날 아침, 나는 평소보다 일찍 눈을 떴다.', 'euc-kr'],
+    ['日本語です', 'euc-jp'], // kana identical in GB18030; GB reads the kanji as 泣塑胳
+    ['私は学生です', 'euc-jp'],
     ['我們來說', 'big5'],
     ['第一章 測試內容這是一段', 'big5'],
   ];
