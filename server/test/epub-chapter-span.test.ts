@@ -71,3 +71,75 @@ test('files without a contents entry keep the title of the chapter they continue
     ],
   );
 });
+
+/** A book of `count` one-paragraph files whose contents name the files in `named`. */
+async function longEpub(count: number, named: number[]): Promise<Buffer> {
+  const names = Array.from({ length: count }, (_v, i) => `p-${String(i).padStart(3, '0')}`);
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+  zip.file(
+    'META-INF/container.xml',
+    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+  );
+  zip.file(
+    'content.opf',
+    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>T</dc:title></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${names
+      .map((name) => `<item id="${name}" href="${name}.xhtml" media-type="application/xhtml+xml"/>`)
+      .join('')}</manifest><spine>${names.map((name) => `<itemref idref="${name}"/>`).join('')}</spine></package>`,
+  );
+  zip.file(
+    'nav.xhtml',
+    `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>${named
+      .map((index) => `<li><a href="${names[index]}.xhtml">章 ${index}</a></li>`)
+      .join('')}</ol></nav></body></html>`,
+  );
+  for (const name of names)
+    zip.file(`${name}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>${name}</p></body></html>`);
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+async function groupsOf(t: { after(fn: () => Promise<void>): void }, bytes: Buffer) {
+  const dir = await mkdtemp(join(tmpdir(), 'epub-span-window-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const absPath = join(dir, 'book.epub');
+  await writeFile(absPath, bytes);
+  const manifest = await fileHandlerForExtension('epub')!.manifest!({ relPath: 'book.epub', absPath, bookId: 'b1' });
+  return { manifest, groups: manifest.groups.map((group) => [group.offset, group.count]) };
+}
+
+test('a window does not split a chapter that spans the fortieth file (#750)', async (t) => {
+  // 章 39 runs from file 39 to file 42; 章 43 starts the next window.
+  const { manifest, groups } = await groupsOf(t, await longEpub(45, [0, 39, 43]));
+  assert.deepEqual(groups, [
+    [0, 43],
+    [43, 2],
+  ]);
+  assert.equal(manifest.items[43]!.continues, undefined);
+  assert.deepEqual(
+    manifest.items.slice(39, 43).map((item) => item.title),
+    ['章 39', '章 39', '章 39', '章 39'],
+  );
+});
+
+test('a window still ends at forty when the boundary already falls between chapters', async (t) => {
+  const { groups } = await groupsOf(
+    t,
+    await longEpub(
+      45,
+      Array.from({ length: 45 }, (_v, i) => i),
+    ),
+  );
+  assert.deepEqual(groups, [
+    [0, 40],
+    [40, 5],
+  ]);
+});
+
+test('a contents entry covering everything still gives bounded windows', async (t) => {
+  const { groups } = await groupsOf(t, await longEpub(400, [0]));
+  assert.deepEqual(groups, [
+    [0, 160],
+    [160, 160],
+    [320, 80],
+  ]);
+});

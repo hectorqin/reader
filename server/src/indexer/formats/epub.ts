@@ -60,6 +60,8 @@ import { parseNavigation } from './navigation.ts';
  * media types for every chapter.
  */
 export const CHAPTER_WINDOW = 40;
+/** How far a window may stretch to keep a chapter that spans several files whole. */
+const MAX_CHAPTER_WINDOW = CHAPTER_WINDOW * 4;
 
 /**
  * Cap on one chapter document.
@@ -146,11 +148,11 @@ export const epubHandler = registerFileHandler({
    * The spine, described as windows of chapters.
    *
    * `?group=N` on the items endpoint is not just a comic-volume thing: for a
-   * reflowable book it means "chapters N*40 .. N*40+39". That is what lets the
-   * client open a 1200-chapter omnibus without a 400KB manifest, and it is why
-   * the chapter count of a window is a constant rather than a per-book choice —
-   * a client that knows the window size can jump straight to the chapter holding
-   * a saved position.
+   * reflowable book it means "about forty spine files from the N-th window on".
+   * That is what lets the client open a 1200-chapter omnibus without a 400KB
+   * manifest. A window ends at a chapter boundary rather than at exactly forty
+   * (see `buildGroups`), so a client locates a spine index through the groups'
+   * own `offset`/`count`, never by dividing by the window size.
    */
   async manifest(ctx: HandlerContext): Promise<Manifest> {
     const archive = await ZipArchive.open(ctx.absPath);
@@ -648,18 +650,26 @@ function chapterTitles(spine: SpineItem[], titles: Map<string, string>): Chapter
 }
 
 /**
- * Groups of at most `CHAPTER_WINDOW` spine entries.
+ * Windows of about `CHAPTER_WINDOW` spine entries, each ending at a chapter boundary.
  *
  * Encoding `offset` in the group matters: a client that fetched one window must
  * be able to tell where it belongs in the whole book. Deriving it by summing the
  * previous `count`s works only if the client has every group, which is exactly
  * what windowed loading avoids.
+ *
+ * A window is stretched past forty until the next file that starts a chapter, so
+ * a chapter spanning several files (#750) is never split between two windows: the
+ * reader counts a chapter's pages and scrubs across its files only within the
+ * window it has loaded. The stretch is capped, so a book whose contents name one
+ * entry for everything still loads in bounded windows.
  */
 function buildGroups(chapters: ChapterTitle[]): Manifest['groups'] {
   if (chapters.length === 0) return [];
   const groups: Manifest['groups'] = [];
-  for (let offset = 0; offset < chapters.length; offset += CHAPTER_WINDOW) {
-    const count = Math.min(CHAPTER_WINDOW, chapters.length - offset);
+  for (let offset = 0, count = 0; offset < chapters.length; offset += count) {
+    let end = Math.min(offset + CHAPTER_WINDOW, chapters.length);
+    while (end < chapters.length && chapters[end]!.continues && end - offset < MAX_CHAPTER_WINDOW) end++;
+    count = end - offset;
     const label = (index: number): string => chapters[index]!.title;
     groups.push({
       id: `spine:${offset}`,

@@ -1149,3 +1149,107 @@ it('says 阅读记录 cannot be read offline instead of showing an empty list', 
     expect(env.screen.element.querySelector('.reading-history')?.textContent).toContain('离线时无法读取阅读记录'),
   );
 });
+
+describe('chapters spanning several files (#750)', () => {
+  // 一章 = c0..c2 (an illustration and the rest of the text), 二章 = c3..c4, then a
+  // second window — windows end between chapters — with 三章 = c5..c6 and 四章 = c7.
+  const titles = ['一章', '一章', '一章', '二章', '二章', '三章', '三章', '四章'];
+  const starts = new Set([0, 3, 5, 7]);
+  const groups = [
+    { id: 'spine:0', seq: 0, offset: 0, count: 5, title: '一章 – 二章' },
+    { id: 'spine:5', seq: 1, offset: 5, count: 3, title: '三章 – 四章' },
+  ];
+  const windowOf = (group: number): BookContent => ({
+    kind: 'reflowable',
+    total: titles.length,
+    revision: 'r1',
+    group,
+    groups,
+    items: titles
+      .map((title, seq) => ({
+        id: `c${seq}`,
+        seq,
+        title,
+        href: `xhtml:c${seq}`,
+        kind: 'chapter' as const,
+        mediaType: 'application/xhtml+xml',
+        size: 1000,
+        ...(starts.has(seq) ? {} : { continues: true }),
+      }))
+      .slice(groups[group]!.offset, groups[group]!.offset + groups[group]!.count),
+  });
+  const epub: Book = { ...book, id: 'epub-750', format: 'epub' };
+
+  async function openEpub() {
+    const env = await setup();
+    env.transport.respondWith((request) => {
+      const url = new URL(request.url, 'http://test');
+      if (url.pathname.endsWith('/manifest'))
+        return { status: 200, headers: {}, json: { ...manifest(windowOf(0)), book: epub } };
+      if (url.pathname.endsWith('/items'))
+        return { status: 200, headers: {}, json: windowOf(Number(url.searchParams.get('group') ?? 0)) };
+      if (url.pathname.endsWith('/toc'))
+        return {
+          status: 200,
+          headers: {},
+          json: {
+            toc: [...starts].map((seq) => ({ href: `xhtml:c${seq}`, title: titles[seq], level: 0, spine: seq })),
+          },
+        };
+      if (url.pathname.endsWith('/assets')) {
+        const ref = url.searchParams.get('ref') ?? '';
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/xhtml+xml' },
+          bytes: new TextEncoder().encode(`<html><body><p class="file">${ref}</p></body></html>`),
+        };
+      }
+      return { status: 200, headers: {}, json: { progress: null } };
+    });
+    await env.screen.open(epub);
+    const onScreen = () => body(env.screen)?.querySelector('.file')?.textContent ?? '';
+    await vi.waitFor(() => expect(onScreen()).toBe('xhtml:c0'));
+    const button = (label: string) =>
+      [...env.screen.element.querySelectorAll<HTMLButtonElement>('button.nav-chapter')].find(
+        (item) => item.textContent === label,
+      )!;
+    const step = async (label: '上一章' | '下一章', expected: string) => {
+      await act(async () => button(label).click());
+      await vi.waitFor(() => expect(onScreen()).toBe(expected));
+    };
+    const view = () => (env.screen as unknown as { view: { open(index: number, offset: number): Promise<void> } }).view;
+    return { env, onScreen, button, step, view };
+  }
+
+  it('下一章 and 上一章 step between contents entries, across windows, never onto a continuing file', async () => {
+    const { step, button } = await openEpub();
+    expect(button('上一章').disabled).toBe(true);
+    await step('下一章', 'xhtml:c3');
+    // Into the next window: its first file starts 三章.
+    await step('下一章', 'xhtml:c5');
+    // Back across the window edge lands on the *first* file of 二章, not its last.
+    await step('上一章', 'xhtml:c3');
+    await step('上一章', 'xhtml:c0');
+    await step('下一章', 'xhtml:c3');
+    await step('下一章', 'xhtml:c5');
+    await step('下一章', 'xhtml:c7');
+    expect(button('下一章').disabled).toBe(true);
+  });
+
+  it('from a file inside a chapter, the buttons go to the neighbouring chapters', async () => {
+    const { step, button, view, onScreen } = await openEpub();
+    // The illustration that continues 一章: still the first chapter.
+    await act(async () => view().open(1, 0));
+    await vi.waitFor(() => expect(onScreen()).toBe('xhtml:c1'));
+    expect(button('上一章').disabled).toBe(true);
+    expect(button('下一章').disabled).toBe(false);
+    await step('下一章', 'xhtml:c3');
+    // The rest of 二章: 上一章 goes back to 一章's start, 下一章 on to 三章.
+    await act(async () => view().open(4, 0));
+    await vi.waitFor(() => expect(onScreen()).toBe('xhtml:c4'));
+    await step('上一章', 'xhtml:c0');
+    await act(async () => view().open(4, 0));
+    await vi.waitFor(() => expect(onScreen()).toBe('xhtml:c4'));
+    await step('下一章', 'xhtml:c5');
+  });
+});

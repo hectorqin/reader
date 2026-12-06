@@ -263,6 +263,29 @@ try {
     );
     assert.ok(now.first.startsWith('一章续文'), mode + ': the last page is in p-003 ' + JSON.stringify(now));
     await page.screenshot({ path: join(shots, `${mode}-scrubbed-to-end.png`) });
+
+    // The chapter buttons step between contents entries: 下一章 from 一章 is 二章, and
+    // 上一章 from 二章 is the first page of 一章 — never the picture or the rest of the text.
+    const chapterButton = (label) => page.locator('button.nav-chapter', { hasText: label });
+    await scrub(1);
+    await chapterButton('下一章').click();
+    await page.waitForFunction(() => document.querySelector('.reader-book-heading span')?.textContent === '二章');
+    await settle();
+    now = await read();
+    assert.deepEqual(
+      [now.chapter, parse(now.page).at, now.first],
+      ['二章', 1, '二章'],
+      mode + ': 下一章 ' + JSON.stringify(now),
+    );
+    await chapterButton('上一章').click();
+    await page.waitForFunction(() => document.querySelector('.reader-book-heading span')?.textContent === '一章');
+    await settle();
+    now = await read();
+    assert.deepEqual(
+      [now.chapter, parse(now.page).at, now.first],
+      ['一章', 1, '一章'],
+      mode + ': 上一章 lands on the chapter start ' + JSON.stringify(now),
+    );
     results[mode] = trail.map((entry) => `${entry.chapter} ${entry.page}`);
   }
   assert.deepEqual(errors, []);

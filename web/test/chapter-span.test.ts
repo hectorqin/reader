@@ -309,3 +309,96 @@ describe.each(['scroll', 'paged'] as const)('chapter pages across files, %s mode
     expect(view.position().chapterPages).toBe(10);
   });
 });
+
+describe.each(['scroll', 'paged'] as const)('one scrub settles on the page asked for, %s mode', (mode) => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+  });
+
+  function viewOf(files: Array<[screens: number, size: number]>): ReaderView {
+    const doc = sampleDoc();
+    doc.sections = files.map(([screens, size], index) => section(`f${index}.xhtml`, '一章', screens, size, index > 0));
+    const view = new ReaderView({ container, doc });
+    view.applySettings({ mode });
+    layOut(view, mode);
+    return view;
+  }
+
+  it('when a file it passes is shorter than estimated', async () => {
+    // Estimated [3, 10, 10]; the middle file is really 2 pages, so page 9 is in the last file.
+    const view = viewOf([
+      [3, 1000],
+      [2, 3300],
+      [10, 3300],
+    ]);
+    await view.open(0, 0);
+    expect(view.position().chapterPages).toBe(23);
+    await view.seekPageInChapter(8);
+    expect(view.currentSectionIndex()).toBe(2);
+    expect(view.position()).toMatchObject({ pageInChapter: 9, chapterPages: 15 });
+  });
+
+  it('when a file it lands in turns out longer than estimated, moving the target back', async () => {
+    // Estimated [3, 6, 3] from the first file; the last file is really 12 pages, which
+    // doubles the rate, so the middle file is re-estimated at 15 and page 10 is in it.
+    const view = viewOf([
+      [3, 3000],
+      [15, 6000],
+      [12, 3000],
+    ]);
+    await view.open(0, 0);
+    expect(view.position().chapterPages).toBe(12);
+    await view.seekPageInChapter(9);
+    expect(view.currentSectionIndex()).toBe(1);
+    expect(view.position()).toMatchObject({ pageInChapter: 10, chapterPages: 30 });
+  });
+});
+
+describe('a chapter in a window of a staged book', () => {
+  it('pages on from the fortieth file through the end of its chapter, with whole-book bounds', async () => {
+    // The server's window holds the whole chapter (files 39..42) rather than ending at 40.
+    const items = Array.from({ length: 43 }, (_v, seq) => ({
+      id: `c${seq}`,
+      seq,
+      title: seq >= 39 ? '章 39' : `章 ${seq}`,
+      kind: 'chapter' as const,
+      mediaType: 'application/xhtml+xml',
+      href: `xhtml:c${seq}`,
+      size: 1000,
+      ...(seq > 39 ? { continues: true } : {}),
+    }));
+    const doc = createStagedDoc({
+      kind: 'reflowable',
+      toc: [],
+      content: {
+        kind: 'reflowable',
+        total: 45,
+        group: 0,
+        groups: [
+          { id: 'spine:0', seq: 0, title: 'a', count: 43, offset: 0 },
+          { id: 'spine:43', seq: 1, title: 'b', count: 2, offset: 43 },
+        ],
+        items,
+      },
+      loader: { read: async () => ({ html: '<div data-screens="2"><p>x</p></div>' }) },
+    });
+    (doc as BookDoc & { staged?: unknown }).staged = doc;
+    const container = document.createElement('div');
+    document.body.append(container);
+    const view = new ReaderView({ container, doc });
+    view.applySettings({ mode: 'paged' });
+    layOut(view, 'paged');
+    await view.open(39, 0);
+    const seen: string[] = [];
+    for (let turn = 0; turn < 8; turn++) {
+      const position = view.position();
+      seen.push(`${position.chapterPosition}:${position.pageInChapter}/${position.chapterPages}`);
+      expect([position.chapterStart, position.chapterEnd]).toEqual([39, 42]);
+      await view.next();
+    }
+    expect(seen).toEqual(['39:1/8', '39:2/8', '40:3/8', '40:4/8', '41:5/8', '41:6/8', '42:7/8', '42:8/8']);
+  });
+});

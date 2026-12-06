@@ -2402,6 +2402,8 @@ export class ReaderScreen {
       pageInChapter: position.pageInChapter,
       chapterPages: position.chapterPages,
       chapterIndex: position.chapterPosition + 1,
+      chapterStart: position.chapterStart + 1,
+      chapterEnd: position.chapterEnd + 1,
       // Only overwrite the label when the position carries one: a chapter with no
       // title would otherwise blank the footer on every position update.
       ...(title ? { chapterLabel: title } : {}),
@@ -2764,7 +2766,12 @@ export class ReaderScreen {
     // reader at the last chapter of a window would be told "已经是最后一章" while
     // eighty chapters remained. The window's length is a transport detail and
     // has no business deciding where the book ends.
-    const target = view.currentChapterPosition + delta;
+    //
+    // A chapter is the run of files the contents count as one (#750): stepping is
+    // from the run's ends, so 下一章 from its first file is the next contents entry,
+    // not the picture page that continues this chapter.
+    const range = view.chapterRange();
+    const target = delta > 0 ? range.end + 1 : range.start - 1;
     if (target < 0) {
       this.flashStatus('已经是第一章', 1800);
       return;
@@ -2773,11 +2780,23 @@ export class ReaderScreen {
       this.flashStatus('已经是最后一章', 1800);
       return;
     }
-    // A chapter inside the loaded window is the only case this can resolve on
-    // its own; one past the window's end has to fetch, and that is exactly what
-    // `goToSection` does — window included, because a chapter at the boundary is
-    // in the next window on one side and this one on the other.
+    if (delta > 0) {
+      // The file after a chapter's last starts the next one, in this window or —
+      // windows end between chapters — at the start of the next.
+      await this.goToSection(target);
+      return;
+    }
+    // Back: `target` is the *last* file of the previous chapter, which has to be
+    // walked back to its first. Inside the window that is arithmetic; outside it,
+    // the previous window is loaded first, and it holds the whole chapter.
+    const local = target - view.windowOffset;
+    if (local >= 0 && local < view.sectionCount) {
+      await this.goToSection(view.chapterRange(local).start);
+      return;
+    }
     await this.goToSection(target);
+    const start = this.view?.chapterRange().start;
+    if (start !== undefined && start !== this.view?.currentChapterPosition) await this.goToSection(start);
   }
 
   /**

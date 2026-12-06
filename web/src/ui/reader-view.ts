@@ -95,6 +95,15 @@ export interface Position {
   chapterPages: number;
   /** Whole-book index of the section, window offset included. */
   chapterPosition: number;
+  /**
+   * Whole-book indexes of the first and last file of the chapter on screen.
+   *
+   * Equal to `chapterPosition` unless the chapter spans several files (#750). The
+   * chapter buttons step from these, so 下一章 from the first file goes to the next
+   * contents entry rather than to the picture page that continues this one.
+   */
+  chapterStart: number;
+  chapterEnd: number;
 }
 
 export type TextAlign = 'inherit' | 'start' | 'justify';
@@ -153,6 +162,9 @@ export interface ViewSettings {
    */
   focus: boolean;
 }
+
+/** How many files one scrub may open while estimates settle into measurements. */
+const MAX_SEEK_HOPS = 8;
 
 /** Settings that repaint the page without moving anything on it. */
 const PAINT_ONLY_SETTINGS = new Set<keyof ViewSettings>(['brightness', 'focus', 'theme', 'pageAnimation', 'tapZone']);
@@ -560,6 +572,12 @@ export class ReaderView {
     return this.windowOffset + this.sectionIndex;
   }
 
+  /** Whole-book indexes of the first and last file of the chapter holding a local index (default: on screen). */
+  chapterRange(local = this.sectionIndex): { start: number; end: number } {
+    const span = chapterSpan(this.doc.sections, local);
+    return { start: this.windowOffset + span.start, end: this.windowOffset + span.end };
+  }
+
   private relayoutPending = false;
 
   applySettings(next?: Partial<ViewSettings>): void {
@@ -762,6 +780,7 @@ export class ReaderView {
     const section = this.doc.sections[this.sectionIndex];
     const within = this.measureWithin();
     const pages = this.chapterPaging();
+    const range = this.chapterRange();
     return {
       sectionIndex: this.sectionIndex,
       sectionId: section?.id ?? '',
@@ -772,6 +791,8 @@ export class ReaderView {
       pageInChapter: pages.current,
       chapterPages: pages.total,
       chapterPosition: this.windowOffset + this.sectionIndex,
+      chapterStart: range.start,
+      chapterEnd: range.end,
     };
   }
 
@@ -1311,16 +1332,34 @@ export class ReaderView {
    * where the estimate it was found by is replaced by a measurement.
    */
   private async seekChapterPage(page: number): Promise<void> {
-    const file = this.filePaging();
-    const chapter = this.chapterFiles(file.total);
-    if (chapter) {
+    // Opening a file replaces its estimate with a measurement, which can move the
+    // page asked for into another file (an illustration estimated at ten pages that
+    // is two). So the target is located again after every open, until the file it
+    // falls in is the one on screen. Every open measures a file or settles the
+    // estimates, so this converges; the bound only guards against a layout that
+    // keeps changing under it.
+    for (let hop = 0; hop < MAX_SEEK_HOPS; hop++) {
+      const chapter = this.chapterFiles(this.filePaging().total);
+      if (!chapter) break;
       const at = locateSpanPage(chapter.counts, page);
       const index = chapter.start + at.file;
-      if (index !== this.sectionIndex) await this.open(index, 0);
-      this.seekFilePage(at.page);
+      if (index === this.sectionIndex) {
+        this.seekFilePage(at.page);
+        return;
+      }
+      await this.open(index, 0);
+      // A newer drag position supersedes this one; the loop in seekPageInChapter takes it.
+      if (this.pendingSeek !== null) return;
+    }
+    const chapter = this.chapterFiles(this.filePaging().total);
+    if (!chapter) {
+      this.seekFilePage(page);
       return;
     }
-    this.seekFilePage(page);
+    // Still moving after the bound: stay in the file on screen, at the nearest page.
+    let before = 0;
+    for (let at = 0; at < this.sectionIndex - chapter.start; at++) before += chapter.counts[at]!;
+    this.seekFilePage(page - before);
   }
 
   /** Jumps to a 0-based page of the file on screen, clamped to it. */
