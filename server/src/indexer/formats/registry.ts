@@ -81,6 +81,16 @@ export interface ContentItem {
    * the size one request at a time. Absent means unknown.
    */
   size?: number;
+  /**
+   * This file carries on the chapter of the item before it rather than starting one.
+   *
+   * An EPUB chapter often spans several spine files — a full-page illustration, the
+   * rest of the text — while the table of contents names only the first. Such a file
+   * takes that chapter's title, and this flag lets a client count the chapter's pages
+   * across all of them instead of restarting at every file (#750). Absent means the
+   * item starts its own chapter, which is what every other format means.
+   */
+  continues?: boolean;
   /** The volume a chapter belongs to; consecutive items sharing it sit under one heading. */
   volume?: string;
   /** A short line under the title, such as when a chapter was updated. */

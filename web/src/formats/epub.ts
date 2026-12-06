@@ -106,6 +106,7 @@ export async function loadEpub(ctx: LoadContext): Promise<BookDoc> {
       label: '',
       html: rewriteDocument(raw, baseDir),
       depth: 0,
+      size: raw.length,
     });
   }
 
@@ -382,11 +383,21 @@ function matchSectionId(resolved: string, sections: Section[]): string | null {
 
 function applyTocLabels(sections: Section[], toc: TocEntry[]): void {
   const depthById = new Map([...toc].reverse().map((entry) => [entry.id.split('#')[0], entry]));
+  // A file the contents do not name carries on the chapter before it — an
+  // illustration on a page of its own, the rest of the text — and takes its label
+  // (#750). Files before the first named one continue nothing and fall through to
+  // the document's own heading below.
+  let chapter: { label: string; depth: number } | null = null;
   for (const section of sections) {
     const entry = depthById.get(section.id);
-    if (entry) {
+    if (entry && entry.label) {
       section.label = entry.label;
       section.depth = entry.depth;
+      chapter = entry;
+    } else if (chapter) {
+      section.label = chapter.label;
+      section.depth = chapter.depth;
+      section.continues = true;
     }
   }
   // Chapters missing from the TOC still need a label for the progress bar and

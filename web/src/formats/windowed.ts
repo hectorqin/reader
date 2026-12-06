@@ -64,6 +64,14 @@ export function isMarkupMediaType(mediaType: string | undefined): boolean {
   return /(?:xhtml|html|xml)/i.test(mediaType);
 }
 
+/** What the reader needs to count a chapter's pages across the files it spans. */
+function spanFields(item: ContentItem): Pick<Section, 'continues' | 'size'> {
+  return {
+    ...(item.continues ? { continues: true } : {}),
+    ...(typeof item.size === 'number' && item.size > 0 ? { size: item.size } : {}),
+  };
+}
+
 export interface StagedDocOptions {
   kind: BookContent['kind'];
   /** Every chapter of the book, so the table of contents is complete. */
@@ -138,6 +146,7 @@ export function createStagedDoc(options: StagedDocOptions): StagedDoc {
     // chapter's bytes at manifest time, turning the one request that must stay cheap
     // into forty.
     ...(item.kind === 'chapter' ? { bodyIsMarkup: isMarkupMediaType(item.mediaType) } : {}),
+    ...spanFields(item),
   }));
 
   const base: BookDoc = {
@@ -220,6 +229,7 @@ export function createStagedDoc(options: StagedDocOptions): StagedDoc {
           // reason: a jump to chapter 900 must not turn the book into an EPUB.
           ...(item.format === 'html' ? { plainText: true } : {}),
           ...(item.kind === 'chapter' ? { bodyIsMarkup: isMarkupMediaType(item.mediaType) } : {}),
+          ...spanFields(item),
         });
       }
       return local;
