@@ -119,6 +119,10 @@ const SHORT_MIN_HANGUL_WORD_GAPS = 2;
  * in the EUC-JP decode, and twice as many as the GB18030 decode has.
  */
 const EUC_JP_MIN_KANJI = 2;
+/** Share of the EUC-JP decode's Han characters that must be common (Japanese or Chinese lists). */
+const EUC_JP_MIN_KNOWN_SHARE = 0.8;
+/** The GB18030 decode's common-Han share must be below this: at or above it, GB reads as real text. */
+const GB_MAX_KNOWN_SHARE_FOR_EUC_JP = 0.5;
 
 /**
  * Share of a decode that may look like damage (weighted) before the candidate
@@ -168,7 +172,9 @@ const COMMON_KANJI = new Set(
       '電車駅売買読書聞食飲休入立住働強弱高安近遠早速白黒赤青色音楽歌映画写真部屋店社員医者病院銀行図館公園旅帰着待持使作送届開閉' +
       '始終続変決考答問題試験練習勉教室校友達兄弟姉妹父母親様君彼僕誰皆供頃番度回最半毎週曜火水木金土月午正元天雨雪風空海山川田町村' +
       '市県都京区路橋場所点数字計算発表情報連絡説明理由意味経関係必要切単便利不有無残念結構丈夫配注準備予定約束紹介案内相談返質窓光' +
-      '声顔体足口耳頭髪背胸腕指笑泣怒喜悲楽苦痛死命愛恋夢心配私達',
+      '声顔体足口耳頭髪背胸腕指笑泣怒喜悲楽苦痛死命愛恋夢心配私達' +
+      '看守取受付払込引押落止歩走飛乗降急遅静暗明軽重広狭古若多少全部当際実験結果成功失敗勝負戦争平和政治経済産業世界社会文化歴史' +
+      '自然動植花草木林森石岩犬猫鳥魚虫肉米茶酒薬味服着靴帽机椅窓門戸壁床鍵紙箱袋傘時計鏡写記録覚忘知識信疑感覚想像夢望願祈守助救',
   ),
 );
 
@@ -271,13 +277,19 @@ export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
   // Japanese whose kana reads the same under GB18030 (EUC-JP): kana in the GB
   // decode says the text is Japanese — Chinese prose essentially never has
   // it — and the kanji decide which codec reads them as Japanese.
+  // Both reads must be weighed, not just the EUC-JP one: GB18030 encodes
+  // Japanese too, and `看守です` written by a GB tool must stay GB18030. So
+  // EUC-JP has to read its kanji as common Japanese/Chinese *and* GB18030 has
+  // to read them as mostly rare characters — the mark of a wrong decode.
   if (
     gb &&
     eucJp &&
     gb.kana >= 1 &&
     eucJp.kana >= gb.kana &&
     eucJp.kanji >= EUC_JP_MIN_KANJI &&
-    eucJp.kanji >= 2 * gb.kanji
+    eucJp.kanji >= 2 * gb.kanji &&
+    eucJp.knownHan >= EUC_JP_MIN_KNOWN_SHARE * eucJp.han &&
+    gb.knownHan < GB_MAX_KNOWN_SHARE_FOR_EUC_JP * gb.han
   ) {
     return 'euc-jp';
   }
@@ -312,6 +324,9 @@ interface DecodeScore {
   hangul: number;
   /** Common Japanese kanji (counted alongside, not instead of, the other classes). */
   kanji: number;
+  /** Han characters, and of those the ones in either common list. */
+  han: number;
+  knownHan: number;
   /** Spaces with a Hangul syllable on both sides: Korean word spacing. */
   hangulWordGaps: number;
   /** Of those, CJK punctuation, which every CJK codec shares. */
@@ -341,6 +356,8 @@ function analyseDecode(text: string): DecodeScore | null {
   let hangul = 0;
   let hangulWordGaps = 0;
   let kanji = 0;
+  let han = 0;
+  let knownHan = 0;
   let punctuation = 0;
   let damage = 0;
   for (let index = 0; index < chars.length; index += 1) {
@@ -357,6 +374,10 @@ function analyseDecode(text: string): DecodeScore | null {
     }
     total += 1;
     if (COMMON_KANJI.has(char)) kanji += 1;
+    if (isHan(code)) {
+      han += 1;
+      if (COMMON_KANJI.has(char) || COMMON_HAN.has(char)) knownHan += 1;
+    }
     if (code === 0xfffd) {
       if (index < tailStart) damage += 5;
     } else if (inPrivateUse(code) || (code >= 0x80 && code <= 0x9f)) {
@@ -382,9 +403,31 @@ function analyseDecode(text: string): DecodeScore | null {
   }
   if (damage > MAX_DAMAGE_RATIO * Math.max(chars.length, 1)) return null;
   if (total === 0) {
-    return { score: 0, chars: 0, good: 0, kana: 0, hangul: 0, kanji: 0, hangulWordGaps: 0, punctuation: 0 };
+    return {
+      score: 0,
+      chars: 0,
+      good: 0,
+      kana: 0,
+      hangul: 0,
+      kanji: 0,
+      han: 0,
+      knownHan: 0,
+      hangulWordGaps: 0,
+      punctuation: 0,
+    };
   }
-  return { score: (good - damage) / total, chars: total, good, kana, hangul, kanji, hangulWordGaps, punctuation };
+  return {
+    score: (good - damage) / total,
+    chars: total,
+    good,
+    kana,
+    hangul,
+    kanji,
+    han,
+    knownHan,
+    hangulWordGaps,
+    punctuation,
+  };
 }
 
 function inPrivateUse(code: number): boolean {
@@ -395,6 +438,10 @@ function isHangulSyllable(char: string | undefined): boolean {
   if (char === undefined) return false;
   const code = char.codePointAt(0)!;
   return code >= 0xac00 && code <= 0xd7a3;
+}
+
+function isHan(code: number): boolean {
+  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
 }
 
 function isKana(code: number): boolean {

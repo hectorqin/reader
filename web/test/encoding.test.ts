@@ -158,6 +158,9 @@ describe('decodeText across encodings (#751)', () => {
       '辑（均带',
       '具栏、目',
       '撤销旧',
+      '看守です', // Japanese written by a GB tool: EUC-JP would read 心便です
+      '柔らかな光',
+      'これは测试です',
     ]) {
       const bytes = encodeSample(text, 'gb18030');
       const result = decodeText(bytes);

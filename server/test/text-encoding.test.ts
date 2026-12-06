@@ -73,6 +73,9 @@ describe('TXT encoding detection', () => {
       '辑（均带',
       '具栏、目',
       '撤销旧',
+      '看守です', // Japanese written by a GB tool: EUC-JP would read 心便です
+      '柔らかな光',
+      'これは测试です',
       '龘靐齉齾爩鱻麤龗灪吁丌卅屮'.repeat(5),
     ];
     for (const text of inputs) {
@@ -111,10 +114,11 @@ describe('TXT encoding detection', () => {
     assert.equal(result.text, 'こんにちは');
   });
 
-  test('every short slice of Simplified prose stays GB18030 (regression)', () => {
+  test('every short slice of GB18030 Chinese and Japanese prose decodes as before (regression)', () => {
     // A few characters are a few characters' luck in any score; the minimum
-    // evidence rule must keep every one of these on the old answer.
-    const chars = Array.from(SAMPLE_TEXTS.simplified);
+    // evidence rules must keep every one of these on the old answer —
+    // including Japanese written in GB18030, whose kana EUC-JP shares.
+    const chars = Array.from(SAMPLE_TEXTS.simplified + SAMPLE_TEXTS.japanese);
     for (const length of [1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 40]) {
       for (let start = 0; start + length <= chars.length; start += 1) {
         const text = chars.slice(start, start + length).join('');
