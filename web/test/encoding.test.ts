@@ -153,12 +153,41 @@ describe('decodeText across encodings (#751)', () => {
       '若隐', // C8 F4 D2 FE: also two common-looking characters in EUC-JP
       '回答',
       '若隐若现的',
+      '等固定版', // reads as 된미땍경 in EUC-KR: GB2312 and EUC-KR share a layout
+      '首页介',
+      '辑（均带',
+      '具栏、目',
+      '撤销旧',
     ]) {
       const bytes = encodeSample(text, 'gb18030');
       const result = decodeText(bytes);
       expect(result.encoding).toBe('gb18030');
       expect(result.text).toBe(new TextDecoder('gb18030').decode(bytes));
     }
+  });
+
+  const shortCases: Array<[string, SampleEncoding]> = [
+    ['こんにちは', 'shift_jis'],
+    ['この本', 'shift_jis'],
+    ['その日の朝、私は', 'shift_jis'],
+    ['안녕하세요', 'euc-kr'],
+    ['감사합니다', 'euc-kr'],
+    ['그날 아침, 나는 평소보다 일찍 눈을 떴다.', 'euc-kr'],
+    ['我們來說', 'big5'],
+    ['第一章 測試內容這是一段', 'big5'],
+  ];
+  for (const [text, encoding] of shortCases) {
+    it(`still detects short ${encoding} text (under 48 high bytes): ${text}`, () => {
+      const bytes = encodeSample(text, encoding);
+      expect(bytes.filter((byte) => byte >= 0x80).length).toBeLessThan(48);
+      const result = decodeText(bytes);
+      expect(result.encoding).toBe(encoding);
+      expect(result.text).toBe(text);
+    });
+  }
+
+  it('reads short pure-kana EUC-JP correctly (its kana bytes are the same in GB18030)', () => {
+    expect(decodeText(encodeSample('こんにちは', 'euc-jp')).text).toBe('こんにちは');
   });
 
   it('lets a manual encoding override the detection', () => {

@@ -79,14 +79,40 @@ const UTF16_MIN_UNITS = 8;
 const PREFER_GB18030_MARGIN = 0.1;
 
 /**
- * How many bytes ≥ 0x80 (roughly two per CJK character) the sample needs
- * before a clean GB18030 decode may be overruled. With a handful of characters
- * the scores are one or two characters' luck — `若隐` (C8 F4 D2 FE) reads as
- * `飛咨` in EUC-JP, both of them "common" — and a short GBK file must decode
- * exactly as it always has. When GB18030 itself is rejected (its decode is
- * damaged) the evidence is the damage, and no minimum applies.
+ * Below this many bytes ≥ 0x80 (roughly two per CJK character) a sample is
+ * "short", and a clean GB18030 decode is only overruled by script-specific
+ * evidence: kana or common Hangul, which a wrong codec does not produce by
+ * luck. Common-Han hits are not enough here — over a few characters they are
+ * coincidence: `若隐` (C8 F4 D2 FE) reads as `飛咨` in EUC-JP and `首页介` as
+ * `看女썽` in EUC-KR. A short Shift_JIS `こんにちは` or EUC-KR `안녕하세요`
+ * still wins; a short Big5 file wins only when its GB18030 decode is damaged
+ * (it usually is: Big5 trail bytes 0x40–0x7E land in GB18030's gaps), because
+ * a rejected GB18030 decode is evidence on its own and none of this applies.
  */
-const MIN_HIGH_BYTES_TO_LEAVE_GB18030 = 48;
+const SHORT_SAMPLE_HIGH_BYTES = 48;
+/**
+ * A short winner must hold more kana / common Hangul than GB18030's decode,
+ * and at least this many. Kana is strong evidence — GB bytes almost never
+ * decode to fullwidth kana elsewhere — while Hangul is weaker: GB2312's Hanzi
+ * rows and EUC-KR's Hangul rows share a layout, so a few common syllables can
+ * be luck.
+ */
+const SHORT_MIN_KANA = 2;
+const SHORT_MIN_HANGUL = 4;
+/**
+ * A short Hangul winner must also either read cleanly — at least this share of
+ * its non-punctuation characters are common Hangul or common Han, as real
+ * short Korean almost always is, whereas a GB2312 collision mixes in rare
+ * syllables and Hanja (`等固定版` reads as `된미땍경`, three common syllables
+ * out of four) —
+ */
+const SHORT_READABLE_SHARE = 0.8;
+/**
+ * — or show Korean word spacing: this many spaces with a Hangul syllable on
+ * both sides, which a GB2312 decode landing in the Hangul block almost never
+ * has. This covers prose that uses syllables outside the common list.
+ */
+const SHORT_MIN_HANGUL_WORD_GAPS = 2;
 
 /**
  * Share of a decode that may look like damage (weighted) before the candidate
@@ -128,7 +154,8 @@ const COMMON_HAN = new Set(
 const COMMON_HANGUL = new Set(
   Array.from(
     '이다는의에하고을를가지기사한로서리으도자대어아나수인시정그해게있들일적것보상만부전주국장동라니문과성위소원우구화제경진학여생면내년중연와조비무신방실공관마요' +
-      '했었습데말때거더안없등또각결러까선음식간물오분발세유새저호모운행입계현통심알개번날된될할던려처영회명미르김외당단받차같점불반술되며야예듯금민집청른본살님',
+      '했었습데말때거더안없등또각결러까선음식간물오분발세유새저호모운행입계현통심알개번날된될할던려처영회명미르김외당단받차같점불반술되며야예듯금민집청른본살님' +
+      '감합녕았겠드록럼렇많몇봐싶씨엇였왜웠은잘좀쪽찾최커크타터파편표프함향형후히',
   ),
 );
 
@@ -202,23 +229,32 @@ export function detectUtf16ByNuls(sample: Uint8Array): 'utf-16le' | 'utf-16be' |
  * See the file comment for why GB18030 is the default and needs beating.
  */
 export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
-  let gbScore: number | null = null;
-  let best: { encoding: TextEncodingName; score: number } | null = null;
+  let gb: DecodeScore | null = null;
+  let best: (DecodeScore & { encoding: TextEncodingName }) | null = null;
   for (const encoding of LEGACY_CANDIDATES) {
     const bytes = encoding.startsWith('utf-16') ? sample.subarray(0, sample.length - (sample.length % 2)) : sample;
     const text = decodeLenientOrNull(bytes, encoding);
     if (text === null) continue;
-    const score = scoreDecode(text);
-    if (score === null) continue;
-    if (encoding === 'gb18030') gbScore = score;
-    if (!best || score > best.score) best = { encoding, score };
+    const scored = analyseDecode(text);
+    if (scored === null) continue;
+    if (encoding === 'gb18030') gb = scored;
+    if (!best || scored.score > best.score) best = { ...scored, encoding };
   }
   // Another codec has to *beat* GB18030, not merely survive: with GB18030
   // rejected (counted as zero) a candidate still needs positive evidence —
   // common characters, kana, Hangul — or a few bytes of noise that happen to
   // decode as UTF-16 would be called text.
-  if (!best || best.encoding === 'gb18030' || best.score < (gbScore ?? 0) + PREFER_GB18030_MARGIN) return 'gb18030';
-  if (gbScore !== null && countHighBytes(sample) < MIN_HIGH_BYTES_TO_LEAVE_GB18030) return 'gb18030';
+  const gbScore = gb ? gb.score : 0;
+  if (!best || best.encoding === 'gb18030' || best.score < gbScore + PREFER_GB18030_MARGIN) return 'gb18030';
+  if (gb && countHighBytes(sample) < SHORT_SAMPLE_HIGH_BYTES) {
+    const kanaEvidence = best.kana >= SHORT_MIN_KANA && best.kana > gb.kana;
+    const hangulEvidence =
+      best.hangul >= SHORT_MIN_HANGUL &&
+      best.hangul > gb.hangul &&
+      (best.good - best.punctuation >= SHORT_READABLE_SHARE * (best.chars - best.punctuation) ||
+        best.hangulWordGaps >= SHORT_MIN_HANGUL_WORD_GAPS);
+    if (!kanaEvidence && !hangulEvidence) return 'gb18030';
+  }
   return best.encoding;
 }
 
@@ -226,6 +262,21 @@ function countHighBytes(bytes: Uint8Array): number {
   let count = 0;
   for (const byte of bytes) if (byte >= 0x80) count += 1;
   return count;
+}
+
+interface DecodeScore {
+  score: number;
+  /** Non-ASCII characters in the decode. */
+  chars: number;
+  /** Of those, kana, common Hangul, common Han or CJK punctuation. */
+  good: number;
+  /** Of those, kana and common Hangul: script-specific evidence. */
+  kana: number;
+  hangul: number;
+  /** Spaces with a Hangul syllable on both sides: Korean word spacing. */
+  hangulWordGaps: number;
+  /** Of those, CJK punctuation, which every CJK codec shares. */
+  punctuation: number;
 }
 
 /**
@@ -238,15 +289,27 @@ function countHighBytes(bytes: Uint8Array): number {
  * byte count and may end in the middle of a character.
  */
 export function scoreDecode(text: string): number | null {
+  const scored = analyseDecode(text);
+  return scored === null ? null : scored.score;
+}
+
+function analyseDecode(text: string): DecodeScore | null {
   const chars = Array.from(text);
   const tailStart = chars.length - 2;
   let total = 0;
   let good = 0;
+  let kana = 0;
+  let hangul = 0;
+  let hangulWordGaps = 0;
+  let punctuation = 0;
   let damage = 0;
   for (let index = 0; index < chars.length; index += 1) {
     const char = chars[index]!;
     const code = char.codePointAt(0)!;
     if (code < 0x80) {
+      if (code === 0x20 && isHangulSyllable(chars[index - 1]) && isHangulSyllable(chars[index + 1])) {
+        hangulWordGaps += 1;
+      }
       // Control codes other than whitespace are what binary data, and a UTF-16
       // file read byte-wise, look like.
       if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d && code !== 0x0c) damage += 3;
@@ -263,17 +326,32 @@ export function scoreDecode(text: string): number | null {
       // Vertical/compatibility forms: the same corner of the tables a wrong
       // codec falls into, and almost never in book prose.
       damage += 2;
-    } else if (isCjkPunctuation(code) || isKana(code) || COMMON_HAN.has(char) || COMMON_HANGUL.has(char)) {
+    } else if (isKana(code)) {
+      good += 1;
+      kana += 1;
+    } else if (COMMON_HANGUL.has(char)) {
+      good += 1;
+      hangul += 1;
+    } else if (isCjkPunctuation(code)) {
+      good += 1;
+      punctuation += 1;
+    } else if (COMMON_HAN.has(char)) {
       good += 1;
     }
   }
   if (damage > MAX_DAMAGE_RATIO * Math.max(chars.length, 1)) return null;
-  if (total === 0) return 0;
-  return (good - damage) / total;
+  if (total === 0) return { score: 0, chars: 0, good: 0, kana: 0, hangul: 0, hangulWordGaps: 0, punctuation: 0 };
+  return { score: (good - damage) / total, chars: total, good, kana, hangul, hangulWordGaps, punctuation };
 }
 
 function inPrivateUse(code: number): boolean {
   return (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000 && code <= 0x10fffd);
+}
+
+function isHangulSyllable(char: string | undefined): boolean {
+  if (char === undefined) return false;
+  const code = char.codePointAt(0)!;
+  return code >= 0xac00 && code <= 0xd7a3;
 }
 
 function isKana(code: number): boolean {
