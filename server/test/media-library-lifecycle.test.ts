@@ -21,6 +21,7 @@ import { MediaBackgroundGrants } from '../src/media/background-grants.ts';
 import { MediaScraping } from '../src/media/scraping.ts';
 import { MediaScrapeJobs } from '../src/media/scrape-jobs.ts';
 import { ensureWatchTimeTable } from '../src/media/time-stats.ts';
+import { AiService } from '../src/services/ai.ts';
 
 const admin = { id: 'admin', role: 'admin' } as const,
   member = { id: 'member', role: 'member' } as const;
@@ -29,7 +30,11 @@ const ready: MediaProbe = async () => ({
   info: { format: 'mp4', duration: 20, streams: [], tags: {}, chapters: [] },
 });
 
-async function setup(t: import('node:test').TestContext, probe: MediaProbe = ready) {
+async function setup(
+  t: import('node:test').TestContext,
+  probe: MediaProbe = ready,
+  extra: Array<{ hold(libraryId: string): Promise<() => void> }> = [],
+) {
   const base = await mkdtemp(join(tmpdir(), 'media-lifecycle-')),
     db = new Db(':memory:'),
     dataDir = join(base, 'data');
@@ -40,8 +45,23 @@ async function setup(t: import('node:test').TestContext, probe: MediaProbe = rea
   new MediaUserState(db, libraries, scanner.catalog);
   new MediaBackgroundGrants(db, libraries);
   ensureWatchTimeTable(db);
-  const scrapeJobs = new MediaScrapeJobs(db, scanner.catalog, new MediaScraping(db, scanner.catalog, []));
-  const lifecycle = new MediaLibraryLifecycle(libraries, scanner, [scrapeJobs]);
+  const scraping = new MediaScraping(db, scanner.catalog, [
+    {
+      id: 'tmdb',
+      label: 'fixture',
+      kinds: ['movie'],
+      configured: true,
+      async search() {
+        return [];
+      },
+      async detail() {
+        throw new Error('unused');
+      },
+    },
+  ]);
+  const scrapeJobs = new MediaScrapeJobs(db, scanner.catalog, scraping);
+  const ai = new AiService(db, () => ({}) as never);
+  const lifecycle = new MediaLibraryLifecycle(libraries, scanner, [scrapeJobs, ai, ...extra]);
   for (const user of [admin, member])
     db.run(
       'INSERT INTO users(id,username,password_hash,role,created_at,updated_at) VALUES(?,?,?,?,0,0)',
@@ -69,7 +89,7 @@ async function setup(t: import('node:test').TestContext, probe: MediaProbe = rea
     await scanner.wait(id);
   };
   const count = (sql: string, ...params: string[]) => db.get<{ n: number }>(sql, ...params)!.n;
-  return { base, db, dataDir, libraries, scanner, lifecycle, folder, scan, count };
+  return { base, db, dataDir, libraries, scanner, scrapeJobs, ai, lifecycle, folder, scan, count };
 }
 
 test('deleting a library removes its catalog and personal records, keeps other libraries and files', async (t) => {
@@ -194,7 +214,17 @@ test('changing a local root validates the directory and rescans keeping identity
   await reject(dataDir, 'MEDIA_ROOT_IN_DATA_DIR');
   await reject(join(dataDir, 'media'), 'MEDIA_ROOT_IN_DATA_DIR');
   await reject(join(other, 'nested'), 'MEDIA_ROOT_OVERLAP');
-  await reject(base, 'MEDIA_ROOT_OVERLAP');
+  // An ancestor of DATA_DIR would scan reader.db, media.db and keys.
+  await reject(base, 'MEDIA_ROOT_IN_DATA_DIR');
+  const group = await folder('group/inner', ['Film (2020)/Film.mp4']);
+  await libraries.create(admin, { name: '分组', kind: 'video', root: group, access: 'all' });
+  await reject(join(base, 'group'), 'MEDIA_ROOT_OVERLAP');
+  await assert.rejects(libraries.create(admin, { name: '数据', kind: 'video', root: base, access: 'all' }), {
+    code: 'MEDIA_ROOT_IN_DATA_DIR',
+  });
+  await assert.rejects(libraries.create(admin, { name: '数据', kind: 'video', root: dataDir, access: 'all' }), {
+    code: 'MEDIA_ROOT_IN_DATA_DIR',
+  });
   await assert.rejects(lifecycle.update(member, library.id, { root: other }), { code: 'ADMIN_REQUIRED' });
   assert.equal(libraries.configuration(admin, library.id).root, old);
 
@@ -321,4 +351,65 @@ test('media HTTP deletes libraries and changes roots for administrators only', a
     items: [],
   });
   assert.equal(await readFile(join(root, 'Film (2020)/Film.mp4'), 'utf8'), 'x');
+});
+
+test('deleting keeps new scans, scrapes and AI scans of the library out until it is gone', async (t) => {
+  let finishSlow!: () => void;
+  let slowStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    slowStarted = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    finishSlow = resolve;
+  });
+  // A collaborator that takes longer to stop than the others.
+  const slow = {
+    async hold() {
+      slowStarted();
+      await gate;
+      return () => {};
+    },
+  };
+  const { db, libraries, scanner, scrapeJobs, ai, lifecycle, folder, scan, count } = await setup(t, ready, [slow]);
+  const root = await folder('a', ['Movie A (2020)/Movie A.mp4']);
+  const library = await libraries.create(admin, { name: 'A', kind: 'video', root, access: 'all' });
+  await scan(library.id);
+  const movie = db.get<{ id: string }>("SELECT id FROM media_items WHERE kind='movie'")!.id;
+  const removal = lifecycle.remove(admin, library.id);
+  await started;
+  // The scan, scrape and AI holds already returned; the slow one is still waiting.
+  assert.throws(() => scanner.start(admin, library.id), { code: 'MEDIA_LIBRARY_BUSY' });
+  assert.throws(() => scrapeJobs.start(admin, 'tmdb', [movie]), { code: 'MEDIA_LIBRARY_BUSY' });
+  assert.throws(() => ai.startJob(library.id, '', ['Movie A (2020)/Movie A.mp4']), { code: 'MEDIA_LIBRARY_BUSY' });
+  // A second deletion is refused (it settles once the slow collaborator does).
+  const second = assert.rejects(lifecycle.remove(admin, library.id), { code: 'MEDIA_LIBRARY_BUSY' });
+  finishSlow();
+  await removal;
+  await second;
+  assert.equal(count('SELECT count(*) n FROM media_libraries'), 0);
+  assert.equal(count('SELECT count(*) n FROM media_scrape_jobs'), 0);
+  assert.equal(count('SELECT count(*) n FROM ai_scan_jobs'), 0);
+  // Released: another library can be scanned and new libraries work normally.
+  const other = await libraries.create(admin, {
+    name: 'B',
+    kind: 'video',
+    root: await folder('b', ['Film (2021)/Film.mp4']),
+    access: 'all',
+  });
+  await scan(other.id);
+  assert.equal(count('SELECT count(*) n FROM media_assets WHERE library_id=?', other.id), 1);
+});
+
+test('a failing rescan after a root change is reported, not hidden', async (t) => {
+  const { libraries, scanner, lifecycle, folder } = await setup(t);
+  const old = await folder('old', ['Film (2020)/Film.mp4']),
+    next = await folder('next', ['Film (2020)/Film.mp4']);
+  const library = await libraries.create(admin, { name: 'A', kind: 'video', root: old, access: 'all' });
+  scanner.start = () => {
+    throw new Error('disk I/O error');
+  };
+  await assert.rejects(lifecycle.update(admin, library.id, { root: next }), /disk I\/O error/);
+  // The root was saved; a manual scan can follow.
+  assert.equal(libraries.configuration(admin, library.id).root, next);
+  assert.equal(scanner.isScanning(library.id), false);
 });

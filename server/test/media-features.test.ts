@@ -111,6 +111,8 @@ test('administrators control global and per-user media without revoking reading 
 
 test('disabled media does not open its database; toggles serialize worker shutdown and preserve libraries', async (context) => {
   const root = await mkdtemp(join(tmpdir(), 'media-toggle-')),
+    // Media roots never live inside DATA_DIR.
+    media = await mkdtemp(join(tmpdir(), 'media-toggle-assets-')),
     cfg = config(root),
     db = new Db(join(root, 'reader.db'));
   const settings = new BusinessSettings(db, cfg),
@@ -126,6 +128,7 @@ test('disabled media does not open its database; toggles serialize worker shutdo
     await service.close();
     db.close();
     await rm(root, { recursive: true, force: true });
+    await rm(media, { recursive: true, force: true });
   });
   service.start();
   assert.equal(service.state(), 'disabled');
@@ -141,7 +144,7 @@ test('disabled media does not open its database; toggles serialize worker shutdo
   const response = await service.request('/api/v1/media/libraries', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ name: 'Movies', kind: 'video', root, access: 'all' }),
+    body: JSON.stringify({ name: 'Movies', kind: 'video', root: media, access: 'all' }),
   });
   assert.equal(response.status, 201, await response.clone().text());
   const library = await response.json();

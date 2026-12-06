@@ -181,20 +181,32 @@ export class AiService {
     for (const entry of this.active.values()) entry.controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
   }
-  /** Aborts the library's AI scan jobs and waits for them to stop writing. */
-  async stopLibrary(libraryId: string): Promise<void> {
-    const ids = this.db
-      .all<{ id: string }>(
-        "SELECT id FROM ai_scan_jobs WHERE library_id=? AND state IN ('queued','running')",
-        libraryId,
-      )
-      .map((row) => row.id);
-    const jobs = ids.flatMap((id) => {
-      const entry = this.active.get(id);
-      return entry ? [entry] : [];
-    });
-    for (const entry of jobs) entry.controller.abort();
-    await Promise.all(jobs.map((entry) => entry.done));
+  /** Libraries being deleted: no AI scan may start for them until released. */
+  private readonly heldLibraries = new Set<string>();
+  /** Blocks new AI scans of the library, aborts running ones and waits until they stopped writing. */
+  async hold(libraryId: string): Promise<() => void> {
+    if (this.heldLibraries.has(libraryId)) throw new AppError(409, 'MEDIA_LIBRARY_BUSY', '媒体库正在修改，请稍后重试');
+    this.heldLibraries.add(libraryId);
+    const release = () => {
+      this.heldLibraries.delete(libraryId);
+    };
+    try {
+      const jobs = this.db
+        .all<{ id: string }>(
+          "SELECT id FROM ai_scan_jobs WHERE library_id=? AND state IN ('queued','running')",
+          libraryId,
+        )
+        .flatMap((row) => {
+          const entry = this.active.get(row.id);
+          return entry ? [entry] : [];
+        });
+      for (const entry of jobs) entry.controller.abort();
+      await Promise.all(jobs.map((entry) => entry.done));
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return release;
   }
   private jobDto(row: JobRow): AiScanJob {
     return {
@@ -228,6 +240,8 @@ export class AiService {
   }
   startJob(libraryId: string, path: string, paths: string[]): AiScanJob {
     if (this.closing) throw new AppError(503, 'AI_SCAN_STOPPING', '服务正在关闭');
+    if (this.heldLibraries.has(libraryId))
+      throw new AppError(409, 'MEDIA_LIBRARY_BUSY', '媒体库正在修改，请稍后再扫描');
     const existing = this.db.get<JobRow>(
       "SELECT * FROM ai_scan_jobs WHERE library_id=? AND state IN ('queued','running')",
       libraryId,

@@ -182,6 +182,7 @@ export class MediaLibraries {
     if (remote) await new OpenListMediaStorage(remote.connection, remote.root).validate();
     else await LocalMediaStorage.create(input.root);
     const root = remote?.root ?? (await realpath(input.root));
+    if (!remote) await this.assertOutsideData(root);
     return this.db.transaction(() => {
       // Another request can finish while the directory validation is awaiting I/O.
       const existing = previous();
@@ -259,12 +260,17 @@ export class MediaLibraries {
       if (error instanceof AppError) throw error;
       throw badRequest('服务器目录不存在或不可读取', 'MEDIA_DIRECTORY_UNAVAILABLE');
     }
-    if (this.dataDir) {
-      const data = await realpath(this.dataDir).catch(() => resolve(this.dataDir!));
-      if (contains(data, root)) throw badRequest('媒体库目录不能位于数据目录内', 'MEDIA_ROOT_IN_DATA_DIR');
-    }
+    await this.assertOutsideData(root);
     this.assertNoOverlap(root, libraryId);
     return root;
+  }
+
+  /** Neither inside DATA_DIR nor an ancestor of it: a scan must never walk reader.db, media.db or keys. */
+  private async assertOutsideData(root: string): Promise<void> {
+    if (!this.dataDir) return;
+    const data = await realpath(this.dataDir).catch(() => resolve(this.dataDir!));
+    if (contains(data, root) || contains(root, data))
+      throw badRequest('媒体库目录不能位于数据目录内，也不能包含数据目录', 'MEDIA_ROOT_IN_DATA_DIR');
   }
 
   private assertNoOverlap(root: string, libraryId: string): void {
