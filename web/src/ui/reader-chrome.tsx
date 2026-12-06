@@ -901,7 +901,11 @@ function SettingsBody({ state, handlers }: { state: ChromeState; handlers: Chrom
                       { value: 'utf-8', label: 'utf-8' },
                       { value: 'gb18030', label: 'gb18030' },
                       { value: 'big5', label: 'big5' },
+                      { value: 'shift_jis', label: 'shift_jis' },
+                      { value: 'euc-jp', label: 'euc-jp' },
+                      { value: 'euc-kr', label: 'euc-kr' },
                       { value: 'utf-16le', label: 'utf-16le' },
+                      { value: 'utf-16be', label: 'utf-16be' },
                     ]}
                     value={state.txtEncoding}
                     onChange={(value) => handlers.onSetting({ txtEncoding: value })}
