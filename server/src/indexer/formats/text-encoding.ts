@@ -79,6 +79,16 @@ const UTF16_MIN_UNITS = 8;
 const PREFER_GB18030_MARGIN = 0.1;
 
 /**
+ * How many bytes ≥ 0x80 (roughly two per CJK character) the sample needs
+ * before a clean GB18030 decode may be overruled. With a handful of characters
+ * the scores are one or two characters' luck — `若隐` (C8 F4 D2 FE) reads as
+ * `飛咨` in EUC-JP, both of them "common" — and a short GBK file must decode
+ * exactly as it always has. When GB18030 itself is rejected (its decode is
+ * damaged) the evidence is the damage, and no minimum applies.
+ */
+const MIN_HIGH_BYTES_TO_LEAVE_GB18030 = 48;
+
+/**
  * Share of a decode that may look like damage (weighted) before the candidate
  * is rejected outright, so a wrong codec is never preferred merely because it
  * happens to hit a few common characters.
@@ -208,7 +218,14 @@ export function chooseLegacyEncoding(sample: Uint8Array): TextEncodingName {
   // common characters, kana, Hangul — or a few bytes of noise that happen to
   // decode as UTF-16 would be called text.
   if (!best || best.encoding === 'gb18030' || best.score < (gbScore ?? 0) + PREFER_GB18030_MARGIN) return 'gb18030';
+  if (gbScore !== null && countHighBytes(sample) < MIN_HIGH_BYTES_TO_LEAVE_GB18030) return 'gb18030';
   return best.encoding;
+}
+
+function countHighBytes(bytes: Uint8Array): number {
+  let count = 0;
+  for (const byte of bytes) if (byte >= 0x80) count += 1;
+  return count;
 }
 
 /**

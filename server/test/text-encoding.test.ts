@@ -65,6 +65,9 @@ describe('TXT encoding detection', () => {
       'Chapter 1 第一章 hello world 测试 iPhone 15 Pro Max\n'.repeat(20) + SAMPLE_TEXTS.simplified,
       '第一章 起始',
       '测试',
+      '若隐', // C8 F4 D2 FE: also "飛咨" in EUC-JP, two common-looking characters
+      '回答',
+      '若隐若现的',
       '龘靐齉齾爩鱻麤龗灪吁丌卅屮'.repeat(5),
     ];
     for (const text of inputs) {
@@ -73,6 +76,27 @@ describe('TXT encoding detection', () => {
       assert.equal(result.encoding, 'gb18030', text.slice(0, 20));
       assert.equal(result.text, new TextDecoder('gb18030').decode(bytes));
       assert.equal(result.text, text);
+    }
+  });
+
+  test('every short slice of Simplified prose stays GB18030 (regression)', () => {
+    // A few characters are a few characters' luck in any score; the minimum
+    // evidence rule must keep every one of these on the old answer.
+    const chars = Array.from(SAMPLE_TEXTS.simplified);
+    for (const length of [1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 40]) {
+      for (let start = 0; start + length <= chars.length; start += 1) {
+        const text = chars.slice(start, start + length).join('');
+        const bytes = buf(encodeSample(text, 'gb18030'));
+        // The old rule, verbatim: strict UTF-8 if it decodes (`一` is D2 BB,
+        // which happens to be valid UTF-8), otherwise GB18030.
+        let expected: string;
+        try {
+          expected = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          expected = new TextDecoder('gb18030').decode(bytes);
+        }
+        assert.equal(decodeTextBuffer(bytes).text, expected, text);
+      }
     }
   });
 

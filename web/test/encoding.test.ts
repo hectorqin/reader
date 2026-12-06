@@ -150,6 +150,9 @@ describe('decodeText across encodings (#751)', () => {
       SAMPLE_TEXTS.japanese,
       '第一章 起始',
       '测试',
+      '若隐', // C8 F4 D2 FE: also two common-looking characters in EUC-JP
+      '回答',
+      '若隐若现的',
     ]) {
       const bytes = encodeSample(text, 'gb18030');
       const result = decodeText(bytes);
