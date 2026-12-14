@@ -34,7 +34,7 @@ function entry(
 }
 
 export function createLocalProvider(db: Db, shelf: () => ShelfService, dataDir: string): SourceProvider {
-  const detail = async (_ctx: unknown, ref: string): Promise<CatalogEntry> => {
+  const detail = async (ctx: { userId?: string }, ref: string): Promise<CatalogEntry> => {
     const row = db.get<BookDto>(
       `SELECT id, title, author, description, format FROM books b
        WHERE b.id = ? AND EXISTS (SELECT 1 FROM book_files f WHERE f.book_id = b.id AND f.missing = 0)`,
@@ -42,7 +42,18 @@ export function createLocalProvider(db: Db, shelf: () => ShelfService, dataDir: 
     );
     if (!row) throw notFound('local book not found', 'ENTRY_NOT_FOUND');
     const cover = shelf().coverPath(row.id);
-    return entry({ ...row, coverVersion: cover ? coverVersion(cover) : null });
+    const shelfRow = ctx.userId
+      ? db.get<{ hidden: number }>(
+          'SELECT hidden FROM user_books WHERE user_id = ? AND book_id = ?',
+          ctx.userId,
+          row.id,
+        )
+      : undefined;
+    return entry({
+      ...row,
+      coverVersion: cover ? coverVersion(cover) : null,
+      shelfState: shelfRow && shelfRow.hidden === 0 ? 'on' : 'off',
+    });
   };
   function page(cursor?: string): number {
     if (cursor && !/^[1-9]\d{0,5}$/.test(cursor)) throw badRequest('invalid catalog cursor');

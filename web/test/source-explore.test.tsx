@@ -234,3 +234,169 @@ describe('书库 detail', () => {
     expect(await detailOf()).toEqual([]);
   });
 });
+
+describe('外部书源书架同步与已获取视图', () => {
+  it('shows acquired books for an external source with empty remote catalog and syncs shelf removal', async () => {
+    const emptyOpds = {
+      id: 'opds-1',
+      pluginId: 'reader.opds',
+      sourceType: 'opds',
+      name: 'Zlib OPDS',
+      enabled: true,
+      isDefault: false,
+      descriptor: {
+        id: 'opds',
+        pluginId: 'reader.opds',
+        label: 'OPDS',
+        version: '1',
+        builtin: true,
+        capabilities: ['browse', 'search', 'detail', 'acquire.file'],
+      },
+    };
+    const chapterSrc = {
+      id: 'ch-1',
+      pluginId: 'reader.source.fanqie',
+      sourceType: 'fanqie',
+      name: '章节插件',
+      enabled: true,
+      isDefault: false,
+      descriptor: {
+        id: 'fanqie',
+        pluginId: 'reader.source.fanqie',
+        label: '章节源',
+        version: '1',
+        builtin: false,
+        capabilities: ['browse', 'search', 'detail', 'acquire.chapters'],
+      },
+    };
+    let onShelf = true;
+    const browseBatchShelf = vi.fn(async (_target: unknown, action: string) => {
+      onShelf = action === 'add';
+      return { applied: 1, books: ['pub-1'], failed: [] };
+    });
+    const deleteSourceAcquired = vi.fn(async () => ({ ok: true as const, deletedFile: true }));
+    const sourceAcquired = vi.fn(async (id: string) =>
+      id === 'opds-1'
+        ? {
+            items: [
+              {
+                book: {
+                  id: 'pub-1',
+                  title: 'OPDS 下载的书',
+                  author: '作者甲',
+                  format: 'epub',
+                  coverUrl: null,
+                  shelfState: onShelf ? ('on' as const) : ('off' as const),
+                },
+                kind: 'file' as const,
+                canDeleteFile: true,
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 50,
+          }
+        : { items: [], total: 0, page: 1, pageSize: 50 },
+    );
+    const extRuntime = {
+      api: {
+        baseUrl: 'https://reader.example.com',
+        sourceCatalog: async (id: string) =>
+          id === 'opds-1'
+            ? { title: 'Zlib OPDS', items: [] }
+            : {
+                title: '章节插件',
+                items: [
+                  {
+                    ref: 'remote-1',
+                    title: '已入架连载',
+                    authors: ['作者乙'],
+                    metadata: { publicationId: 'pub-ch-1', shelfState: 'on' },
+                  },
+                ],
+              },
+        sourceDetail: async (_id: string, ref: string) => ({
+          ref,
+          title: '已入架连载',
+          metadata: { publicationId: 'pub-ch-1', shelfState: 'on' },
+        }),
+        sourceAcquired,
+        deleteSourceAcquired,
+        browseBatchShelf,
+        acquireSource: async () => ({ kind: 'ready', publicationId: 'pub-ch-1' }),
+        coverBytes: async () => new Uint8Array(),
+      },
+      updateSettings: async (patch: object) => useSettingsStore.getState().update(patch),
+    } as any;
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      render(
+        <RuntimeContext.Provider value={extRuntime}>
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={['/sources?tab=explore&source=opds-1']}>
+              <SourceExplore sources={[emptyOpds, chapterSrc] as any} />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </RuntimeContext.Provider>,
+        root,
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Empty remote catalog clearly surfaces the acquired books count and switch CTA.
+    expect(root.textContent).toContain('远端目录当前为空');
+    expect(root.textContent).toContain('已获取 (1)');
+    const viewAcquiredBtn = [...root.querySelectorAll<HTMLButtonElement>('.explore-view-switch button')].find((b) =>
+      b.textContent?.includes('已获取'),
+    )!;
+    await act(async () => {
+      viewAcquiredBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(root.textContent).toContain('OPDS 下载的书');
+    expect(root.textContent).toContain('在书架');
+
+    // Now render the chapter source: remote entry already on shelf offers 阅读 and 从书架拿掉 in detail.
+    act(() => render(null, root));
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      render(
+        <RuntimeContext.Provider value={extRuntime}>
+          <QueryClientProvider client={client2}>
+            <MemoryRouter initialEntries={['/sources?tab=explore&source=ch-1']}>
+              <SourceExplore sources={[emptyOpds, chapterSrc] as any} />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </RuntimeContext.Provider>,
+        root,
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(buttons('.explore-book-actions .button.primary, .explore-book-actions button.primary')).toEqual(['阅读']);
+    const detailBtn = [...root.querySelectorAll<HTMLButtonElement>('.explore-book-actions button')].find(
+      (b) => b.textContent === '详情',
+    )!;
+    await act(async () => {
+      detailBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const removeBtn = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(
+      (b) => b.textContent === '从书架拿掉',
+    )!;
+    expect(removeBtn).toBeTruthy();
+    await act(async () => {
+      removeBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(browseBatchShelf).toHaveBeenCalledWith({ bookIds: ['pub-ch-1'] }, 'remove');
+    // Immediately flips back to 加入书架 after removal.
+    expect(buttons('.explore-book-actions .button.primary, .explore-book-actions button.primary')).toEqual([
+      '加入书架',
+    ]);
+  });
+});

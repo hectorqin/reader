@@ -218,6 +218,22 @@ export function registerSourceRoutes(app: FastifyInstance, ctx: AppContext): voi
     ctx.shelf.getEditable(user, id);
     return host.restoreCover(id);
   });
+  app.get('/api/v1/sources/:id/acquired', { preHandler: auth }, async (request) => {
+    const user = currentUser(request);
+    const { id } = request.params as { id: string };
+    const q = request.query as { page?: string; pageSize?: string };
+    const page = q.page === undefined ? 1 : Number(q.page);
+    const pageSize = q.pageSize === undefined ? 50 : Number(q.pageSize);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw badRequest('invalid page');
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 200)
+      throw badRequest('pageSize must be an integer between 1 and 200');
+    return host.listAcquired(user.id, id, { page, pageSize });
+  });
+  app.delete('/api/v1/sources/:id/acquired/:bookId', { preHandler: auth }, async (request) => {
+    const user = currentUser(request);
+    const { id, bookId } = request.params as { id: string; bookId: string };
+    return host.removeAcquired(user.id, id, bookId);
+  });
   app.post('/api/v1/sources/:id/acquire', { preHandler: auth }, async (request, reply) => {
     const user = currentUser(request);
     const { id } = request.params as { id: string };

@@ -154,3 +154,49 @@ describe.each([
     expectReady();
   });
 });
+
+describe('SourceCatalogPage shelf invalidation', () => {
+  it('invalidates shelf queries after acquiring a book', async () => {
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const acquireSource = vi.fn(async () => ({ kind: 'ready' as const, publicationId: 'pub-42' }));
+    const catalogRuntime = {
+      api: {
+        ...runtime.api,
+        acquireSource,
+      },
+    } as any;
+    await act(async () =>
+      render(
+        <RuntimeContext.Provider value={catalogRuntime}>
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={['/sources/local/browse']}>
+              <Routes>
+                <Route path="/sources/:sourceId/browse" element={<SourceCatalogPage />} />
+                <Route path="/book/:id" element={<div>reader-screen</div>} />
+              </Routes>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </RuntimeContext.Provider>,
+        root,
+      ),
+    );
+    await settle();
+    const input = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '书');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await submit();
+    await settle();
+    const addBtn = [...root.querySelectorAll<HTMLButtonElement>('.sources-actions button')].find(
+      (b) => b.textContent === '加入书架',
+    )!;
+    await act(async () => {
+      addBtn.click();
+    });
+    await settle();
+    expect(acquireSource).toHaveBeenCalledWith('local', 'book', undefined);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['shelf'] });
+    expect(root.textContent).toContain('reader-screen');
+  });
+});

@@ -45,7 +45,18 @@ export interface SourceEntry {
   description?: string;
   options?: Array<{ id: string; label: string; available?: boolean }>;
   /** Source-specific extras. `publicationId` names the shelf book this entry already is. */
-  metadata?: { publicationId?: string; [key: string]: unknown };
+  metadata?: { publicationId?: string; shelfState?: 'on' | 'off'; [key: string]: unknown };
+}
+export interface SourceAcquiredItem {
+  book: import('./types.ts').Book;
+  kind: 'file' | 'chapters';
+  canDeleteFile: boolean;
+}
+export interface SourceAcquiredPage {
+  items: SourceAcquiredItem[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 export interface SourcePage {
   limitReached?: boolean;

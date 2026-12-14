@@ -27,6 +27,7 @@ import { groupSourceResults } from '../../../ui/source-results.ts';
 import { CatalogFeedback } from '../../../ui/catalog-feedback.tsx';
 import { PluginManager } from '../components/PluginManager.tsx';
 import { newId } from '../../../core/id.ts';
+import { describeShelfAction, SHELF_ACTION_LABELS } from '../../../ui/shelf-membership.ts';
 
 type SourceTab = 'search' | 'explore' | 'sources' | 'updates' | 'plugins';
 const SOURCE_TABS: SourceTab[] = ['search', 'explore', 'sources', 'updates', 'plugins'];
@@ -68,6 +69,9 @@ export function SourcesPage() {
   const [resultGroupQuery, setResultGroupQuery] = useState('');
   const [sourceNameQuery, setSourceNameQuery] = useState('');
   const [acquired, setAcquired] = useState<{ id: string; ref: string; title: string } | null>(null);
+  const [acquiredByRef, setAcquiredByRef] = useState<Record<string, string>>({});
+  const [removedRefs, setRemovedRefs] = useState<Set<string>>(() => new Set());
+  const [removingBookId, setRemovingBookId] = useState<string | null>(null);
   const searchSession = useRef<string | null>(null);
   const searchRequest = useRef<{ query: string; filters: Record<string, string> } | null>(null);
   const searchRun = useRef<AbortController | null>(null);
@@ -190,17 +194,56 @@ export function SourcesPage() {
       }
     }
   };
+  const bookIdFor = (entry: SourceEntry): string | undefined => {
+    if (removedRefs.has(entry.ref)) return undefined;
+    return acquiredByRef[entry.ref] ?? entry.metadata?.publicationId;
+  };
   const acquireEntry = (entry: SourceEntry, option?: string) =>
     acquire.mutate(option === undefined ? { ref: entry.ref } : { ref: entry.ref, option }, {
       onSuccess: (result) => {
         if (result.kind === 'action-required') notify(result.action?.label ?? '请先完成授权', { kind: 'error' });
         else if (result.publicationId) {
           setAcquired({ id: result.publicationId, ref: entry.ref, title: entry.title });
+          setAcquiredByRef((previous) => ({ ...previous, [entry.ref]: result.publicationId! }));
+          setRemovedRefs((previous) => {
+            if (!previous.has(entry.ref)) return previous;
+            const next = new Set(previous);
+            next.delete(entry.ref);
+            return next;
+          });
           notify(`已加入书架：《${entry.title}》`, { kind: 'success' });
           void queryClient.invalidateQueries({ queryKey: ['shelf'] });
+          void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
+          void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
         }
       },
     });
+  const removeEntryFromShelf = async (entry: SourceEntry, bookId: string) => {
+    setRemovingBookId(bookId);
+    try {
+      const result = await runtime.api.browseBatchShelf({ bookIds: [bookId] }, 'remove');
+      if (result.applied) {
+        setAcquired((previous) => (previous?.ref === entry.ref ? null : previous));
+        setAcquiredByRef((previous) => {
+          if (!(entry.ref in previous)) return previous;
+          const next = { ...previous };
+          delete next[entry.ref];
+          return next;
+        });
+        setRemovedRefs((previous) => new Set(previous).add(entry.ref));
+      }
+      notify(describeShelfAction('remove', result), { kind: result.applied ? 'success' : 'error' });
+      void queryClient.invalidateQueries({ queryKey: ['shelf'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : `${SHELF_ACTION_LABELS.remove}失败，请稍后重试。`, {
+        kind: 'error',
+      });
+    } finally {
+      setRemovingBookId(null);
+    }
+  };
   const mutateSubscription = async (id: string, enabled?: boolean) => {
     setBusy(id);
     try {
@@ -233,6 +276,9 @@ export function SourcesPage() {
     setCatalogError('');
     setCatalogFilters({});
     setDetail(null);
+    setAcquired(null);
+    setAcquiredByRef({});
+    setRemovedRefs(new Set());
     searchSession.current = null;
     setSearchState('idle');
     setKeyword('');
@@ -257,8 +303,13 @@ export function SourcesPage() {
     setKeyword(query);
     void searchSources(false, query);
   }, [selectedSourceId]);
-  // 发现 appears once a source can be browsed; it is a place of its own, not a mode of 搜书.
-  const exploreSources = enabledSources.filter((source) => source.descriptor?.capabilities.includes('browse'));
+  // 发现 shows every source that can be browsed or hold acquired books.
+  const exploreSources = enabledSources.filter(
+    (source) =>
+      source.descriptor?.capabilities.includes('browse') ||
+      source.descriptor?.capabilities.includes('acquire.file') ||
+      source.descriptor?.capabilities.includes('acquire.chapters'),
+  );
   const tabList = [
     ['search', '搜书'],
     ...(exploreSources.length || tab === 'explore' ? [['explore', '发现']] : []),
@@ -517,20 +568,33 @@ export function SourcesPage() {
                               <button className="button" type="button" onClick={() => setDetail(group.entry)}>
                                 详情
                               </button>
-                              {(group.entry.options?.length
-                                ? group.entry.options
-                                : [{ id: '', label: '加入书架' }]
-                              ).map((option) => (
-                                <button
-                                  className="button primary"
-                                  type="button"
-                                  key={option.id}
-                                  disabled={option.available === false || acquire.isPending}
-                                  onClick={() => acquireEntry(group.entry, option.id)}
-                                >
-                                  {option.label}
-                                </button>
-                              ))}
+                              {(() => {
+                                const shelfBookId = bookIdFor(group.entry);
+                                if (shelfBookId) {
+                                  return (
+                                    <button
+                                      className="button primary"
+                                      type="button"
+                                      onClick={() => navigate(`/book/${encodeURIComponent(shelfBookId)}`)}
+                                    >
+                                      阅读
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  group.entry.options?.length ? group.entry.options : [{ id: '', label: '加入书架' }]
+                                ).map((option) => (
+                                  <button
+                                    className="button primary"
+                                    type="button"
+                                    key={option.id}
+                                    disabled={option.available === false || acquire.isPending}
+                                    onClick={() => acquireEntry(group.entry, option.id)}
+                                  >
+                                    {option.label}
+                                  </button>
+                                ));
+                              })()}
                             </div>
                           )}
                         </article>
@@ -752,6 +816,7 @@ export function SourcesPage() {
               )
               .map((entry) => {
                 const option = entry.options?.[0];
+                const shelfBookId = bookIdFor(entry);
                 return (
                   <article className="catalog-source-item" key={entry.ref}>
                     <div>
@@ -760,13 +825,22 @@ export function SourcesPage() {
                     </div>
                     <div className="sources-actions">
                       <Button onClick={() => setDetail(entry)}>详情</Button>
-                      <Button
-                        className="primary"
-                        disabled={option?.available === false}
-                        onClick={() => acquireEntry(entry, option?.id)}
-                      >
-                        {option?.label ?? '加入书架'}
-                      </Button>
+                      {shelfBookId ? (
+                        <Button
+                          className="primary"
+                          onClick={() => navigate(`/book/${encodeURIComponent(shelfBookId)}`)}
+                        >
+                          阅读
+                        </Button>
+                      ) : (
+                        <Button
+                          className="primary"
+                          disabled={option?.available === false || acquire.isPending}
+                          onClick={() => acquireEntry(entry, option?.id)}
+                        >
+                          {option?.label ?? '加入书架'}
+                        </Button>
+                      )}
                     </div>
                   </article>
                 );
@@ -780,7 +854,12 @@ export function SourcesPage() {
           pending={detailQuery.isPending}
           error={detailQuery.error}
           acquiring={acquire.isPending}
+          publicationId={bookIdFor(detail)}
+          removing={removingBookId !== null && removingBookId === bookIdFor(detail)}
           onAcquire={acquireEntry}
+          onRead={(bookId) => navigate(`/book/${encodeURIComponent(bookId)}`)}
+          onRemoveFromShelf={(entry, bookId) => void removeEntryFromShelf(entry, bookId)}
+          onGoToShelf={() => navigate('/shelf')}
           onClose={() => setDetail(null)}
         />
       )}

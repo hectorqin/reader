@@ -4382,6 +4382,47 @@ book-content {
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
+.explore-view-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+.explore-view-switch.segmented {
+  flex: none;
+}
+.explore-view-switch.segmented button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+}
+.explore-view-switch.segmented button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.explore-shelf-tag {
+  color: var(--reader-muted);
+}
+.explore-shelf-tag.is-on {
+  color: var(--reader-accent);
+  font-weight: 500;
+}
+.explore-acquired-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.explore-acquired-card-actions > .button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  font-size: var(--text-ui);
+}
+.catalog-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
 .explore-links + .explore-grid {
   margin-top: var(--space-6);
 }

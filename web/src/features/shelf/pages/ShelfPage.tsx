@@ -271,6 +271,8 @@ export function ShelfPage() {
     try {
       const result = await runtime.api.browseBatchShelf({ bookIds: [book.id] }, 'remove');
       await queryClient.invalidateQueries({ queryKey: ['shelf'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
       notify(describeShelfAction('remove', result), { kind: result.applied ? 'success' : 'error' });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : `${SHELF_ACTION_LABELS.remove}失败，请稍后重试。`);

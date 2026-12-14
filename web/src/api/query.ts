@@ -29,7 +29,7 @@ export function isNavigationQuery(path: string): boolean {
     /^\/api\/v1\/(books|books\/[^/]+|sources|sources\/types|plugins|subscriptions|library\/(browse|facets|continue))$/.test(
       resource,
     ) ||
-    /^\/api\/v1\/sources\/[^/]+\/(browse|entries|search-filters)$/.test(resource) ||
+    /^\/api\/v1\/sources\/[^/]+\/(browse|entries|acquired|search-filters)$/.test(resource) ||
     /^\/api\/v1\/media\/(libraries|browse|search|narrators|favorites|history|queue|continue)$/.test(resource) ||
     /^\/api\/v1\/media\/libraries\/[^/]+\/(items|narrators|folders)$/.test(resource) ||
     /^\/api\/v1\/media\/items\/[^/]+(?:\/(children|favorite|tracks|chapters))?$/.test(resource)
@@ -114,7 +114,12 @@ export function affectedNavigationQuery(mutation: string, query: string): boolea
     );
   }
   if (mutation === '/api/v1/library/browse/shelf')
-    return query.startsWith('/api/v1/books') || query.startsWith('/api/v1/library/continue');
+    return (
+      query.startsWith('/api/v1/books') ||
+      query.startsWith('/api/v1/library/continue') ||
+      query.startsWith('/api/v1/library/facets') ||
+      /^\/api\/v1\/sources\/[^/]+\/(browse|entries|acquired)(?:\?|$)/.test(query)
+    );
   if (/^\/api\/v1\/library\/browse\//.test(mutation))
     return query.startsWith('/api/v1/library/browse') || query.startsWith('/api/v1/books');
   // A book's metadata and cover are the library's, drawn by every list it is in: the
@@ -123,13 +128,23 @@ export function affectedNavigationQuery(mutation: string, query: string): boolea
     return (
       query.startsWith('/api/v1/books') ||
       query.startsWith('/api/v1/library/continue') ||
-      /^\/api\/v1\/sources\/[^/]+\/(browse|entries)(?:\?|$)/.test(query)
+      /^\/api\/v1\/sources\/[^/]+\/(browse|entries|acquired)(?:\?|$)/.test(query)
     );
   }
   if (/^\/api\/v1\/books\//.test(mutation)) {
     const id = mutation.match(/^\/api\/v1\/books\/([^/]+)/)?.[1];
     return query.startsWith('/api/v1/books') && (!id || query.includes('/books/' + id));
   }
+  // Acquiring a book from a source or deleting an acquired copy mutates the caller's
+  // shelf, continue-reading strip, facets, subscriptions, and source catalog state.
+  if (/^\/api\/v1\/sources\/[^/]+\/(?:acquire|acquired\/[^/]+)(?:\?|$)/.test(mutation))
+    return (
+      query.startsWith('/api/v1/books') ||
+      query.startsWith('/api/v1/library/continue') ||
+      query.startsWith('/api/v1/library/facets') ||
+      query.startsWith('/api/v1/sources') ||
+      query.startsWith('/api/v1/subscriptions')
+    );
   if (/^\/api\/v1\/sources(?:\/|$)/.test(mutation) || /^\/api\/v1\/plugins/.test(mutation))
     return (
       query.startsWith('/api/v1/sources') ||

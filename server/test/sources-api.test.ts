@@ -1496,3 +1496,245 @@ test('default search source is exclusive, persistent, admin-managed and cleared 
   await h.app.inject({ method: 'DELETE', url: '/api/v1/sources/two', headers: auth(h.admin) });
   assert.deepEqual(await defaults(), []);
 });
+
+test('external source browse/search/detail enrich per-user shelf state and acquired list manages shelf vs file deletion', async (t) => {
+  const h = await harness();
+  t.after(() => h.close());
+  const member = await h.member();
+  const host = h.ctx.sources!;
+
+  // 1. Chapter source with spoofed metadata.publicationId to verify host-only attribution.
+  const chapterProvider: SourceProvider = {
+    descriptor: {
+      id: 'ext-chapters',
+      label: '章节插件',
+      version: '1.0.0',
+      capabilities: ['browse', 'search', 'detail', 'acquire.chapters', 'content.manifest', 'content.resource'],
+    },
+    async browse() {
+      return {
+        items: [
+          { ref: 'ch-1', title: '连载一', metadata: { publicationId: 'spoofed-id', extra: 'keep' } },
+          { ref: 'ch-2', title: '连载二' },
+        ],
+      };
+    },
+    async search() {
+      return {
+        items: [{ ref: 'ch-1', title: '连载一', metadata: { publicationId: 'spoofed-id' } }],
+      };
+    },
+    async detail(_ctx, ref) {
+      return { ref, title: ref === 'ch-1' ? '连载一' : '连载二', metadata: { publicationId: 'spoofed-id' } };
+    },
+    async acquire(_ctx, req) {
+      return { kind: 'chapters', publicationRef: req.entryRef };
+    },
+    async getManifest(_ctx, publicationRef) {
+      return {
+        publicationRef,
+        items: [{ id: 'c1', seq: 0, title: '第一章', kind: 'chapter', mediaType: 'text/plain', ref: 'c1' }],
+      };
+    },
+    async readResource() {
+      return { mediaType: 'text/plain', text: '正文内容' };
+    },
+  };
+  host.registry.register({ pluginId: 'test.ext.chapters', provider: chapterProvider });
+  await host.create({
+    id: 'ext-ch',
+    pluginId: 'test.ext.chapters',
+    sourceType: 'ext-chapters',
+    name: '章节源',
+    config: {},
+  });
+
+  // Before acquire: spoofed publicationId is stripped.
+  const browseBefore = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/browse',
+    headers: auth(h.admin),
+  });
+  assert.equal(browseBefore.statusCode, 200, browseBefore.body);
+  assert.equal(browseBefore.json().items[0].metadata.publicationId, undefined);
+  assert.equal(browseBefore.json().items[0].metadata.extra, 'keep');
+
+  // Acquire as admin.
+  const acquiredChapter = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/sources/ext-ch/acquire',
+    headers: auth(h.admin),
+    payload: { entryRef: 'ch-1' },
+  });
+  assert.equal(acquiredChapter.statusCode, 200, acquiredChapter.body);
+  const chapterBookId = acquiredChapter.json().publicationId as string;
+
+  // Browse, search, and detail all report publicationId for admin, never for member.
+  const browseAfter = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/browse',
+    headers: auth(h.admin),
+  });
+  assert.equal(browseAfter.json().items[0].metadata.publicationId, chapterBookId);
+  assert.equal(browseAfter.json().items[0].metadata.shelfState, 'on');
+  assert.equal(browseAfter.json().items[1].metadata?.publicationId, undefined);
+
+  const memberBrowse = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/browse',
+    headers: auth(member),
+  });
+  assert.equal(memberBrowse.json().items[0].metadata.publicationId, undefined);
+
+  const detailAfter = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/entries?ref=ch-1',
+    headers: auth(h.admin),
+  });
+  assert.equal(detailAfter.json().metadata.publicationId, chapterBookId);
+
+  const searchAfter = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/sources/ext-ch/search',
+    headers: auth(h.admin),
+    payload: { query: '连载', sessionId: 'ext-chapter-shelf-sync-1' },
+  });
+  const searchResults = streamEvents(searchAfter.body).find((e) => e.event === 'results')!.data;
+  assert.equal(searchResults.items[0].metadata.publicationId, chapterBookId);
+
+  // Per-source acquired list shows the book for admin and is empty for member.
+  const acquiredList = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/acquired',
+    headers: auth(h.admin),
+  });
+  assert.equal(acquiredList.statusCode, 200, acquiredList.body);
+  assert.equal(acquiredList.json().total, 1);
+  assert.equal(acquiredList.json().items[0].book.id, chapterBookId);
+  assert.equal(acquiredList.json().items[0].book.shelfState, 'on');
+  assert.equal(acquiredList.json().items[0].kind, 'chapters');
+
+  const memberAcquired = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/acquired',
+    headers: auth(member),
+  });
+  assert.equal(memberAcquired.json().total, 0);
+
+  // Remove from shelf: browse/detail drop publicationId (shelfState='off'), acquired list still shows it with shelfState='off'.
+  const removeShelf = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/library/browse/shelf',
+    headers: auth(h.admin),
+    payload: { bookIds: [chapterBookId], action: 'remove' },
+  });
+  assert.equal(removeShelf.statusCode, 200, removeShelf.body);
+  assert.equal(removeShelf.json().applied, 1);
+
+  const browseRemoved = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/browse',
+    headers: auth(h.admin),
+  });
+  assert.equal(browseRemoved.json().items[0].metadata.publicationId, undefined);
+  assert.equal(browseRemoved.json().items[0].metadata.shelfState, 'off');
+
+  const acquiredRemoved = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-ch/acquired',
+    headers: auth(h.admin),
+  });
+  assert.equal(acquiredRemoved.json().total, 1);
+  assert.equal(acquiredRemoved.json().items[0].book.shelfState, 'off');
+
+  // Member cannot delete admin's acquired book.
+  const deniedDelete = await h.app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sources/ext-ch/acquired/${chapterBookId}`,
+    headers: auth(member),
+  });
+  assert.equal(deniedDelete.statusCode, 404);
+
+  // Admin deletes the chapter publication completely.
+  const deleteChapter = await h.app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sources/ext-ch/acquired/${chapterBookId}`,
+    headers: auth(h.admin),
+  });
+  assert.equal(deleteChapter.statusCode, 200, deleteChapter.body);
+  assert.equal(deleteChapter.json().deletedFile, true);
+  assert.equal(
+    (await h.app.inject({ method: 'GET', url: '/api/v1/sources/ext-ch/acquired', headers: auth(h.admin) })).json()
+      .total,
+    0,
+  );
+
+  // 2. File source (like OPDS with empty home browse): shared downloaded file stays on disk until last user deletes it.
+  const fileProvider: SourceProvider = {
+    descriptor: {
+      id: 'ext-file',
+      label: '文件源',
+      version: '1.0.0',
+      capabilities: ['browse', 'search', 'detail', 'acquire.file'],
+    },
+    async browse() {
+      return { items: [] };
+    },
+    async search() {
+      return { items: [{ ref: 'txt-1', title: '远端文本' }] };
+    },
+    async detail() {
+      return { ref: 'txt-1', title: '远端文本' };
+    },
+    async acquire() {
+      return { kind: 'file', acquisitionRef: 'dl-1', mediaType: 'text/plain', filename: 'remote.txt' };
+    },
+    async openFile() {
+      return { mediaType: 'text/plain', text: '第一章 开始\n\n这是下载的正文。', filename: 'remote.txt' };
+    },
+  };
+  host.registry.register({ pluginId: 'test.ext.file', provider: fileProvider });
+  await host.create({ id: 'ext-opds', pluginId: 'test.ext.file', sourceType: 'ext-file', name: 'OPDS', config: {} });
+
+  const adminFile = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/sources/ext-opds/acquire',
+    headers: auth(h.admin),
+    payload: { entryRef: 'txt-1' },
+  });
+  const memberFile = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/sources/ext-opds/acquire',
+    headers: auth(member),
+    payload: { entryRef: 'txt-1' },
+  });
+  assert.equal(adminFile.statusCode, 200, adminFile.body);
+  assert.equal(memberFile.statusCode, 200, memberFile.body);
+  const fileBookId = adminFile.json().publicationId as string;
+  assert.equal(memberFile.json().publicationId, fileBookId);
+
+  // Admin deletes their acquisition -> member still owns it, so file on disk remains.
+  const delAdmin = await h.app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sources/ext-opds/acquired/${fileBookId}`,
+    headers: auth(h.admin),
+  });
+  assert.equal(delAdmin.statusCode, 200, delAdmin.body);
+  assert.equal(delAdmin.json().deletedFile, false);
+  const memberListStillHas = await h.app.inject({
+    method: 'GET',
+    url: '/api/v1/sources/ext-opds/acquired',
+    headers: auth(member),
+  });
+  assert.equal(memberListStillHas.json().total, 1);
+
+  // Member deletes their acquisition -> last owner gone, disk file cleaned up.
+  const delMember = await h.app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sources/ext-opds/acquired/${fileBookId}`,
+    headers: auth(member),
+  });
+  assert.equal(delMember.statusCode, 200, delMember.body);
+  assert.equal(delMember.json().deletedFile, true);
+  assert.deepEqual(await readdir(join(h.dataDir, 'acquired')), []);
+});

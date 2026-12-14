@@ -3,7 +3,7 @@ import { notify } from '../../../ui/notifications.ts';
 import { Button, Callout } from '../../../ui/toolkit.tsx';
 import { SourcesHeader } from '../components/SourcesHeader.tsx';
 import { SourceBookDetailSheet } from '../components/SourceBookDetailSheet.tsx';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { SourceEntry, SourcePage } from '../../../api/sources.ts';
@@ -11,6 +11,7 @@ import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useSources } from '../hooks/sourceQueries.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { newId } from '../../../core/id.ts';
+import { describeShelfAction, SHELF_ACTION_LABELS } from '../../../ui/shelf-membership.ts';
 
 export function mergePages(current: SourcePage | undefined, page: SourcePage): SourcePage {
   const items = new Map((current?.items ?? []).map((item) => [item.ref, item]));
@@ -25,6 +26,7 @@ export function mergePages(current: SourcePage | undefined, page: SourcePage): S
 export function SourceCatalogPage() {
   const { api } = useRuntime();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { sourceId = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const sources = useSources();
@@ -32,6 +34,9 @@ export function SourceCatalogPage() {
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [page, setPage] = useState<SourcePage>();
   const [detail, setDetail] = useState<SourceEntry | null>(null);
+  const [acquiredByRef, setAcquiredByRef] = useState<Record<string, string>>({});
+  const [removedRefs, setRemovedRefs] = useState<Set<string>>(() => new Set());
+  const [removingBookId, setRemovingBookId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>(params.get('cursor') ?? undefined);
@@ -58,13 +63,55 @@ export function SourceCatalogPage() {
     const next = params.get('q') ?? '';
     if (next !== query) setQuery(next);
   }, [params]);
+  const bookIdFor = (entry: SourceEntry): string | undefined => {
+    if (removedRefs.has(entry.ref)) return undefined;
+    return acquiredByRef[entry.ref] ?? entry.metadata?.publicationId;
+  };
   const acquireEntry = (entry: SourceEntry, option?: string) =>
     acquire.mutate(option === undefined ? { ref: entry.ref } : { ref: entry.ref, option }, {
       onSuccess: (result) => {
         if (result.kind === 'action-required') notify(result.action?.label ?? '请先完成授权', { kind: 'error' });
-        else if (result.publicationId) navigate(`/book/${encodeURIComponent(result.publicationId)}`);
+        else if (result.publicationId) {
+          setAcquiredByRef((previous) => ({ ...previous, [entry.ref]: result.publicationId! }));
+          setRemovedRefs((previous) => {
+            if (!previous.has(entry.ref)) return previous;
+            const next = new Set(previous);
+            next.delete(entry.ref);
+            return next;
+          });
+          void queryClient.invalidateQueries({ queryKey: ['shelf'] });
+          void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
+          void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
+          notify(`已加入书架：《${entry.title}》`, { kind: 'success' });
+          navigate(`/book/${encodeURIComponent(result.publicationId)}`);
+        }
       },
     });
+  const removeEntryFromShelf = async (entry: SourceEntry, bookId: string) => {
+    setRemovingBookId(bookId);
+    try {
+      const result = await api.browseBatchShelf({ bookIds: [bookId] }, 'remove');
+      if (result.applied) {
+        setAcquiredByRef((previous) => {
+          if (!(entry.ref in previous)) return previous;
+          const next = { ...previous };
+          delete next[entry.ref];
+          return next;
+        });
+        setRemovedRefs((previous) => new Set(previous).add(entry.ref));
+      }
+      notify(describeShelfAction('remove', result), { kind: result.applied ? 'success' : 'error' });
+      void queryClient.invalidateQueries({ queryKey: ['shelf'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
+      void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : `${SHELF_ACTION_LABELS.remove}失败，请稍后重试。`, {
+        kind: 'error',
+      });
+    } finally {
+      setRemovingBookId(null);
+    }
+  };
 
   const search = async (append = false) => {
     const term = query.trim();
@@ -257,6 +304,7 @@ export function SourceCatalogPage() {
           <div className="source-results">
             {page?.items.map((item) => {
               const option = item.options?.[0];
+              const shelfBookId = bookIdFor(item);
               return (
                 <article className="sources-row catalog-book" key={item.ref}>
                   <div>
@@ -267,13 +315,19 @@ export function SourceCatalogPage() {
                   </div>
                   <div className="sources-actions">
                     <Button onClick={() => setDetail(item)}>详情</Button>
-                    <Button
-                      className="primary"
-                      disabled={option?.available === false || acquire.isPending}
-                      onClick={() => acquireEntry(item, option?.id)}
-                    >
-                      {option?.label ?? '加入书架'}
-                    </Button>
+                    {shelfBookId ? (
+                      <Button className="primary" onClick={() => navigate(`/book/${encodeURIComponent(shelfBookId)}`)}>
+                        阅读
+                      </Button>
+                    ) : (
+                      <Button
+                        className="primary"
+                        disabled={option?.available === false || acquire.isPending}
+                        onClick={() => acquireEntry(item, option?.id)}
+                      >
+                        {option?.label ?? '加入书架'}
+                      </Button>
+                    )}
                   </div>
                 </article>
               );
@@ -287,7 +341,12 @@ export function SourceCatalogPage() {
             pending={detailQuery.isPending}
             error={detailQuery.error}
             acquiring={acquire.isPending}
+            publicationId={bookIdFor(detail)}
+            removing={removingBookId !== null && removingBookId === bookIdFor(detail)}
             onAcquire={acquireEntry}
+            onRead={(bookId) => navigate(`/book/${encodeURIComponent(bookId)}`)}
+            onRemoveFromShelf={(entry, bookId) => void removeEntryFromShelf(entry, bookId)}
+            onGoToShelf={() => navigate('/shelf')}
             onClose={() => setDetail(null)}
           />
         )}

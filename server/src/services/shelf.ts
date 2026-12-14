@@ -346,6 +346,73 @@ export class ShelfService {
     return { items: rows.map((row) => this.toDto(row)), total: totalRow?.n ?? 0, page, pageSize };
   }
 
+  /**
+   * Books this account has acquired from one external source (downloaded files or
+   * chapter snapshots), whether currently on the shelf or hidden from it.
+   */
+  listSourceAcquired(
+    userId: string,
+    sourceId: string,
+    options: { page?: number; pageSize?: number } = {},
+  ): {
+    items: Array<{ book: BookDto; kind: 'file' | 'chapters'; canDeleteFile: boolean }>;
+    total: number;
+    page: number;
+    pageSize: number;
+  } {
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, options.pageSize ?? 50));
+    const whereSql = `b.id IN (
+        SELECT DISTINCT book_id FROM source_acquisitions WHERE source_id = ? AND user_id = ?
+        UNION
+        SELECT book_id FROM chapter_publications WHERE source_id = ? AND user_id = ?
+      )
+      AND (
+        EXISTS (SELECT 1 FROM chapter_publications c WHERE c.book_id = b.id AND c.user_id = ?)
+        OR EXISTS (SELECT 1 FROM acquired_files af WHERE af.book_id = b.id)
+        OR EXISTS (SELECT 1 FROM book_files bf WHERE bf.book_id = b.id AND bf.missing = 0)
+      )`;
+    const whereParams = [sourceId, userId, sourceId, userId, userId];
+    const totalRow = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM books b WHERE ${whereSql}`, ...whereParams);
+    const rows = this.db.all<BookRow & { acquired_kind: 'file' | 'chapters'; can_delete_file: number }>(
+      `SELECT ${BOOK_COLUMNS.split(',')
+        .map((c) => `b.${c.trim()}`)
+        .join(', ')},
+        ub.added_at,
+        ub.hidden AS shelf_hidden,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM chapter_publications c WHERE c.book_id = b.id AND c.user_id = ?) THEN 'chapters'
+          ELSE 'file'
+        END AS acquired_kind,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM chapter_publications c WHERE c.book_id = b.id AND c.user_id = ?)
+            OR EXISTS (SELECT 1 FROM acquired_files af WHERE af.book_id = b.id) THEN 1
+          ELSE 0
+        END AS can_delete_file
+       FROM books b
+       LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?
+       WHERE ${whereSql}
+       ORDER BY COALESCE(ub.added_at, b.updated_at) DESC, b.title ASC
+       LIMIT ? OFFSET ?`,
+      userId,
+      userId,
+      userId,
+      ...whereParams,
+      pageSize,
+      (page - 1) * pageSize,
+    );
+    return {
+      items: rows.map((row) => ({
+        book: this.toDto(row),
+        kind: row.acquired_kind,
+        canDeleteFile: row.can_delete_file === 1,
+      })),
+      total: totalRow?.n ?? 0,
+      page,
+      pageSize,
+    };
+  }
+
   get(userId: string, bookId: string): BookDto {
     const row = this.db.get<BookRow>(`SELECT ${BOOK_COLUMNS} FROM books WHERE id = ?`, bookId);
     if (!row) throw notFound('book not found');

@@ -70,6 +70,51 @@ describe('ReaderApi navigation query cache', () => {
     await api.listBooks();
     expect(transport.countMatching((request) => request.url.startsWith('/api/v1/books'))).toBe(2);
   });
+
+  it('invalidates cached shelf and source catalog after acquireSource and shelf removal', async () => {
+    const transport = new FakeTransport();
+    transport.respondWith((request) => {
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/books')) {
+        return { status: 200, headers: {}, json: { items: [{ id: 'book-1' }], total: 1 } };
+      }
+      if (request.method === 'GET' && request.url.includes('/sources/')) {
+        return { status: 200, headers: {}, json: { items: [], total: 0 } };
+      }
+      return { status: 200, headers: {}, json: { kind: 'ready', publicationId: 'book-1' } };
+    });
+    const api = await apiWith(transport);
+    await api.listBooks();
+    await api.sourceCatalog('ext-1');
+    await api.sourceAcquired('ext-1');
+    // Acquiring from an external source must invalidate /api/v1/books as well as /api/v1/sources/*.
+    await api.acquireSource('ext-1', 'entry-1');
+    await api.listBooks();
+    await api.sourceCatalog('ext-1');
+    await api.sourceAcquired('ext-1');
+    expect(transport.countMatching((request) => request.url.startsWith('/api/v1/books'))).toBe(2);
+    expect(transport.countMatching((request) => request.url.startsWith('/api/v1/sources/ext-1/browse'))).toBe(2);
+    expect(transport.countMatching((request) => request.url.startsWith('/api/v1/sources/ext-1/acquired'))).toBe(2);
+
+    // Removing from shelf must invalidate source browse/entries/acquired caches too.
+    await api.browseBatchShelf({ bookIds: ['book-1'] }, 'remove');
+    await api.sourceCatalog('ext-1');
+    await api.sourceAcquired('ext-1');
+    expect(transport.countMatching((request) => request.url.startsWith('/api/v1/sources/ext-1/browse'))).toBe(3);
+    expect(transport.countMatching((request) => request.url.startsWith('/api/v1/sources/ext-1/acquired'))).toBe(3);
+
+    // Deleting an acquired copy must invalidate /api/v1/books and /api/v1/sources/*.
+    await api.deleteSourceAcquired('ext-1', 'book-1');
+    await api.listBooks();
+    await api.sourceAcquired('ext-1');
+    expect(
+      transport.countMatching((request) => request.method === 'GET' && request.url.startsWith('/api/v1/books')),
+    ).toBe(3);
+    expect(
+      transport.countMatching(
+        (request) => request.method === 'GET' && request.url.startsWith('/api/v1/sources/ext-1/acquired'),
+      ),
+    ).toBe(4);
+  });
 });
 
 describe('a shared in-flight navigation query', () => {
