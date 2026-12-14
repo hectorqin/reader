@@ -27,6 +27,10 @@ services:
     environment:
       # Business settings are managed in the administrator UI and persisted in /data.
       LOG_LEVEL: 'info'
+      # Optional: match the host UID/GID that owns your NAS /books and /media shares
+      # (unset runs as the built-in unprivileged `reader` user).
+      # PUID: '1000'
+      # PGID: '1000'
       # Directory holding the built H5 client, served at `/`. Already set in the
       # image; only override if you build the client separately.
       # WEB_DIR: "/app/web"

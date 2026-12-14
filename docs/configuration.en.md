@@ -9,7 +9,7 @@ For a first installation, follow [getting started](getting-started.en.md). This 
 - `BOOKS_DIR` contains your books. Use `:ro` for read-only access, or `:rw` plus filesystem write permissions for administrator file management.
 - `DATA_DIR` stores SQLite, accounts, reading records, keys, covers, scan state, upload staging, downloaded files, and media metadata. It must always be writable.
 - `DATA_DIR` must not be the same directory as, or a child of, `BOOKS_DIR`. Startup rejects that configuration.
-- The image entrypoint attempts to fix ownership of the data directory itself, then runs as the `reader` user. It does not change book-directory ownership or recursively repair existing data-file permissions.
+- By default the image entrypoint runs as the `reader` user and updates `/data` ownership when it does not match; it never changes ownership of the book directory. On NAS devices (such as UGREEN or Synology) where mounted shares report `EACCES` on `/books`, set `PUID` and `PGID` to the host UID/GID that can access the share.
 
 Read-only books do not prevent account or progress updates in the data directory. To enable uploads, check host ACLs and directory permissions as well as changing the mount to `:rw`.
 
@@ -36,6 +36,7 @@ These are defaults when running the server directly. The Docker image additional
 | `TRUST_PROXY` | `false` | Trusted reverse-proxy IPs/CIDRs, comma-separated; `loopback` for a proxy on the same host. `true` (trust everyone) is rejected |
 | `READER_TOKEN_SECRET` | Generated | Signing secret, at least 16 characters (the old name `JWT_SECRET` still works); if unset, generated and stored in `DATA_DIR/token.secret` |
 | `LOG_LEVEL` | `info` | Logging level |
+| `PUID` / `PGID` | Built-in `reader` user | Docker image only: UID/GID to run the server process as, to match host/NAS share permissions |
 | `MEDIA_FFPROBE_PATH` | `ffprobe` | Local media probe executable; without it media is still indexed, but duration, tags, and chapters may be incomplete |
 | `MEDIA_FFMPEG_PATH` | `ffmpeg` | Embedded artwork and subtitle extraction; no transcoding |
 | `WEB_DIR` | `web` under the current working directory | Built Web client directory |

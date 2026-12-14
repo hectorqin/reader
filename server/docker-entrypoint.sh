@@ -27,18 +27,55 @@ set -e
 
 DATA_DIR="${DATA_DIR:-/data}"
 
+validate_id() {
+  case "$1" in
+    ''|*[!0-9]*)
+      echo "docker-entrypoint: $2 must be a non-negative integer, got '$1'" >&2
+      exit 1
+      ;;
+  esac
+}
+
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$DATA_DIR"
-  # `chown` on the directory alone is enough: SQLite, the cover cache and the
-  # secret are all created *inside* it by the server, which then owns them.
-  # Failures are tolerated (e.g. a read-only data mount) so the server can still
-  # start and report a clearer error of its own.
-  chown reader:reader "$DATA_DIR" 2>/dev/null || true
 
-  # Drop to the unprivileged user for the long-running process. `su-exec` is the
+  if [ -n "${PUID:-}" ]; then
+    validate_id "$PUID" "PUID"
+    TARGET_UID="$PUID"
+  else
+    TARGET_UID="$(id -u reader)"
+  fi
+
+  if [ -n "${PGID:-}" ]; then
+    validate_id "$PGID" "PGID"
+    TARGET_GID="$PGID"
+  else
+    TARGET_GID="$(id -g reader)"
+  fi
+
+  if [ "$TARGET_UID" = "0" ] && [ "$TARGET_GID" = "0" ]; then
+    exec "$@"
+  fi
+
+  TARGET_OWNER="${TARGET_UID}:${TARGET_GID}"
+  CURRENT_OWNER="$(stat -c '%u:%g' "$DATA_DIR" 2>/dev/null || true)"
+  DB_OWNER=""
+  if [ -e "$DATA_DIR/reader.db" ]; then
+    DB_OWNER="$(stat -c '%u:%g' "$DATA_DIR/reader.db" 2>/dev/null || true)"
+  fi
+
+  # Re-chown recursively only when the directory (or an existing database) belongs
+  # to a different uid:gid (first boot on a bind mount, or switching PUID/PGID),
+  # so a large cover cache is not walked on every restart. Failures are tolerated
+  # (e.g. a read-only data mount or NFS/SMB) so the server can still report its own error.
+  if [ "$CURRENT_OWNER" != "$TARGET_OWNER" ] || { [ -n "$DB_OWNER" ] && [ "$DB_OWNER" != "$TARGET_OWNER" ]; }; then
+    chown -R "$TARGET_OWNER" "$DATA_DIR" 2>/dev/null || chown "$TARGET_OWNER" "$DATA_DIR" 2>/dev/null || true
+  fi
+
+  # Drop to the target uid:gid for the long-running process. `su-exec` is the
   # alpine-native equivalent of gosu; it sets uid/gid and exec's, so the server
   # keeps pid 1 and still receives SIGTERM (see main.ts shutdown handling).
-  exec su-exec reader:reader "$@"
+  exec su-exec "$TARGET_OWNER" "$@"
 fi
 
 # Already non-root (e.g. `docker run --user`): just run the command.

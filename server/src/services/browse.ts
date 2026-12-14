@@ -180,11 +180,29 @@ export class BrowseService {
   ): Promise<BrowseListing> {
     const relPath = relPathInput === '' ? '' : assertSafeRel(relPathInput);
     const abs = resolveInside(this.config.booksDir, relPath);
-    const info = await stat(abs).catch(() => null);
+    let info;
+    try {
+      info = await stat(abs);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw forbidden('directory is not readable; check mount permissions or PUID/PGID', 'DIR_UNREADABLE');
+      }
+      info = null;
+    }
     if (!info) throw notFound('no such directory', 'DIR_NOT_FOUND');
     if (!info.isDirectory()) throw badRequest('not a directory', 'NOT_A_DIRECTORY');
 
-    const dirEntries = await readdir(abs, { withFileTypes: true });
+    let dirEntries;
+    try {
+      dirEntries = await readdir(abs, { withFileTypes: true });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw forbidden('directory is not readable; check mount permissions or PUID/PGID', 'DIR_UNREADABLE');
+      }
+      throw error;
+    }
     const entries: BrowseEntry[] = [];
     for (const entry of dirEntries.sort((a, b) => a.name.localeCompare(b.name))) {
       const childRel = relPath === '' ? entry.name : `${relPath}/${entry.name}`;
