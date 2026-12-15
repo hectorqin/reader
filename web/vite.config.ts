@@ -26,6 +26,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: 'assets/client.js',
+        // The English dictionary is loaded on demand (shared/i18n/store.ts); a stable
+        // name makes it easy to spot in the precache list and the Android assets.
+        manualChunks: (id) => (/\/shared\/i18n\/locales\/en\//.test(id) ? 'locale-en' : undefined),
         chunkFileNames: 'assets/[name]-[hash].js',
         // With cssCodeSplit off Vite names the one stylesheet style.css; keep index.css.
         assetFileNames: (asset) =>

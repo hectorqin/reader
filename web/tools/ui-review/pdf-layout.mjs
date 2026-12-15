@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
 import { createPdfFixture } from './pdf-fixture.mjs';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const bytes = createPdfFixture();
 const requests = [];
@@ -51,6 +52,7 @@ try {
   await server.listen();
   browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   const page = await browser.newPage({ viewport: { width: 1244, height: 1944 } });

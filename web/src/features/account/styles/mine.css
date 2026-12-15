@@ -268,6 +268,9 @@
   margin: 0;
   max-width: none;
 }
+.settings-page .language-settings {
+  margin: 0 0 var(--space-5);
+}
 .settings-page .media-settings {
   max-width: none;
 }

@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { createReviewServer } from './server.mjs';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const repo = resolve(here, '../../..');
@@ -1082,6 +1083,7 @@ try {
   mediaServer = await startMediaFixture();
   browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   await runReaderReview(browser, readerOrigin, checks, errors);

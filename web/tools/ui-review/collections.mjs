@@ -3,12 +3,14 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { createReviewServer } from './server.mjs';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const server = createReviewServer({ port: 0 });
 await server.listen();
 const base = 'http://127.0.0.1:' + server.server.address().port;
 const browser = await chromium.launch({
   headless: true,
+  args: REVIEW_BROWSER_ARGS,
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
 });
 const shots = process.env.UI_REVIEW_DIR

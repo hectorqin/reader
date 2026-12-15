@@ -5,9 +5,30 @@ import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { validServerUrl } from '../../../app/runtime.ts';
 import { Icon } from '../../../ui/toolkit.tsx';
 import { loginThemeScope, ThemeController } from '../../../shared/theme/theme.ts';
+import { useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
+import { LocalePicker } from '../../../ui/locale-picker.tsx';
+
+type PlainKey = Exclude<
+  Extract<MessageKey, `auth.${string}`>,
+  'auth.notice.registrationOpen' | 'auth.connection.apiVersion'
+>;
+/**
+ * A notice or error is kept as what to say, not the words, so switching the language
+ * on this page rewrites the one already shown. `text` is a server's own message.
+ */
+type Line = { key: PlainKey } | { key: 'auth.notice.registrationOpen'; count: number } | { text: string } | null;
 
 export function LoginPage() {
   const runtime = useRuntime();
+  const { t } = useI18n();
+  const say = (line: Line): string =>
+    !line
+      ? ''
+      : 'text' in line
+        ? line.text
+        : line.key === 'auth.notice.registrationOpen'
+          ? t(line.key, { count: line.count })
+          : t(line.key);
   const [serverUrl, setServerUrl] = useState(runtime.api.baseUrl);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -17,8 +38,8 @@ export function LoginPage() {
   const [registering, setRegistering] = useState(false);
   const [instance, setInstance] = useState<InstanceInfo | null>(null);
   const [probing, setProbing] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [notice, setNotice] = useState<Line>(null);
+  const [error, setError] = useState<Line>(null);
   const [busy, setBusy] = useState(false);
   const probe = useRef<ReturnType<typeof setTimeout> | null>(null);
   const probeGeneration = useRef(0);
@@ -33,12 +54,12 @@ export function LoginPage() {
     if (probe.current) clearTimeout(probe.current);
     if (!value) {
       setInstance(null);
-      setNotice('请输入服务端地址');
+      setNotice({ key: 'auth.notice.enterServer' });
       return;
     }
     if (!validServerUrl(value)) {
       setInstance(null);
-      setNotice('请输入 http:// 或 https:// 开头的地址');
+      setNotice({ key: 'auth.notice.badServer' });
       return;
     }
     probe.current = setTimeout(() => {
@@ -58,24 +79,24 @@ export function LoginPage() {
       setInstance(result);
       if (result.userCount === 0) {
         setRegistering(true);
-        setNotice('这是一个全新的实例，第一个注册的账号会成为管理员。');
+        setNotice({ key: 'auth.notice.firstUser' });
       } else if (result.registrationOpen)
         setNotice(
           result.invitationRequired
-            ? '此书房需要邀请码注册，请向管理员获取。'
-            : `已有 ${result.userCount} 个账号，此实例开放注册。`,
+            ? { key: 'auth.notice.inviteRequired' }
+            : { key: 'auth.notice.registrationOpen', count: result.userCount },
         );
       else {
         setRegistering(false);
-        setNotice('此实例已关闭公开注册，请使用已有账号登录。');
+        setNotice({ key: 'auth.notice.registrationClosed' });
       }
     } catch (reason) {
       if (generation !== probeGeneration.current) return;
       setInstance(null);
       setNotice(
         reason instanceof ApiError && reason.isConnectivity
-          ? '连不上这个地址，请检查服务端是否已启动。'
-          : '无法读取服务端信息，请核对地址。',
+          ? { key: 'auth.notice.unreachable' }
+          : { key: 'auth.notice.unreadable' },
       );
     } finally {
       if (generation === probeGeneration.current) setProbing(false);
@@ -86,19 +107,19 @@ export function LoginPage() {
     const url = validServerUrl(serverUrl);
     const name = username.trim();
     if (!url || !name || !password) {
-      setError('请填写有效的服务端地址、用户名和密码');
+      setError({ key: 'auth.error.incomplete' });
       return;
     }
     if (password.length < 8) {
-      setError('密码至少 8 位');
+      setError({ key: 'auth.error.passwordTooShort' });
       return;
     }
     if (registering && instance && !instance.registrationOpen) {
-      setError('此实例已关闭公开注册，请使用已有账号登录');
+      setError({ key: 'auth.error.registrationClosed' });
       return;
     }
     setBusy(true);
-    setError('');
+    setError(null);
     runtime.api.setBaseUrl(url);
     try {
       if (registering)
@@ -110,19 +131,19 @@ export function LoginPage() {
       setError(
         reason instanceof ApiError
           ? reason.isConnectivity
-            ? '连不上服务端，检查地址和网络'
+            ? { key: 'auth.error.offline' }
             : reason.code === 'REGISTRATION_DISABLED'
-              ? '此实例已关闭公开注册，请让管理员创建账号'
+              ? { key: 'auth.error.registrationDisabled' }
               : reason.code === 'INVITE_REQUIRED' || reason.code === 'INVALID_INVITE'
-                ? '请输入有效的邀请码'
+                ? { key: 'auth.error.invite' }
                 : reason.code === 'PASSWORD_TOO_SHORT'
-                  ? '密码至少 8 位'
+                  ? { key: 'auth.error.passwordTooShort' }
                   : reason.isAuthFailure
-                    ? '用户名或密码错误'
-                    : reason.message
+                    ? { key: 'auth.error.credentials' }
+                    : { text: reason.message }
           : reason instanceof Error
-            ? reason.message
-            : '登录失败',
+            ? { text: reason.message }
+            : { key: 'auth.error.failed' },
       );
     } finally {
       setBusy(false);
@@ -132,17 +153,19 @@ export function LoginPage() {
   return (
     <div className="login-screen">
       <form className="centered-form login-card" onSubmit={submit}>
+        <LocalePicker className="login-locale" label={t('auth.locale.label')} />
         <header className="login-heading">
           <div className="login-brand">reader</div>
-          <p>你的私人书房</p>
+          <p>{t('auth.tagline')}</p>
         </header>
         <details className="login-connection">
           <summary>
-            连接设置<span>更换服务地址</span>
+            {t('auth.connection.title')}
+            <span>{t('auth.connection.hint')}</span>
           </summary>
           <div className="field">
             <label htmlFor="login-server">
-              服务端地址 <em>*</em>
+              {t('auth.connection.server')} <em>*</em>
             </label>
             <div className="login-server-input">
               <input
@@ -154,24 +177,28 @@ export function LoginPage() {
                 required
               />
               {probing ? (
-                <span className="login-server-status is-probing" role="status" aria-label="正在连接服务端">
+                <span
+                  className="login-server-status is-probing"
+                  role="status"
+                  aria-label={t('auth.connection.probing')}
+                >
                   …
                 </span>
               ) : instance ? (
-                <span className="login-server-status" role="img" aria-label="已连接服务端">
+                <span className="login-server-status" role="img" aria-label={t('auth.connection.connected')}>
                   <Icon name="check" />
                 </span>
               ) : null}
             </div>
             <div className="login-server-meta">
-              <span>{instance?.name || '尚未连接服务端'}</span>
-              {instance && <span>API v{instance.apiVersion}</span>}
+              <span>{instance?.name || t('auth.connection.none')}</span>
+              {instance && <span>{t('auth.connection.apiVersion', { version: instance.apiVersion })}</span>}
             </div>
           </div>
         </details>
         <div className="field">
           <label htmlFor="login-username">
-            用户名 <em>*</em>
+            {t('auth.field.username')} <em>*</em>
           </label>
           <input
             id="login-username"
@@ -183,7 +210,7 @@ export function LoginPage() {
         </div>
         {registering && (
           <div className="field">
-            <label htmlFor="login-display-name">显示名（可选）</label>
+            <label htmlFor="login-display-name">{t('auth.field.displayName')}</label>
             <input
               id="login-display-name"
               value={displayName}
@@ -194,7 +221,7 @@ export function LoginPage() {
         {registering && instance?.invitationRequired && (
           <div className="field">
             <label htmlFor="login-invite">
-              邀请码 <em>*</em>
+              {t('auth.field.invite')} <em>*</em>
             </label>
             <input
               id="login-invite"
@@ -206,7 +233,7 @@ export function LoginPage() {
         )}
         <div className="field">
           <label htmlFor="login-password">
-            密码 <em>*</em>
+            {t('auth.field.password')} <em>*</em>
           </label>
           <div className="login-password-input">
             <input
@@ -220,33 +247,33 @@ export function LoginPage() {
             <button
               type="button"
               className="login-password-toggle"
-              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-label={showPassword ? t('auth.password.hide') : t('auth.password.show')}
               onClick={() => setShowPassword((value) => !value)}
             >
               {showPassword ? <Icon name="eye-off" size={18} /> : <Icon name="eye" size={18} />}
             </button>
           </div>
         </div>
-        {registering && <p className="login-register-hint">注册后会自动登录并保存此服务端地址。</p>}
+        {registering && <p className="login-register-hint">{t('auth.registerHint')}</p>}
         {notice && (
           <div className={'login-notice' + (instance ? '' : ' is-warning')} role="status">
-            {notice}
+            {say(notice)}
           </div>
         )}
         {error && (
           <div className="login-notice is-error" role="alert">
-            {error}
+            {say(error)}
           </div>
         )}
         <button className="button primary login-submit" type="submit" disabled={!validServerUrl(serverUrl) || busy}>
-          {busy ? '登录中…' : registering ? '注册并登录' : '登录'}
+          {busy ? t('auth.submit.busy') : registering ? t('auth.submit.register') : t('auth.submit.login')}
         </button>
-        <p className="login-session-hint">登录状态自动保持，无需每天重新登录</p>
+        <p className="login-session-hint">{t('auth.sessionHint')}</p>
         {(canRegister || registering) && (
           <div className="login-switch">
-            <span>{registering ? '已有账号？' : '还没有账号？'}</span>
+            <span>{registering ? t('auth.switch.hasAccount') : t('auth.switch.noAccount')}</span>
             <button type="button" disabled={busy} onClick={() => setRegistering((value) => !value)}>
-              {registering ? '返回登录' : '注册新账号'}
+              {registering ? t('auth.switch.toLogin') : t('auth.switch.toRegister')}
             </button>
           </div>
         )}

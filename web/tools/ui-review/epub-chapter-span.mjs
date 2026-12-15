@@ -19,6 +19,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import { chromium } from 'playwright';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const repo = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const root = await mkdtemp(join(tmpdir(), 'reader-epub-span-'));
@@ -146,6 +147,7 @@ try {
 
   browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

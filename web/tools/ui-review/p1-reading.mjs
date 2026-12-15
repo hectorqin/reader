@@ -13,6 +13,7 @@ import { ShelfService } from '../../../server/src/services/shelf.ts';
 import { SyncService } from '../../../server/src/services/sync.ts';
 import { TtsService } from '../../../server/src/services/tts.ts';
 import { BrowseService } from '../../../server/src/services/browse.ts';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 const repo = resolve(import.meta.dirname, '../../..'),
   root = await mkdtemp(join(tmpdir(), 'reader-p1-'));
 const shots = process.env.UI_REVIEW_DIR ? resolve(process.env.UI_REVIEW_DIR) : join(repo, 'artifacts/ui-review/p1');
@@ -76,6 +77,7 @@ try {
     txt = books.find((b) => b.format === 'txt');
   browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }),

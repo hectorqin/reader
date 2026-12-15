@@ -3,6 +3,7 @@ import { createReviewServer } from './server.mjs';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 const shots = process.env.UI_REVIEW_DIR
   ? resolve(process.env.UI_REVIEW_DIR)
   : join(resolve(import.meta.dirname, '../../..'), 'artifacts/ui-review/extension');
@@ -44,6 +45,7 @@ const base = await server.listen();
 const browser = await chromium.launch({
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   headless: true,
+  args: REVIEW_BROWSER_ARGS,
 });
 const book = {
   id: 'extension-book',

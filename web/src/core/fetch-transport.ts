@@ -1,6 +1,7 @@
 import { ApiError, errorForStatus, parseErrorBody } from '../api/errors.ts';
 import type { HttpRequest, HttpResponse, Transport } from './platform.ts';
 import { abortFailure } from './abort.ts';
+import { getLocale } from '../shared/i18n/index.ts';
 
 /**
  * `fetch`-based transport used by the browser and by the Android shell for
@@ -38,7 +39,9 @@ export class FetchTransport implements Transport {
     try {
       response = await fetch(url, {
         method: request.method,
-        headers: request.headers,
+        // The interface language, so server-written text (AI output) can follow it. A
+        // CORS-safelisted header: it adds no preflight. The caller's own value wins.
+        headers: { 'accept-language': getLocale(), ...request.headers },
         // A `FormData` body must be sent without a caller-set `content-type`:
         // only the browser knows the multipart boundary, and it can only add one
         // it chose itself.

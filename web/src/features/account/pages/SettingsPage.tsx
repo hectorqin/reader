@@ -10,6 +10,28 @@ import { Icon } from '../../../ui/icon.tsx';
 import { playerPath } from '../../media/stores/playback.store.ts';
 import '../styles/mine.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalePicker } from '../../../ui/locale-picker.tsx';
+
+/** 界面语言: the first thing on the appearance tab, per device like the rest of it. */
+function LanguageSettings() {
+  const { t, tParts, locale, preference } = useI18n();
+  return (
+    <section className="language-settings" aria-labelledby="settings-language-title">
+      <div className="theme-settings-card">
+        <div className="theme-settings-row">
+          <span id="settings-language-title">{t('settings.language.title')}</span>
+          <LocalePicker className="theme-chips" label={t('settings.language.title')} />
+        </div>
+      </div>
+      <p className="settings-note">
+        {preference === 'auto'
+          ? tParts('settings.language.autoResolved', { language: <strong>{t(`common.locale.${locale}`)}</strong> })
+          : t('settings.language.note')}
+      </p>
+    </section>
+  );
+}
 
 export const SETTINGS_SECTIONS = [
   { id: 'theme', title: '外观与主题' },
@@ -107,7 +129,12 @@ export function SettingsPage() {
                 : '')
           }
         >
-          {active === 'theme' && <MediaThemeSettings scope={scope} onReaderSettings={patch} />}
+          {active === 'theme' && (
+            <>
+              <LanguageSettings />
+              <MediaThemeSettings scope={scope} onReaderSettings={patch} />
+            </>
+          )}
           {active === 'shelf' && (
             <>
               <ShelfSettingsFields settings={settings} onPatch={patch} />

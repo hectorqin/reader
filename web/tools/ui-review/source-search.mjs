@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const shots = process.env.UI_REVIEW_DIR
@@ -17,7 +18,7 @@ const chrome =
   (existsSync('C:/Program Files/Google/Chrome/Application/chrome.exe')
     ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
     : undefined);
-const browser = await chromium.launch({ headless: true, executablePath: chrome });
+const browser = await chromium.launch({ headless: true, executablePath: chrome, args: REVIEW_BROWSER_ARGS });
 const descriptor = {
   id: 'aggregate',
   pluginId: 'fixture.generic',
