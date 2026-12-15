@@ -15,22 +15,24 @@ import { useAuthStore } from '../../../shared/stores/auth.store.ts';
 import { MediaSelect } from '../components/select.tsx';
 import { CatalogTabs } from '../components/channel-navigation.tsx';
 import { useMediaPreferences } from '../hooks/use-media-preferences.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** Catalog page size: the server's browse/items limit. */
 const PAGE = 60;
 
-const countLabels: Record<string, string> = {
-  video: '项',
-  movie: '部电影',
-  series: '部剧集',
-  album: '张专辑',
-  artist: '位歌手',
-  track: '首曲目',
-  audiobook: '部有声书',
-  narrator: '位演播者',
-};
+const countKeys = {
+  video: 'common.itemCount',
+  movie: 'media.catalog.count.movie',
+  series: 'media.catalog.count.series',
+  album: 'media.catalog.count.album',
+  artist: 'media.catalog.count.artist',
+  track: 'media.catalog.count.track',
+  audiobook: 'media.catalog.count.audiobook',
+  narrator: 'media.narrators.count',
+} as const;
 
 export function MediaCatalogPage() {
+  const { t } = useI18n();
   const runtime = useRuntime(),
     navigate = useNavigate(),
     channel = useMediaChannel(),
@@ -69,7 +71,7 @@ export function MediaCatalogPage() {
   // the catalog to one of several libraries, which the reader must be able to see and clear.
   const showLibrary = preferences.showLibraryName || (channelLibraries.length > 1 && !!selectedFromUrl);
   const libraryOptions = [
-    { value: '', label: '全部媒体库' },
+    { value: '', label: t('media.catalog.allLibraries') },
     ...channelLibraries.map((item) => ({ value: item.id, label: item.name })),
   ];
   useEffect(() => {
@@ -90,11 +92,16 @@ export function MediaCatalogPage() {
   return (
     <MediaPageFrame
       className="media-catalog-page"
-      title={channelLabels[channel]}
+      title={t(channelLabels[channel])}
       emptyChannel={emptyWithoutLibraries}
       actions={
         <>
-          <Link to="/media/search" className="media-icon-button" aria-label="搜索" title="搜索">
+          <Link
+            to="/media/search"
+            className="media-icon-button"
+            aria-label={t('common.search.submit')}
+            title={t('common.search.submit')}
+          >
             <Icon name="search" size={18} />
           </Link>
           <ChannelMenu channel={channel} />
@@ -136,7 +143,7 @@ export function MediaCatalogPage() {
             {showLibrary && (
               <MediaSelect
                 variant="plain"
-                aria-label="来源库"
+                aria-label={t('media.catalog.sourceLibrary')}
                 value={selectedLibrary}
                 onChange={(event) => patch({ library: event.currentTarget.value, offset: '' })}
               >
@@ -149,7 +156,9 @@ export function MediaCatalogPage() {
             )}
             {query.data && (
               <span className="media-catalog-count">
-                {query.data.total} {countLabels[current.kind] ?? '项'}
+                {t(countKeys[current.kind as keyof typeof countKeys] ?? 'common.itemCount', {
+                  count: query.data.total,
+                })}
               </span>
             )}
           </div>
@@ -157,27 +166,27 @@ export function MediaCatalogPage() {
             <Link
               to={`/media/${channel}/folders${selectedLibrary ? `/${encodeURIComponent(selectedLibrary)}` : ''}`}
               className="media-icon-button"
-              aria-label="打开文件夹"
-              title="打开文件夹"
+              aria-label={t('media.catalog.openFolder')}
+              title={t('media.catalog.openFolder')}
             >
               <Icon name="folder-browse" size={18} />
             </Link>
             <details className="media-browse-filters">
-              <summary aria-label="筛选与排序" title="筛选与排序">
+              <summary aria-label={t('media.catalog.filterSort')} title={t('media.catalog.filterSort')}>
                 <Icon name="sliders" size={18} />
-                {sort !== (preferences.sort ?? 'default') && <i aria-label="已应用筛选" />}
+                {sort !== (preferences.sort ?? 'default') && <i aria-label={t('media.catalog.filterApplied')} />}
               </summary>
               <div className="media-browse-filter-panel">
                 <label>
-                  排序
+                  {t('media.sort.label')}
                   <MediaSelect
-                    aria-label="排序"
+                    aria-label={t('media.sort.label')}
                     value={sort}
                     onChange={(event) => patch({ sort: event.currentTarget.value, offset: '' })}
                   >
-                    <option value="default">默认顺序</option>
-                    <option value="title-asc">名称升序</option>
-                    <option value="title-desc">名称降序</option>
+                    <option value="default">{t('media.sort.default')}</option>
+                    <option value="title-asc">{t('media.sort.titleAsc')}</option>
+                    <option value="title-desc">{t('media.sort.titleDesc')}</option>
                   </MediaSelect>
                 </label>
               </div>
@@ -191,7 +200,7 @@ export function MediaCatalogPage() {
           channel={channel}
           hasLibraries={hasLibraries}
           admin={admin}
-          category={current.label}
+          category={t(current.label)}
           onCreate={() => navigate(`/media/${channel}/settings/libraries/new`)}
           onManage={() => navigate(`/media/${channel}/settings/libraries`)}
         />
@@ -200,13 +209,13 @@ export function MediaCatalogPage() {
         <>
           <MediaItemGrid items={query.data.items} channel={channel} density={preferences.density} />
           {total > PAGE && (
-            <nav className="media-toolbar media-pagination" aria-label="分页">
+            <nav className="media-toolbar media-pagination" aria-label={t('media.page.label')}>
               <button
                 type="button"
                 disabled={offset === 0 || query.isFetching}
                 onClick={() => patch({ offset: offset >= PAGE ? String(offset - PAGE) : '' })}
               >
-                上一页
+                {t('media.page.previous')}
               </button>
               <span>
                 {Math.floor(offset / PAGE) + 1} / {Math.ceil(total / PAGE)}
@@ -216,7 +225,7 @@ export function MediaCatalogPage() {
                 disabled={offset + PAGE >= total || query.isFetching}
                 onClick={() => patch({ offset: String(offset + PAGE) })}
               >
-                下一页
+                {t('media.page.next')}
               </button>
             </nav>
           )}

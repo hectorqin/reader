@@ -22,10 +22,12 @@ import { ArtistInfo } from '../components/artist-info.tsx';
 import { ArtistTracks } from '../components/artist-tracks.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
 import type { Detail, Part } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 type QueueEntry = { part: Part; title: string; video: boolean; credit?: string };
 
 export function MediaDetailPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const channel = useMediaChannel();
   const navigate = useNavigate();
@@ -74,36 +76,46 @@ export function MediaDetailPage() {
   const detailActions = detail ? (
     <ActionMenu
       className="media-icon-button"
-      label={artist ? '歌手操作' : '作品操作'}
+      label={artist ? t('media.detail.artistActions') : t('media.detail.itemActions')}
       items={[
         {
           label: favorite.data?.favorite
             ? artist
-              ? '取消收藏歌手'
-              : '取消收藏作品'
+              ? t('media.detail.unfavoriteArtist')
+              : t('media.detail.unfavoriteItem')
             : artist
-              ? '收藏歌手'
-              : '收藏作品',
+              ? t('media.detail.favoriteArtist')
+              : t('media.detail.favoriteItem'),
           disabled: toggleFavorite.isPending,
           onSelect: () => toggleFavorite.mutate(!favorite.data?.favorite),
         },
         !artist &&
           detail.editions.some((edition) => edition.parts.length > 0) && {
-            label: '资源信息',
+            label: t('media.detail.resourceInfo'),
             onSelect: () => setResourcePanel('files'),
           },
         !artist &&
           (detail.editions.length > 1 || (admin && detail.editions.length > 0)) && {
-            label: admin ? '版本管理' : '播放版本',
+            label: admin ? t('media.detail.manageVersions') : t('media.detail.playVersions'),
             onSelect: () => setResourcePanel('versions'),
           },
-        !artist && { label: '资料来源', onSelect: () => setResourcePanel('source') },
-        admin && { label: artist ? '编辑歌手资料' : '编辑资料', onSelect: () => navigate(itemPath('metadata')) },
-        admin && { label: artist ? '匹配歌手资料' : '匹配元数据', onSelect: () => navigate(itemPath('match')) },
-        admin && detail.kind === 'audiobook' && { label: '章节列表', onSelect: () => navigate(itemPath('chapters')) },
+        !artist && { label: t('media.detail.metadataSources'), onSelect: () => setResourcePanel('source') },
+        admin && {
+          label: artist ? t('media.detail.editArtist') : t('media.detail.editMetadata'),
+          onSelect: () => navigate(itemPath('metadata')),
+        },
+        admin && {
+          label: artist ? t('media.detail.matchArtist') : t('media.detail.matchMetadata'),
+          onSelect: () => navigate(itemPath('match')),
+        },
+        admin &&
+          detail.kind === 'audiobook' && {
+            label: t('media.detail.chapterList'),
+            onSelect: () => navigate(itemPath('chapters')),
+          },
         admin &&
           ['track', 'album', 'season', 'episode'].includes(detail.kind) && {
-            label: '结构整理',
+            label: t('media.detail.structure'),
             onSelect: () => navigate(itemPath('structure')),
           },
       ]}
@@ -112,7 +124,7 @@ export function MediaDetailPage() {
   return (
     <MediaPageFrame
       className="media-detail-shell"
-      title={detail ? mediaDetailLabel(detail.kind) : '作品详情'}
+      title={detail ? mediaDetailLabel(detail.kind) : t('media.detail.title.default')}
       actions={detailActions}
     >
       <QueryFeedback
@@ -144,7 +156,7 @@ export function MediaDetailPage() {
           onResourcePanelChange={setResourcePanel}
         />
       )}
-      {!query.isPending && !query.error && !detail && <Callout>找不到这个作品。</Callout>}
+      {!query.isPending && !query.error && !detail && <Callout>{t('media.detail.notFound')}</Callout>}
     </MediaPageFrame>
   );
 }
@@ -180,6 +192,7 @@ function DetailContent({
   resourcePanel: 'files' | 'versions' | 'source' | null;
   onResourcePanelChange: (panel: 'files' | 'versions' | 'source' | null) => void;
 }) {
+  const { t } = useI18n();
   const admin = useAuthStore((state) => state.verifiedUser?.role === 'admin');
   const [params, setParams] = useSearchParams();
   const [albumAssets, setAlbumAssets] = useState<Array<{ id: string; title: string }>>([]);
@@ -223,14 +236,20 @@ function DetailContent({
       }
     : undefined;
   const resourceSummary = edition
-    ? `${new Set(edition.parts.map((part) => part.assetId)).size} 个文件 · ${edition.label}`
-    : detail.children.length +
-      (detail.kind === 'album' ? ' 首曲目' : detail.kind === 'series' ? ' 季 · 资源见单集详情' : ' 项内容');
+    ? t('media.detail.resourceSummaryFiles', {
+        count: new Set(edition.parts.map((part) => part.assetId)).size,
+        label: edition.label,
+      })
+    : detail.kind === 'album'
+      ? t('media.catalog.count.track', { count: detail.children.length })
+      : detail.kind === 'series'
+        ? t('media.detail.resourceSummarySeries', { count: detail.children.length })
+        : t('media.detail.resourceSummaryItems', { count: detail.children.length });
   const albumSidebar =
     detail.kind === 'album' && plot ? (
       <aside className="media-detail-sidebar">
         <section className="media-detail-description">
-          <h2>关于这张专辑</h2>
+          <h2>{t('media.detail.aboutAlbum')}</h2>
           <p>{plot}</p>
         </section>
       </aside>
@@ -256,9 +275,9 @@ function DetailContent({
       versionPicker={
         detail.editions.length > 1 && (
           <label className="media-edition-picker">
-            版本
+            {t('media.version')}
             <MediaSelect
-              aria-label="播放版本"
+              aria-label={t('media.detail.playVersions')}
               value={edition?.id ?? ''}
               onChange={(event) => {
                 const next = new URLSearchParams(params);
@@ -314,7 +333,9 @@ function DetailContent({
             />
             {detail.kind === 'artist' && (
               <span className="media-person-count">
-                {detail.children.filter((item) => item.kind === 'album').length} 张专辑
+                {t('media.catalog.count.album', {
+                  count: detail.children.filter((item) => item.kind === 'album').length,
+                })}
               </span>
             )}
           </div>
@@ -328,7 +349,7 @@ function DetailContent({
               onClick={() => void playSeries()}
             >
               <Icon name="play" size={16} />
-              播放剧集
+              {t('media.detail.playSeries')}
             </button>
           )}
           {edition && (
@@ -340,20 +361,20 @@ function DetailContent({
             >
               <Icon name="play" size={16} />
               {detail.kind === 'movie'
-                ? '播放电影'
+                ? t('media.detail.playMovie')
                 : detail.kind === 'track'
-                  ? '播放音频'
+                  ? t('media.detail.playAudio')
                   : detail.kind === 'audiobook'
-                    ? '开始收听'
-                    : '播放此版本'}
+                    ? t('media.chapters.start')
+                    : t('media.detail.playVersion')}
             </button>
           )}
           {detail.kind !== 'album' && (
             <button
               type="button"
               className="media-detail-favorite"
-              aria-label={favorite ? '取消收藏' : '收藏'}
-              title={favorite ? '取消收藏' : '收藏'}
+              aria-label={favorite ? t('media.favorite.remove') : t('media.favorite.add')}
+              title={favorite ? t('media.favorite.remove') : t('media.favorite.add')}
               onClick={onToggleFavorite}
               disabled={favoriteBusy}
             >
@@ -366,7 +387,11 @@ function DetailContent({
           <div className="media-detail-main">
             {!['artist', 'album'].includes(detail.kind) && plot && (
               <section className="media-detail-description">
-                <h2>{['movie', 'series', 'season', 'episode'].includes(detail.kind) ? '剧情简介' : '内容简介'}</h2>
+                <h2>
+                  {['movie', 'series', 'season', 'episode'].includes(detail.kind)
+                    ? t('media.detail.plot')
+                    : t('media.detail.overview')}
+                </h2>
                 <p>{plot}</p>
               </section>
             )}
@@ -449,10 +474,10 @@ function DetailContent({
             )}
             {!['album', 'series', 'season'].includes(detail.kind) && detail.children.length > 0 && (
               <section className="media-detail-children">
-                <h2>{detail.kind === 'artist' ? '全部专辑' : '全部内容'}</h2>
+                <h2>{detail.kind === 'artist' ? t('media.detail.allAlbums') : t('media.detail.allItems')}</h2>
                 <MediaChildList
                   items={detail.children}
-                  label={detail.kind === 'artist' ? '专辑' : '内容'}
+                  label={detail.kind === 'artist' ? 'albums' : 'items'}
                   renderItems={(items) => (
                     <div className="media-grid">
                       {items.map((item) => (

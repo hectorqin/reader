@@ -10,8 +10,10 @@ import { useEffect, useState } from 'react';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { resolveAppTheme, themes } from '../../../shared/theme/theme.ts';
 import { useThemeState } from '../../../shared/theme/use-theme.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaPlayerPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const { channel: routeChannel, panel } = useParams();
@@ -84,7 +86,8 @@ export function MediaPlayerPage() {
         runtime.player.play(entries, Math.max(0, index), false, { autoplay: false, signal: controller.signal }),
       )
       .catch((reason) => {
-        if (!controller.signal.aborted) setRestoreError(reason instanceof Error ? reason.message : '无法恢复播放');
+        if (!controller.signal.aborted)
+          setRestoreError(reason instanceof Error ? reason.message : t('media.restore.failed'));
       });
     return () => controller.abort();
   }, [runtime, params]);
@@ -101,28 +104,34 @@ export function MediaPlayerPage() {
     <div className={rootClassName} data-theme={immersiveTheme} data-mode={immersiveTheme ? 'dark' : undefined}>
       {videoPage && (
         <header className="media-heading">
-          <button type="button" className="media-back-button" aria-label="← 返回浏览" title="返回浏览" onClick={back}>
+          <button
+            type="button"
+            className="media-back-button"
+            aria-label={t('media.playerPage.backAria')}
+            title={t('media.problem.back')}
+            onClick={back}
+          >
             <Icon name="chevron-left" size={20} />
           </button>
-          <strong>视频播放</strong>
+          <strong>{t('media.playerPage.video')}</strong>
         </header>
       )}
       {restoreError ? (
         <div className="page-state" role="alert">
-          <h2>无法恢复播放</h2>
+          <h2>{t('media.restore.failed')}</h2>
           <p>{restoreError}</p>
           <button type="button" onClick={() => navigate(`/media/${channel}`)}>
-            返回频道
+            {t('media.back.channel')}
           </button>
         </div>
       ) : // A link naming item/part is being restored: say so rather than flash 当前没有播放内容.
       !active && params.get('item') && params.get('part') ? (
-        <FloatingNotice message="正在恢复播放…" busy />
+        <FloatingNotice message={t('media.restore.pending')} busy />
       ) : !active ? (
         <div className="media-player-empty">
-          <p>当前没有播放内容。</p>
+          <p>{t('media.playerPage.empty')}</p>
           <button type="button" onClick={() => navigate(`/media/${channel}`)}>
-            选择作品
+            {t('media.playerPage.choose')}
           </button>
         </div>
       ) : video ? (

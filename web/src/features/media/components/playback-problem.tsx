@@ -1,41 +1,51 @@
 import { Icon } from '../../../ui/icon.tsx';
 import type { MediaPlayer } from '../services/player.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** Recovery opens an existing selector; it never creates a session automatically. */
 export function PlaybackProblem({
   player,
   onVersions,
   onBack,
-  backLabel = '返回浏览',
+  backLabel,
 }: {
   player: MediaPlayer;
   onVersions?: () => void;
   onBack?: () => void;
   backLabel?: string;
 }) {
+  const { t } = useI18n();
   const blocked = player.playbackUnavailable,
     code = player.playbackErrorCode;
   return (
     <section className="media-playback-problem" role="alert">
       <Icon name={blocked ? 'lock' : 'warning'} size={32} />
       <strong>
-        {blocked ? '播放会话已失效' : code === 4 ? '当前设备无法直接播放' : code === 3 ? '资源解码失败' : '播放提示'}
+        {blocked
+          ? t('media.problem.blocked')
+          : code === 4
+            ? t('media.problem.unsupported')
+            : code === 3
+              ? t('media.problem.decode')
+              : t('media.problem.title')}
       </strong>
       <p>{player.error}</p>
       {!blocked && (
         <button className="media-primary" onClick={() => player.retryPlayback()}>
-          重试播放
+          {t('media.problem.retry')}
         </button>
       )}
-      {!blocked && player.canRetryViaProxy && <button onClick={() => player.retryViaProxy()}>通过服务器重试</button>}
+      {!blocked && player.canRetryViaProxy && (
+        <button onClick={() => player.retryViaProxy()}>{t('media.problem.viaServer')}</button>
+      )}
       {(onVersions || onBack) && (
         <div>
           {onVersions && (
             <button className={blocked ? 'media-primary' : undefined} onClick={onVersions}>
-              {blocked ? '重新选择播放' : '选择播放版本'}
+              {blocked ? t('media.problem.reselect') : t('media.problem.chooseVersion')}
             </button>
           )}
-          {onBack && <button onClick={onBack}>{backLabel}</button>}
+          {onBack && <button onClick={onBack}>{backLabel ?? t('media.problem.back')}</button>}
         </div>
       )}
     </section>

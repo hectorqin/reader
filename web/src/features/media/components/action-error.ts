@@ -1,9 +1,10 @@
 import { ApiError } from '../../../api/errors.ts';
+import { t } from '../../../shared/i18n/index.ts';
 
 export function mediaActionError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
-    if (error.kind === 'offline') return '无法连接服务器，请检查连接后重试。';
-    if (error.code === 'ADMIN_REQUIRED') return '需要管理员权限才能执行此操作。';
+    if (error.kind === 'offline') return t('media.action.offline');
+    if (error.code === 'ADMIN_REQUIRED') return t('media.action.adminRequired');
   }
   return error instanceof Error ? error.message : fallback;
 }

@@ -3,25 +3,27 @@ import { ActionMenu } from '../../../ui/action-menu.tsx';
 import { MediaCover } from './cover.tsx';
 import { itemLabel } from './item-label.ts';
 import type { Item, MediaApi, MediaChannel } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 import '../styles/favorites.css';
 
 export type FavoriteScope = MediaChannel | 'all';
-const scopes: Array<[FavoriteScope, string]> = [
-  ['all', '全部'],
-  ['video', '影视'],
-  ['music', '音乐'],
-  ['audiobook', '有声书'],
-];
-const kindNames: Record<string, string> = {
-  movie: '电影',
-  series: '剧集',
-  season: '季',
-  episode: '单集',
-  album: '专辑',
-  artist: '歌手',
-  track: '曲目',
-  audiobook: '有声书',
-};
+const scopes = [
+  ['all', 'common.action.viewAll'],
+  ['video', 'common.channel.video'],
+  ['music', 'common.channel.music'],
+  ['audiobook', 'common.channel.audiobook'],
+] as const;
+const kindKeys = {
+  movie: 'media.kind.movie',
+  series: 'media.kind.series',
+  season: 'media.kind.season',
+  episode: 'media.kind.episode',
+  album: 'media.kind.album',
+  artist: 'media.kind.artist',
+  track: 'media.kind.track',
+  audiobook: 'media.kind.audiobook',
+} as const;
+type FavoriteKindKey = (typeof kindKeys)[keyof typeof kindKeys];
 export const favoriteScope = (value?: string): FavoriteScope =>
   scopes.some(([scope]) => scope === value) ? (value as FavoriteScope) : 'all';
 export const favoriteChannel = (item: Item): MediaChannel =>
@@ -48,20 +50,22 @@ export function MediaFavorites({
   onPage: (offset: number) => void;
   onOpen: (item: Item) => void;
 }) {
+  const { t } = useI18n();
   return (
-    <section className="media-favorites" aria-label="收藏列表">
+    <section className="media-favorites" aria-label={t('media.favorites.list')}>
       <div className="media-favorite-tools">
         <p>
-          {total} 项收藏{scope !== 'all' ? ' · ' + scopes.find(([value]) => value === scope)![1] : ''}
+          {t('media.favorites.count', { count: total })}
+          {scope !== 'all' ? ' · ' + t(scopes.find(([value]) => value === scope)![1]) : ''}
         </p>
         <ActionMenu
           className="media-favorite-filter-menu"
-          label="筛选收藏"
-          title="收藏类型"
-          text="筛选"
+          label={t('media.favorites.filterLabel')}
+          title={t('media.favorites.filterTitle')}
+          text={t('media.favorites.filter')}
           icon="sliders"
-          items={scopes.map(([value, label]) => ({
-            label,
+          items={scopes.map(([value, key]) => ({
+            label: t(key),
             checked: scope === value,
             onSelect: () => {
               if (scope !== value) onScope(value);
@@ -75,7 +79,16 @@ export function MediaFavorites({
             <MediaCover api={api} item={item} square={favoriteChannel(item) === 'music'} />
             <span className="media-favorite-copy">
               <strong title={item.title}>{item.title}</strong>
-              <small>{[kindNames[item.kind], itemLabel(item)].filter(Boolean).join(' · ')}</small>
+              <small>
+                {[
+                  (kindKeys as Record<string, FavoriteKindKey>)[item.kind]
+                    ? t((kindKeys as Record<string, FavoriteKindKey>)[item.kind]!)
+                    : '',
+                  itemLabel(item),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
             </span>
             <Icon name="chevron-right" size={18} />
           </button>
@@ -85,18 +98,18 @@ export function MediaFavorites({
       {!items.length && !total && (
         <div className="media-personal-empty">
           <Icon name="favorite" size={32} />
-          <p>{scope === 'all' ? '还没有收藏，打开作品详情即可收藏。' : '暂无这类收藏。'}</p>
-          {scope !== 'all' && <button onClick={() => onScope('all')}>查看全部收藏</button>}
+          <p>{scope === 'all' ? t('media.favorites.emptyAll') : t('media.favorites.emptyScope')}</p>
+          {scope !== 'all' && <button onClick={() => onScope('all')}>{t('media.favorites.viewAll')}</button>}
         </div>
       )}
       {total > 60 && (
-        <nav className="media-toolbar" aria-label="收藏分页">
+        <nav className="media-toolbar" aria-label={t('media.favorites.pages')}>
           <button disabled={busy || offset === 0} onClick={() => onPage(Math.max(0, offset - 60))}>
-            上一页
+            {t('media.page.previous')}
           </button>
-          <span>第 {Math.floor(offset / 60) + 1} 页</span>
+          <span>{t('media.page.number', { page: Math.floor(offset / 60) + 1 })}</span>
           <button disabled={busy || offset + 60 >= total} onClick={() => onPage(offset + 60)}>
-            下一页
+            {t('media.page.next')}
           </button>
         </nav>
       )}

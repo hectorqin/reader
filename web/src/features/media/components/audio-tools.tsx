@@ -2,6 +2,7 @@ import { Icon } from '../../../ui/icon.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MediaApi } from '../api/media-api.ts';
 import { Sheet } from '../../../ui/sheet.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** The audio player's menus: the app's one sheet, with the audio content styles. */
 export function AudioToolSheet({
@@ -33,9 +34,10 @@ export function PlaybackFavorite({
 }) {
   const [favorite, setFavorite] = useState<boolean | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState<'' | 'media.favorite.readFailed' | 'media.favorite.saveFailed'>(''),
     [retry, setRetry] = useState(0);
   const lifetime = useRef<AbortController | null>(null);
+  const { t } = useI18n();
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -55,7 +57,7 @@ export function PlaybackFavorite({
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError('收藏状态读取失败');
+        if (!controller.signal.aborted) setError('media.favorite.readFailed');
       });
     return () => controller.abort();
   }, [api, itemId, retry, onChanged]);
@@ -77,7 +79,7 @@ export function PlaybackFavorite({
       }
     } catch {
       if (!signal.aborted) {
-        setError('收藏保存失败，请重读状态后重试');
+        setError('media.favorite.saveFailed');
         setFavorite(null);
       }
     } finally {
@@ -88,19 +90,19 @@ export function PlaybackFavorite({
     <div className="media-playback-favorite">
       <button
         className="media-lyrics-toggle"
-        aria-label={favorite ? '取消收藏' : '收藏'}
+        aria-label={favorite ? t('media.favorite.remove') : t('media.favorite.add')}
         aria-pressed={favorite ?? false}
         disabled={busy || favorite === null}
         onClick={() => void toggle()}
       >
         <Icon name="favorite" size={18} filled={!!favorite} />
-        <span>{favorite ? '已收藏' : '收藏'}</span>
+        <span>{favorite ? t('media.favorite.added') : t('media.favorite.add')}</span>
       </button>
       {error && (
         <div className="media-favorite-error" role="alert">
-          <p>{error}</p>
+          <p>{t(error)}</p>
           <button disabled={busy} onClick={() => setRetry((value) => value + 1)}>
-            重读收藏状态
+            {t('media.favorite.reread')}
           </button>
         </div>
       )}

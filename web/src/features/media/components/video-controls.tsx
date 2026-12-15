@@ -8,30 +8,36 @@ import type { Detail, MediaApi } from '../api/media-api.ts';
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { PlaybackProblem } from './playback-problem.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 type Tool = 'episodes' | 'subtitles' | 'tracks' | 'volume' | 'more' | 'versions' | 'speed';
-const titles: Record<Tool, string> = {
-  episodes: '选集',
-  subtitles: '字幕与音轨',
-  tracks: '字幕与音轨',
-  volume: '音量',
-  more: '更多播放选项',
-  versions: '字幕与音轨',
-  speed: '倍速',
-};
+const titleKeys = {
+  episodes: 'media.episodes.title',
+  subtitles: 'media.video.subtitlesAndTracks',
+  tracks: 'media.video.subtitlesAndTracks',
+  volume: 'media.player.volume',
+  more: 'media.controls.moreOptions',
+  versions: 'media.video.subtitlesAndTracks',
+  speed: 'media.controls.speed',
+} as const;
 /** 字幕, 音轨 and 版本 are tabs of one sheet (prototype 12); switching tabs keeps it open. */
 const trackTabs = [
-  { tool: 'subtitles', label: '字幕' },
-  { tool: 'tracks', label: '音轨' },
-  { tool: 'versions', label: '版本' },
+  { tool: 'subtitles', labelKey: 'media.subtitle.label' },
+  { tool: 'tracks', labelKey: 'media.audioTrack.label' },
+  { tool: 'versions', labelKey: 'media.version' },
 ] as const;
 const isTrackTab = (tool: Tool) => trackTabs.some((tab) => tab.tool === tool);
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-const sizeLabels: Record<SubtitleSize, string> = { small: '小', normal: '标准', large: '大' };
+const sizeLabelKeys = {
+  small: 'media.video.sizeSmall',
+  normal: 'media.video.sizeNormal',
+  large: 'media.video.sizeLarge',
+} as const satisfies Record<SubtitleSize, string>;
 const speedLabel = (rate: number) => `${Number.isInteger(rate) ? rate.toFixed(1) : String(rate)}×`;
 
 /** 字幕 tab: the list (关闭, 内嵌, 外挂), 添加外挂字幕, 字幕延迟 and 字号. Web video only. */
 function SubtitlePanel({ player }: { player: MediaPlayer }) {
+  const { t } = useI18n();
   const controls = player.subtitleControls;
   useSyncExternalStore(
     (notify) => {
@@ -44,7 +50,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
   const [error, setError] = useState(''),
     [size, setSize] = useState<SubtitleSize>(player.subtitleSize ?? 'normal');
   if (!controls || !player.isWebVideo)
-    return <p className="media-video-empty-track">使用 Android 播放器时，请在播放器自己的字幕菜单中选择。</p>;
+    return <p className="media-video-empty-track">{t('media.video.androidSubtitlesHint')}</p>;
   const options = controls.options,
     value = controls.value;
   const add = async (picked: File | undefined) => {
@@ -53,7 +59,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
     try {
       await controls.addLocal(picked);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法读取这个字幕文件。');
+      setError(cause instanceof Error ? cause.message : t('media.video.subtitleReadFailed'));
     } finally {
       if (file.current) file.current.value = '';
     }
@@ -61,7 +67,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
   const nudge = (delta: number) => controls.setDelay(controls.delay + delta);
   return (
     <div className="media-subtitle-panel">
-      <div className="media-subtitle-list" role="radiogroup" aria-label="字幕">
+      <div className="media-subtitle-list" role="radiogroup" aria-label={t('media.subtitle.label')}>
         {options.map((option) => (
           <button
             type="button"
@@ -85,14 +91,14 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
       )}
       <button type="button" className="media-subtitle-add" onClick={() => file.current?.click()}>
         <Icon name="upload" size={18} />
-        添加外挂字幕
+        {t('media.video.addExternalSubtitle')}
       </button>
       <input
         ref={file}
         type="file"
         accept=".srt,.vtt,.ass,.ssa"
         hidden
-        aria-label="选择字幕文件"
+        aria-label={t('media.video.chooseSubtitleFile')}
         onChange={(event) => void add(event.currentTarget.files?.[0])}
       />
       {error && (
@@ -101,16 +107,16 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
         </p>
       )}
       <div className="media-subtitle-row">
-        <span>字幕延迟</span>
-        <div className="media-subtitle-steps" role="group" aria-label="字幕延迟">
+        <span>{t('media.video.subtitleDelay')}</span>
+        <div className="media-subtitle-steps" role="group" aria-label={t('media.video.subtitleDelay')}>
           <button type="button" disabled={!controls.canDelay} onClick={() => nudge(-0.5)}>
             −0.5s
           </button>
           <button
             type="button"
             disabled={!controls.canDelay || controls.delay === 0}
-            aria-label="恢复字幕时间"
-            title="恢复字幕时间"
+            aria-label={t('media.video.resetSubtitleDelay')}
+            title={t('media.video.resetSubtitleDelay')}
             onClick={() => controls.setDelay(0)}
           >
             {controls.delay > 0 ? '+' : ''}
@@ -121,10 +127,12 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
           </button>
         </div>
       </div>
-      {!controls.canDelay && value !== '' && <p className="media-subtitle-hint">浏览器内嵌字幕不支持调整延迟。</p>}
+      {!controls.canDelay && value !== '' && (
+        <p className="media-subtitle-hint">{t('media.video.embeddedDelayUnsupported')}</p>
+      )}
       <div className="media-subtitle-row">
-        <span>字号</span>
-        <div className="media-subtitle-sizes" role="group" aria-label="字幕字号">
+        <span>{t('media.video.fontSize')}</span>
+        <div className="media-subtitle-sizes" role="group" aria-label={t('media.video.subtitleFontSize')}>
           {subtitleSizes.map((option) => (
             <button
               type="button"
@@ -135,7 +143,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
                 setSize(option);
               }}
             >
-              {sizeLabels[option]}
+              {t(sizeLabelKeys[option])}
             </button>
           ))}
         </div>
@@ -145,8 +153,9 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
 }
 
 function SpeedOptions({ player, rate, onDone }: { player: MediaPlayer; rate: number; onDone?: () => void }) {
+  const { t } = useI18n();
   return (
-    <div className="media-video-speeds" role="group" aria-label="播放速度">
+    <div className="media-video-speeds" role="group" aria-label={t('media.video.playbackSpeed')}>
       {speeds.map((value) => (
         <button
           type="button"
@@ -165,13 +174,14 @@ function SpeedOptions({ player, rate, onDone }: { player: MediaPlayer; rate: num
 }
 
 function TrackOptions({ player, kind }: { player: MediaPlayer; kind: 'subtitles' | 'tracks' }) {
+  const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (host.current ? player.mountVideoTracks(host.current, kind) : undefined), [player, kind]);
   return (
     <>
       <div className="media-video-track-host" ref={host} />
       <p className="media-video-empty-track">
-        {kind === 'subtitles' ? '当前没有可选字幕。' : '当前没有可切换的音轨。'}
+        {kind === 'subtitles' ? t('media.video.noSubtitles') : t('media.video.noAudioTracks')}
       </p>
     </>
   );
@@ -194,8 +204,9 @@ function ToolSheet({
   children: ReactNode;
   tabs?: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
-    <Sheet className="media-video-sheet" title={titles[tool]} onClose={onClose}>
+    <Sheet className="media-video-sheet" title={t(titleKeys[tool])} onClose={onClose}>
       {tabs}
       {children}
     </Sheet>
@@ -204,6 +215,7 @@ function ToolSheet({
 
 /** Rendered in the permanent player's controls host, alongside the live video. */
 export function VideoControls({ player, api, onBack }: { player: MediaPlayer; api: MediaApi; onBack?: () => void }) {
+  const { t } = useI18n();
   const rate = useSyncExternalStore(
     (notify) => {
       player.addEventListener('change', notify);
@@ -322,7 +334,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           .catch(() => undefined);
       else orientation()?.unlock?.();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '无法进入全屏。');
+      setNotice(error instanceof Error ? error.message : t('media.video.fullscreenFailed'));
     }
   }
   async function run(action: () => Promise<void>, close = false) {
@@ -333,13 +345,13 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
       await action();
       if (close && !player.error) setTool(null);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '操作失败，请重试。');
+      setNotice(error instanceof Error ? error.message : t('media.action.failedRetry'));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <section className="media-playback-status media-video-controls" aria-label="播放控制">
+    <section className="media-playback-status media-video-controls" aria-label={t('media.controls.sectionLabel')}>
       <div className="media-video-caption">
         <div>
           <strong>{item?.title || player.title}</strong>
@@ -350,36 +362,41 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
         {entries.length > 1 && (
           <button onClick={() => open('episodes')}>
             <Icon name="episodes" size={20} />
-            选集
+            {t('media.episodes.title')}
           </button>
         )}
         <button onClick={() => open('subtitles')}>
           <Icon name="subtitles" size={20} />
-          字幕
+          {t('media.subtitle.label')}
         </button>
         <button onClick={() => open('tracks')}>
           <Icon name="audio-track" size={20} />
-          音轨
+          {t('media.audioTrack.label')}
         </button>
         <button onClick={() => open('versions')}>
           <Icon name="versions" size={20} />
-          版本
+          {t('media.version')}
         </button>
         {player.isWebVideo && (
-          <button aria-label="横屏全屏播放" onClick={() => void toggleFullscreen()}>
+          <button aria-label={t('media.video.fullscreenAria')} onClick={() => void toggleFullscreen()}>
             <Icon name="fullscreen" size={20} />
-            全屏
+            {t('media.video.fullscreen')}
           </button>
         )}
-        <button aria-label="更多播放选项" onClick={() => open('more')}>
+        <button aria-label={t('media.controls.moreOptions')} onClick={() => open('more')}>
           <Icon name="more" size={20} />
-          更多
+          {t('media.video.more')}
         </button>
       </div>
       {fullscreen && (
         <div className="media-video-landscape" data-locked={locked ? 'true' : undefined}>
           {locked ? (
-            <button type="button" className="media-video-unlock" aria-label="解除锁定" onClick={() => setLocked(false)}>
+            <button
+              type="button"
+              className="media-video-unlock"
+              aria-label={t('media.video.unlock')}
+              onClick={() => setLocked(false)}
+            >
               <Icon name="unlock" size={20} />
             </button>
           ) : (
@@ -388,31 +405,31 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
                 <button
                   type="button"
                   className="media-video-icon"
-                  aria-label="退出全屏"
+                  aria-label={t('media.video.exitFullscreen')}
                   onClick={() => void toggleFullscreen()}
                 >
                   <Icon name="fullscreen-exit" size={20} />
                 </button>
                 <strong>{item?.title || player.title}</strong>
               </div>
-              <div className="media-video-landscape-tools" role="toolbar" aria-label="横屏播放工具">
+              <div className="media-video-landscape-tools" role="toolbar" aria-label={t('media.video.landscapeTools')}>
                 {entries.length > 1 && (
                   <button type="button" onClick={() => open('episodes')}>
                     <Icon name="episodes" size={18} />
-                    选集
+                    {t('media.episodes.title')}
                   </button>
                 )}
                 <button type="button" onClick={() => open('speed')}>
                   <Icon name="speed" size={18} />
-                  倍速 {speedLabel(rate)}
+                  {t('media.controls.speed')} {speedLabel(rate)}
                 </button>
                 <button type="button" aria-pressed={fill} onClick={() => setFill((value) => !value)}>
                   {fill ? <Icon name="fit-whole" size={18} /> : <Icon name="fit-fill" size={18} />}
-                  {fill ? '完整画面' : '适应屏幕'}
+                  {fill ? t('media.video.fitWhole') : t('media.video.fitFill')}
                 </button>
                 <button type="button" onClick={() => open('subtitles')}>
                   <Icon name="subtitles" size={18} />
-                  字幕
+                  {t('media.subtitle.label')}
                 </button>
                 <button
                   type="button"
@@ -422,7 +439,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
                   }}
                 >
                   <Icon name="lock" size={18} />
-                  锁定
+                  {t('media.video.lock')}
                 </button>
               </div>
             </>
@@ -443,21 +460,21 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
       )}
       {plot && (
         <details className="media-video-description" open>
-          <summary>剧情简介</summary>
+          <summary>{t('media.detail.plot')}</summary>
           <p>{plot}</p>
         </details>
       )}
       {item?.kind === 'episode' && item.parentId && (
         <VideoEpisodeRail key={item.parentId} api={api} item={item} player={player} />
       )}
-      {!item && itemId && !failed && <MediaLoading layout="tracks" count={2} label="正在读取作品资料…" />}
+      {!item && itemId && !failed && <MediaLoading layout="tracks" count={2} label={t('media.controls.loadingMeta')} />}
       {failed && (
         <MediaScreenError
           error={cause}
-          message="作品资料读取失败，播放控制仍可使用。"
+          message={t('media.video.metaFailed')}
           busy={false}
           onRetry={() => setRetry((value) => value + 1)}
-          retryLabel="重试作品资料"
+          retryLabel={t('media.video.retryMeta')}
         />
       )}
       {tool && (
@@ -469,7 +486,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           }}
           tabs={
             isTrackTab(tool) ? (
-              <div className="media-video-tabs" role="tablist" aria-label="字幕与音轨">
+              <div className="media-video-tabs" role="tablist" aria-label={t('media.video.subtitlesAndTracks')}>
                 {trackTabs.map((tab) => (
                   <button
                     type="button"
@@ -478,7 +495,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
                     aria-selected={tool === tab.tool}
                     onClick={() => setTool(tab.tool)}
                   >
-                    {tab.label}
+                    {t(tab.labelKey)}
                   </button>
                 ))}
               </div>
@@ -495,10 +512,10 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
             <SpeedOptions player={player} rate={rate} onDone={() => setTool(null)} />
           ) : tool === 'episodes' ? (
             <>
-              <p>本次播放列表 · {entries.length} 项</p>
+              <p>{t('media.video.sessionPlaylist', { count: entries.length })}</p>
               {entries.length > 10 && (
                 <label className="media-video-search">
-                  查找集数
+                  {t('media.season.findEpisodes')}
                   <input
                     type="search"
                     value={query}
@@ -519,21 +536,21 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
                   >
                     <span>{entry.index + 1}</span>
                     <span>{entry.title}</span>
-                    {entry.current && <Icon name="check" size={16} label="正在播放" />}
+                    {entry.current && <Icon name="check" size={16} label={t('nav.title.nowPlaying')} />}
                   </button>
                 ))}
               </div>
-              {!filtered.length && <p>没有匹配的集数。</p>}
+              {!filtered.length && <p>{t('media.season.noMatch')}</p>}
               {last > 0 && (
-                <nav aria-label="选集分页">
+                <nav aria-label={t('media.season.pages')}>
                   <button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>
-                    上一页
+                    {t('media.page.previous')}
                   </button>
                   <span>
                     {currentPage + 1} / {last + 1}
                   </span>
                   <button disabled={currentPage === last} onClick={() => setPage(currentPage + 1)}>
-                    下一页
+                    {t('media.page.next')}
                   </button>
                 </nav>
               )}
@@ -562,10 +579,10 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
                   <span>{value.label}</span>
                   <small>
                     {value.parts.some((part) => !part.available)
-                      ? '资源缺失'
+                      ? t('media.missingResource')
                       : value.id === edition?.id
-                        ? '当前版本'
-                        : `${value.parts.length} 个片段`}
+                        ? t('media.controls.currentVersion')
+                        : t('media.video.partCount', { count: value.parts.length })}
                   </small>
                 </button>
               ))}
@@ -573,26 +590,28 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           ) : (
             <>
               {entries.length > 1 && item?.kind !== 'episode' && (
-                <button onClick={() => open('episodes')}>本次播放列表 · {entries.length} 项</button>
+                <button onClick={() => open('episodes')}>
+                  {t('media.video.sessionPlaylist', { count: entries.length })}
+                </button>
               )}
-              <p className="media-video-more-label">倍速 · {speedLabel(rate)}</p>
+              <p className="media-video-more-label">{t('media.video.speedValue', { rate: speedLabel(rate) })}</p>
               <SpeedOptions player={player} rate={rate} />
               <div className="media-video-seek">
                 <button disabled={player.playbackUnavailable} onClick={() => player.skip(-15)}>
-                  快退 15 秒
+                  {t('media.controls.rewind15')}
                 </button>
                 <button disabled={player.playbackUnavailable} onClick={() => player.skip(30)}>
-                  快进 30 秒
+                  {t('media.controls.forward30')}
                 </button>
               </div>
               <SleepTimerOptions player={player} />
               {player.canOpenNativeVideo && (
-                <button onClick={() => void player.openNativeVideo()}>打开 Android 视频播放器</button>
+                <button onClick={() => void player.openNativeVideo()}>{t('media.controls.openAndroidVideo')}</button>
               )}
               {player.support && <p>{player.support}</p>}
               <button className="media-video-end" onClick={() => void player.stop()}>
                 <Icon name="stop" size={16} />
-                结束播放
+                {t('media.controls.stop')}
               </button>
             </>
           )}

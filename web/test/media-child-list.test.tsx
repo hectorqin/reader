@@ -21,7 +21,7 @@ const draw = (values: Item[]) =>
   render(
     <MediaChildList
       items={values}
-      label="专辑"
+      label="albums"
       renderItems={(rows) => (
         <div>
           {rows.map((row) => (

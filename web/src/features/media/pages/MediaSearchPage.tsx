@@ -3,8 +3,10 @@ import { useLocation, useNavigationType, useSearchParams, useNavigate } from 're
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { MediaSearch } from '../components/search.tsx';
 import { MediaPageFrame } from '../components/MediaPageFrame.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaSearchPage() {
+  const { t } = useI18n();
   const runtime = useRuntime(),
     navigate = useNavigate(),
     location = useLocation(),
@@ -18,7 +20,11 @@ export function MediaSearchPage() {
   if (seen.current.key !== location.key)
     seen.current = { key: location.key, mount: seen.current.mount + (navigationType === 'POP' ? 1 : 0) };
   return (
-    <MediaPageFrame className="media-secondary-page" title="搜索" backLabel="返回搜索来源">
+    <MediaPageFrame
+      className="media-secondary-page"
+      title={t('common.search.submit')}
+      backLabel={t('media.search.back')}
+    >
       <MediaSearch
         key={seen.current.mount}
         api={runtime.mediaApi}

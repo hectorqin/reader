@@ -1,5 +1,6 @@
 import { ApiError } from '../../../api/errors.ts';
 import { Icon } from '../../../ui/icon.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaScreenError({
   error,
@@ -8,8 +9,8 @@ export function MediaScreenError({
   onRetry,
   onBack,
   fullPage = false,
-  retryLabel = '重试',
-  backLabel = '返回频道',
+  retryLabel,
+  backLabel,
 }: {
   error: unknown;
   message: string;
@@ -20,27 +21,30 @@ export function MediaScreenError({
   retryLabel?: string;
   backLabel?: string;
 }) {
+  const { t } = useI18n();
+  const effectiveRetryLabel = retryLabel ?? t('common.action.retry');
+  const effectiveBackLabel = backLabel ?? t('media.back.channel');
   let title = '',
     hint = '';
   if (error instanceof ApiError) {
     if (error.code === 'MEDIA_STARTING') {
-      title = '影音服务正在准备';
-      hint = '稍后可重新读取，阅读功能仍可使用。';
+      title = t('media.screenError.startingTitle');
+      hint = t('media.screenError.startingHint');
     } else if (error.code === 'MEDIA_UNAVAILABLE') {
-      title = '影音服务暂不可用';
-      hint = '请管理员检查影音服务日志，恢复后重新读取。';
+      title = t('media.screenError.unavailableTitle');
+      hint = t('media.screenError.unavailableHint');
     } else if (error.kind === 'offline') {
-      title = '无法连接服务器';
-      hint = '请检查网络和服务器连接后重试。';
+      title = t('media.screenError.offlineTitle');
+      hint = t('media.screenError.offlineHint');
     } else if (error.kind === 'forbidden' && error.code === 'ADMIN_REQUIRED') {
-      title = '需要管理员权限';
-      hint = '此功能仅管理员可用，可以返回继续浏览已授权的内容。';
+      title = t('media.screenError.adminTitle');
+      hint = t('media.screenError.adminHint');
     } else if (error.kind === 'forbidden' && !error.isAuthFailure) {
-      title = '没有访问权限';
-      hint = '可联系管理员确认媒体库授权，或返回浏览其他内容。';
+      title = t('media.screenError.forbiddenTitle');
+      hint = t('media.screenError.forbiddenHint');
     } else if (error.kind === 'not_found') {
-      title = '内容已不可用';
-      hint = '内容可能已移除，可返回浏览其他作品。';
+      title = t('media.screenError.notFoundTitle');
+      hint = t('media.screenError.notFoundHint');
     }
   }
   const glyph =
@@ -53,9 +57,9 @@ export function MediaScreenError({
           : 'warning';
   const detail =
     error instanceof ApiError && error.kind === 'offline'
-      ? '暂时无法获取内容。'
+      ? t('media.screenError.offlineDetail')
       : error instanceof ApiError && error.code === 'ADMIN_REQUIRED'
-        ? '当前账号无法读取此内容。'
+        ? t('media.screenError.adminDetail')
         : message;
   if (fullPage) {
     const forbidden =
@@ -70,23 +74,27 @@ export function MediaScreenError({
           <Icon name={forbidden ? 'lock' : 'warning'} size={32} />
         </span>
         <strong>
-          {forbidden ? '暂时无法访问这部作品' : unavailable ? '暂时连接不上服务' : title || '读取内容失败'}
+          {forbidden
+            ? t('media.screenError.fullForbiddenTitle')
+            : unavailable
+              ? t('media.screenError.fullUnavailableTitle')
+              : title || t('media.screenError.readFailedTitle')}
         </strong>
         <p>
           {forbidden
-            ? '你的账号没有当前媒体库的访问权限。可以返回频道选择其他内容。'
+            ? t('media.screenError.fullForbiddenBody')
             : unavailable
-              ? '媒体内容不会丢失。请检查服务是否运行，连接恢复后重试。'
+              ? t('media.screenError.fullUnavailableBody')
               : hint || detail}
         </p>
         <div className="media-screen-error-actions">
           {forbidden && onBack ? (
             <button type="button" className="media-primary" onClick={onBack}>
-              {backLabel}
+              {effectiveBackLabel}
             </button>
           ) : (
             <button type="button" className="media-primary" disabled={busy} onClick={onRetry}>
-              {unavailable ? '重新连接' : retryLabel}
+              {unavailable ? t('media.screenError.reconnect') : effectiveRetryLabel}
             </button>
           )}
         </div>
@@ -96,16 +104,16 @@ export function MediaScreenError({
   return (
     <div className={'media-error media-screen-error' + (fullPage ? ' is-page' : '')} role="alert">
       {fullPage && <Icon name={glyph} size={32} />}
-      {(title || fullPage) && <strong>{title || '读取内容失败'}</strong>}
+      {(title || fullPage) && <strong>{title || t('media.screenError.readFailedTitle')}</strong>}
       <p>{detail}</p>
       {hint && <p>{hint}</p>}
       <div className="media-screen-error-actions">
         <button type="button" className={fullPage ? 'media-primary' : undefined} disabled={busy} onClick={onRetry}>
-          {retryLabel}
+          {effectiveRetryLabel}
         </button>
         {onBack && (
           <button type="button" onClick={onBack}>
-            {backLabel}
+            {effectiveBackLabel}
           </button>
         )}
       </div>

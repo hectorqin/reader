@@ -4,6 +4,7 @@ import type { MediaApi, Part, Detail } from '../api/media-api.ts';
 import { MediaCover } from './cover.tsx';
 import { historyPosition } from './history-labels.ts';
 import { resolveWork } from '../services/work.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 interface Recent {
   libraryId: string;
@@ -31,6 +32,7 @@ export function ContinuePlaying({
   libraryIds?: string[];
   onPlay: (parts: Part[], index: number, title: string) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const [recent, setRecent] = useState<Recent | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -81,10 +83,10 @@ export function ContinuePlaying({
           .find((edition) => edition.parts.some((part) => part.id === recent.partId))
           ?.parts.filter((part) => part.available) ?? [];
       const index = parts.findIndex((part) => part.id === recent.partId);
-      if (index < 0) throw new Error('续播资源已变化，请从作品详情重新选择。');
+      if (index < 0) throw new Error(t('media.continue.changed'));
       await onPlay(parts, index, detail.title);
     } catch (error) {
-      setError(error instanceof Error ? error.message : '无法续播，请重试。');
+      setError(error instanceof Error ? error.message : t('media.continue.failed'));
     } finally {
       setBusy(false);
     }
@@ -95,7 +97,7 @@ export function ContinuePlaying({
   return (
     <section
       className="media-continue"
-      aria-label="最近续播"
+      aria-label={t('media.continue.label')}
       role="button"
       tabIndex={busy ? -1 : 0}
       onClick={(event) => {
@@ -125,21 +127,24 @@ export function ContinuePlaying({
         square={false}
       />
       <div>
-        <small>最近播放</small>
+        <small>{t('media.continue.recent')}</small>
         <strong title={work?.title ?? recent.title}>{work?.title ?? recent.title}</strong>
         <small>
-          {work && work.id !== recent.itemId ? recent.title + ' · ' : ''}已播放{' '}
-          {historyPosition(recent.position, recent.start)}
-          {duration !== null && duration > 0 ? ' / ' + historyPosition(duration, 0) : ''}
+          {work && work.id !== recent.itemId ? recent.title + ' · ' : ''}
+          {t('media.continue.played', {
+            position:
+              historyPosition(recent.position, recent.start) +
+              (duration !== null && duration > 0 ? ' / ' + historyPosition(duration, 0) : ''),
+          })}
         </small>
         {duration !== null && duration > 0 && (
-          <progress aria-label="已播进度" max={duration} value={Math.min(elapsed, duration)} />
+          <progress aria-label={t('media.continue.progress')} max={duration} value={Math.min(elapsed, duration)} />
         )}
       </div>
       <button
         className="media-continue-play"
-        aria-label={busy ? '正在打开…' : '续播'}
-        title="继续播放"
+        aria-label={busy ? t('media.continue.opening') : t('media.continue.resume')}
+        title={t('media.continue.title')}
         disabled={busy}
         onClick={() => void resume()}
       >

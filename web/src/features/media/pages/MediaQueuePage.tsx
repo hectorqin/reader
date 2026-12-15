@@ -9,12 +9,14 @@ import { channelLabels } from '../hooks/use-media-channel.ts';
 import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx';
 import { SavedQueue } from '../components/saved-queue.tsx';
 import { ConfirmSheet } from '../../../ui/sheet.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 function queueChannel(kind: string): 'video' | 'music' | 'audiobook' {
   return kind === 'audiobook' ? 'audiobook' : ['album', 'artist', 'track'].includes(kind) ? 'music' : 'video';
 }
 
 export function MediaQueuePage() {
+  const { t } = useI18n();
   const runtime = useRuntime(),
     navigate = useNavigate(),
     location = useLocation(),
@@ -105,8 +107,8 @@ export function MediaQueuePage() {
   return (
     <MediaPageFrame
       className="media-secondary-page"
-      title="待播队列"
-      subtitle={channel ? channelLabels[channel] : '影音'}
+      title={t('nav.title.queue')}
+      subtitle={channel ? t(channelLabels[channel]) : t('nav.title.media')}
     >
       <section className="media-queue-page">
         <QueryFeedback
@@ -144,16 +146,21 @@ export function MediaQueuePage() {
         {!query.isPending && !query.error && entries.length === 0 && (
           <div className="media-personal-empty">
             <Icon name="playlist" size={32} />
-            <p>暂无记录。</p>
+            <p>{t('media.noRecords')}</p>
           </div>
         )}
         {confirming && (
           <ConfirmSheet
             danger
-            title="清空队列"
-            text={`移除${channel ? `当前${channel === 'video' ? '影视' : channel === 'music' ? '音乐' : '有声书'}` : '全部'}队列中的 ${entries.length} 条记录？不会删除文件或停止当前播放。`}
-            confirmText="确认清空"
-            cancelText="保留队列"
+            title={t('media.queue.clear')}
+            text={t('media.queue.clearBody', {
+              scope: channel
+                ? t('media.queue.scopeChannel', { channel: t(channelLabels[channel]) })
+                : t('media.queue.scopeAll'),
+              count: entries.length,
+            })}
+            confirmText={t('media.queue.clearConfirm')}
+            cancelText={t('media.queue.keep')}
             onConfirm={() => {
               setConfirming(false);
               action.mutate({ type: 'clear' });

@@ -3,6 +3,16 @@ import type { Item, MediaApi } from '../api/media-api.ts';
 import { ApiError } from '../../../api/errors.ts';
 import { personColor } from './person-portrait.tsx';
 import { coverTint } from '../../../ui/cover-tint.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
+
+type CoverFailureKey =
+  | 'media.cover.timeout'
+  | 'media.cover.notFound'
+  | 'media.cover.busy'
+  | 'media.cover.upstream'
+  | 'media.cover.offline'
+  | 'media.cover.loadFailed'
+  | 'media.cover.decodeFailed';
 
 import { createStores } from '../../../store/idb.ts';
 const coverStores = createStores().catch(() => null);
@@ -25,19 +35,30 @@ async function writeCachedCover(key: string, bytes: Uint8Array) {
   }
 }
 
-const failureLabel = (error: unknown) => {
+const failureKey = (error: unknown): CoverFailureKey => {
   if (error instanceof ApiError) {
-    const labels: Record<string, string> = {
-      MEDIA_COVER_TIMEOUT: '封面读取超时',
-      MEDIA_COVER_NOT_FOUND: '来源暂无封面',
-      MEDIA_COVER_BUSY: '封面服务繁忙',
-      MEDIA_COVER_UPSTREAM: '封面来源暂不可用',
+    const keys: Record<string, CoverFailureKey> = {
+      MEDIA_COVER_TIMEOUT: 'media.cover.timeout',
+      MEDIA_COVER_NOT_FOUND: 'media.cover.notFound',
+      MEDIA_COVER_BUSY: 'media.cover.busy',
+      MEDIA_COVER_UPSTREAM: 'media.cover.upstream',
     };
-    if (labels[error.code]) return labels[error.code]!;
-    if (error.kind === 'offline') return '网络连接不可用';
+    if (keys[error.code]) return keys[error.code]!;
+    if (error.kind === 'offline') return 'media.cover.offline';
   }
-  return '封面加载失败';
+  return 'media.cover.loadFailed';
 };
+
+const placeholderKeys = {
+  movie: 'media.kind.movie',
+  series: 'media.kind.series',
+  season: 'media.kind.series',
+  episode: 'media.kind.episode',
+  album: 'media.kind.album',
+  track: 'common.channel.music',
+  audiobook: 'media.kind.audiobook',
+} as const;
+type PlaceholderKey = (typeof placeholderKeys)[keyof typeof placeholderKeys];
 
 /** Load visible covers through the authenticated transport, then release blobs on unmount. */
 export function MediaCover({
@@ -53,9 +74,10 @@ export function MediaCover({
   retryable?: boolean;
   loadWithoutMetadata?: boolean;
 }) {
+  const { t } = useI18n();
   const host = useRef<HTMLSpanElement>(null);
   const [url, setUrl] = useState('');
-  const [failed, setFailed] = useState('');
+  const [failed, setFailed] = useState<CoverFailureKey | ''>('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setUrl('');
@@ -101,7 +123,7 @@ export function MediaCover({
         blobUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
         setUrl(blobUrl);
       } catch (error) {
-        if (!controller.signal.aborted) setFailed(failureLabel(error));
+        if (!controller.signal.aborted) setFailed(failureKey(error));
       }
     }
     if (typeof IntersectionObserver !== 'undefined' && host.current) {
@@ -147,29 +169,19 @@ export function MediaCover({
       }
     >
       {url && !failed ? (
-        <img src={url} alt="" decoding="async" onError={() => setFailed('封面图片无法解码')} />
+        <img src={url} alt="" decoding="async" onError={() => setFailed('media.cover.decodeFailed')} />
       ) : (
         <span className="media-cover-title" aria-label={item.title}>
           {item.kind === 'artist'
             ? Array.from(item.title)[0]
-            : (
-                {
-                  movie: '电影',
-                  series: '剧集',
-                  season: '剧集',
-                  episode: '单集',
-                  album: '专辑',
-                  track: '音乐',
-                  audiobook: '有声书',
-                } as Record<string, string>
-              )[item.kind] || '影音'}
+            : t((placeholderKeys as Record<string, PlaceholderKey>)[item.kind] ?? 'media.title')}
         </span>
       )}
       {failed && retryable && (
         <span className="media-cover-retry">
-          <small role="status">{failed}</small>
+          <small role="status">{t(failed)}</small>
           <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-            重试封面
+            {t('media.cover.retry')}
           </button>
         </span>
       )}

@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n/index.ts';
 export interface PlaybackStream {
   type: string;
   codec: string;
@@ -32,7 +33,7 @@ export function playbackSupport(
   contentType: string,
   streams: PlaybackStream[] = [],
 ): string {
-  if (!contentType || contentType === 'application/octet-stream') return '格式信息不足，将尝试直接播放。';
+  if (!contentType || contentType === 'application/octet-stream') return t('media.support.unknownFormat');
   try {
     const playable = streams.filter((stream) => ['audio', 'video'].includes(stream.type) && !stream.attachedPicture);
     const unsupported = playable.filter((stream) => {
@@ -40,28 +41,28 @@ export function playbackSupport(
       return codec && !media.canPlayType(`${contentType}; codecs="${codec}"`);
     });
     if (unsupported.length) {
-      const kinds = unsupported.some((stream) => stream.type === 'video') ? '视频或音轨' : '部分音轨';
-      return `设备未声明支持${kinds}编码（${[...new Set(unsupported.map((stream) => stream.codec))].join('、')}），仍可尝试直放；若无声可尝试切换音轨，播放失败请选择其他版本。当前不提供转码。`;
+      const codecs = [...new Set(unsupported.map((stream) => stream.codec))].join(t('media.support.codecSeparator'));
+      return unsupported.some((stream) => stream.type === 'video')
+        ? t('media.support.videoCodecs', { codecs })
+        : t('media.support.audioCodecs', { codecs });
     }
     if (playable.length && playable.every((stream) => codecDeclaration(stream, contentType)))
-      return '设备声明支持扫描到的音视频编码，将尝试直接播放；实际解码能力以播放结果为准。';
-    if (playable.length)
-      return '已读取资源编码，但扫描信息不足以完整判断编码规格兼容性，将尝试直接播放；实际解码能力以播放结果为准。当前不提供转码。';
+      return t('media.support.codecsDeclared');
+    if (playable.length) return t('media.support.codecsPartial');
     return media.canPlayType(contentType)
-      ? '设备声明支持此容器，将尝试直接播放；实际解码能力以播放结果为准。'
-      : '设备未声明支持此格式，仍可尝试直放；失败时请选择其他版本。当前不提供转码。';
+      ? t('media.support.containerDeclared')
+      : t('media.support.containerUndeclared');
   } catch {
-    return '无法检测设备格式支持，将尝试直接播放。';
+    return t('media.support.undetectable');
   }
 }
 
 export function playbackFailure(error: unknown, mediaError?: Pick<MediaError, 'code'> | null): string {
   const name = error && typeof error === 'object' && 'name' in error ? error.name : '';
-  if (name === 'NotAllowedError') return '浏览器尚未允许播放，请点击继续。';
-  if (name === 'NotSupportedError' || mediaError?.code === 4)
-    return '当前设备无法直放此资源，请选择其他版本或支持该格式的设备。当前不提供转码。';
-  if (mediaError?.code === 3) return '资源解码失败，文件可能损坏或编码不受设备支持。请尝试其他版本。';
-  if (mediaError?.code === 2) return '资源读取中断，请检查网络后点击继续重试。';
-  if (name === 'AbortError' || mediaError?.code === 1) return '播放已中断，可点击继续重试。';
-  return '播放失败，请检查连接后重试，或选择其他版本。';
+  if (name === 'NotAllowedError') return t('media.failure.notAllowed');
+  if (name === 'NotSupportedError' || mediaError?.code === 4) return t('media.failure.notSupported');
+  if (mediaError?.code === 3) return t('media.failure.decode');
+  if (mediaError?.code === 2) return t('media.failure.network');
+  if (name === 'AbortError' || mediaError?.code === 1) return t('media.failure.aborted');
+  return t('media.failure.other');
 }
