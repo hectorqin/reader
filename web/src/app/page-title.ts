@@ -1,34 +1,36 @@
+import { subscribeLocale, t, type MessageKey } from '../shared/i18n/index.ts';
+
 const APP = 'reader';
 
 /** First match wins, so the specific paths come before the sections that contain them. */
-const TITLES: Array<[RegExp, string]> = [
-  [/^\/$/, '首页'],
-  [/^\/shelf$/, '书架'],
-  [/^\/search$/, '搜索'],
-  [/^\/library\/files$/, '文件管理'],
-  [/^\/library(\/|$)/, '书库'],
-  [/^\/sources(\/|$)/, '书源'],
-  [/^\/book\//, '阅读'],
-  [/^\/me$/, '我的'],
-  [/^\/me\/settings$/, '偏好设置'],
-  [/^\/me\/stats$/, '时长统计'],
-  [/^\/me\/account$/, '账号与连接'],
-  [/^\/me\/opds$/, '外部阅读器'],
-  [/^\/me\/admin\/users$/, '用户管理'],
-  [/^\/me\/admin\/registration$/, '注册与邀请'],
-  [/^\/me\/admin\/services$/, '服务配置'],
-  [/^\/media\/search$/, '影音搜索'],
-  [/^\/media\/([^/]+\/)?favorites$/, '我的收藏'],
-  [/^\/media\/([^/]+\/)?queue$/, '待播队列'],
-  [/^\/media\/[^/]+\/history$/, '播放记录'],
-  [/^\/media\/[^/]+\/settings\/libraries/, '媒体库'],
-  [/^\/media\/[^/]+\/settings\/tasks$/, '扫描与刮削'],
-  [/^\/media\/[^/]+\/folders(\/|$)/, '文件夹浏览'],
-  [/^\/media\/[^/]+\/player(\/|$)/, '正在播放'],
-  [/^\/media\/video(\/|$)/, '影视'],
-  [/^\/media\/music(\/|$)/, '音乐'],
-  [/^\/media\/audiobook(\/|$)/, '有声书'],
-  [/^\/media(\/|$)/, '影音'],
+const TITLES: Array<[RegExp, MessageKey & `nav.title.${string}`]> = [
+  [/^\/$/, 'nav.title.home'],
+  [/^\/shelf$/, 'nav.title.shelf'],
+  [/^\/search$/, 'nav.title.search'],
+  [/^\/library\/files$/, 'nav.title.files'],
+  [/^\/library(\/|$)/, 'nav.title.library'],
+  [/^\/sources(\/|$)/, 'nav.title.sources'],
+  [/^\/book\//, 'nav.title.reader'],
+  [/^\/me$/, 'nav.title.me'],
+  [/^\/me\/settings$/, 'nav.title.settings'],
+  [/^\/me\/stats$/, 'nav.title.stats'],
+  [/^\/me\/account$/, 'nav.title.account'],
+  [/^\/me\/opds$/, 'nav.title.opds'],
+  [/^\/me\/admin\/users$/, 'nav.title.adminUsers'],
+  [/^\/me\/admin\/registration$/, 'nav.title.adminRegistration'],
+  [/^\/me\/admin\/services$/, 'nav.title.adminServices'],
+  [/^\/media\/search$/, 'nav.title.mediaSearch'],
+  [/^\/media\/([^/]+\/)?favorites$/, 'nav.title.favorites'],
+  [/^\/media\/([^/]+\/)?queue$/, 'nav.title.queue'],
+  [/^\/media\/[^/]+\/history$/, 'nav.title.history'],
+  [/^\/media\/[^/]+\/settings\/libraries/, 'nav.title.mediaLibraries'],
+  [/^\/media\/[^/]+\/settings\/tasks$/, 'nav.title.mediaTasks'],
+  [/^\/media\/[^/]+\/folders(\/|$)/, 'nav.title.folders'],
+  [/^\/media\/[^/]+\/player(\/|$)/, 'nav.title.nowPlaying'],
+  [/^\/media\/video(\/|$)/, 'nav.title.video'],
+  [/^\/media\/music(\/|$)/, 'nav.title.music'],
+  [/^\/media\/audiobook(\/|$)/, 'nav.title.audiobook'],
+  [/^\/media(\/|$)/, 'nav.title.media'],
 ];
 
 /**
@@ -41,5 +43,24 @@ const TITLES: Array<[RegExp, string]> = [
  */
 export function pageTitle(pathname: string): string {
   const match = TITLES.find(([pattern]) => pattern.test(pathname));
-  return match ? `${match[1]} · ${APP}` : APP;
+  return match ? `${t(match[1])} · ${APP}` : APP;
+}
+
+let applied: { pathname: string; title: string } | null = null;
+let unsubscribe: (() => void) | null = null;
+
+/**
+ * Sets the tab's title for a route and keeps it in the interface language: after a
+ * switch the title is rewritten, unless a page has since put its own there.
+ */
+export function applyPageTitle(pathname: string): void {
+  const title = pageTitle(pathname);
+  document.title = title;
+  applied = { pathname, title };
+  unsubscribe ??= subscribeLocale(() => {
+    if (!applied || document.title !== applied.title) return;
+    const next = pageTitle(applied.pathname);
+    document.title = next;
+    applied = { pathname: applied.pathname, title: next };
+  });
 }

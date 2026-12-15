@@ -1,4 +1,4 @@
-import { pageTitle } from './page-title.ts';
+import { applyPageTitle } from './page-title.ts';
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../shared/stores/auth.store.ts';
@@ -35,7 +35,7 @@ function AuthenticatedShell() {
   }, [runtime, location.pathname, media]);
   const mode = !media && location.pathname.startsWith('/media') ? 'push' : navMode(location.pathname);
   useEffect(() => {
-    document.title = pageTitle(location.pathname);
+    applyPageTitle(location.pathname);
   }, [location.pathname]);
   // "/" goes to search from anywhere a keystroke is not already text or a reading/playback command.
   useEffect(() => {
