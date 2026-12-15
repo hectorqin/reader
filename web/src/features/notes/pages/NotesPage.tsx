@@ -280,7 +280,7 @@ export function NotesPage() {
                       ) : (
                         <i className="notes-swatch" aria-hidden="true" />
                       )}
-                      {typeLabel(note.type)}
+                      {t(`notes.kind.${note.type}`)}
                     </span>
                     {/* A bookmark's text is only its book's title, which the line below already says. */}
                     {note.type !== 'bookmark' && note.text && <span className="notes-quote">{note.text}</span>}

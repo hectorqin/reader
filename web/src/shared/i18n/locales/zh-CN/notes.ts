@@ -59,10 +59,14 @@ export const notes = {
   'notes.tags.suggested': '常用标签',
   'notes.tags.addOne': '添加标签 {tag}',
   'notes.export.title': '导出笔记',
-  'notes.export.hintFiltered':
-    '导出当前筛选出的 {count} 条。书评随所在的书一起导出。Markdown 按书分组，不含书签，适合放进笔记软件；JSON 包含书签与位置，适合备份。',
-  'notes.export.hintAll':
-    '导出全部 {count} 条。书评随所在的书一起导出。Markdown 按书分组，不含书签，适合放进笔记软件；JSON 包含书签与位置，适合备份。',
+  'notes.export.hintFiltered': {
+    other:
+      '导出当前筛选出的 {count} 条。书评随所在的书一起导出。Markdown 按书分组，不含书签，适合放进笔记软件；JSON 包含书签与位置，适合备份。',
+  },
+  'notes.export.hintAll': {
+    other:
+      '导出全部 {count} 条。书评随所在的书一起导出。Markdown 按书分组，不含书签，适合放进笔记软件；JSON 包含书签与位置，适合备份。',
+  },
   'notes.export.download': '下载 {format}',
   'notes.export.copy': '复制 {format}',
   'notes.export.busy': '正在导出…',
@@ -87,4 +91,7 @@ export const notes = {
   'notes.review.saved': '书评已保存',
   'notes.review.deleted': '书评已删除',
   'notes.review.saveFailed': '书评保存失败，请重试',
+  'notes.kind.highlight': '高亮',
+  'notes.kind.note': '批注',
+  'notes.kind.bookmark': '书签',
 } as const;

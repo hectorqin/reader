@@ -60,10 +60,16 @@ export const notes = {
   'notes.tags.suggested': 'Frequent tags',
   'notes.tags.addOne': 'Add tag {tag}',
   'notes.export.title': 'Export notes',
-  'notes.export.hintFiltered':
-    'Exports the {count} notes matching the filters. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
-  'notes.export.hintAll':
-    'Exports all {count} notes. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
+  'notes.export.hintFiltered': {
+    one: 'Exports the {count} note matching the filters. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
+    other:
+      'Exports the {count} notes matching the filters. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
+  },
+  'notes.export.hintAll': {
+    one: 'Exports your {count} note. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
+    other:
+      'Exports all {count} notes. Reviews come with their books. Markdown is grouped by book and leaves out bookmarks, for note-taking apps; JSON includes bookmarks and positions, for backups.',
+  },
   'notes.export.download': 'Download {format}',
   'notes.export.copy': 'Copy {format}',
   'notes.export.busy': 'Exporting…',
@@ -88,4 +94,7 @@ export const notes = {
   'notes.review.saved': 'Review saved',
   'notes.review.deleted': 'Review deleted',
   'notes.review.saveFailed': 'Could not save the review; please try again',
+  'notes.kind.highlight': 'Highlight',
+  'notes.kind.note': 'Annotation',
+  'notes.kind.bookmark': 'Bookmark',
 } satisfies DomainMessages<'notes'>;

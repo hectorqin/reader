@@ -47,4 +47,11 @@ export const settings = {
   'settings.signOut': '退出登录',
   'settings.signOut.busy': '正在退出…',
   'settings.signOut.text': '将退出 {server} 上的账号「{name}」，之后需要重新登录才能继续使用。',
+  'settings.theme.system': '跟随系统',
+  'settings.theme.light': '浅色',
+  'settings.theme.dark': '深色',
+  'settings.theme.warm': '暖陶',
+  'settings.theme.blue': '雾蓝',
+  'settings.theme.green': '青绿',
+  'settings.theme.glass': '液态玻璃',
 } as const;

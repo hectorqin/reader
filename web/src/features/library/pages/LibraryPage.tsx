@@ -9,10 +9,46 @@ import type { BrowseEntry } from '../../../api/types.ts';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
 import { DialogView, type Dialog } from '../../../ui/dialog.tsx';
-import { formatBytes, formatDate } from '../../../lib/format.ts';
+import { formatBytes } from '../../../lib/format.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { Pager } from '../../../ui/pager.tsx';
-import { formatApiError, t, useI18n } from '../../../shared/i18n/index.ts';
+import { formatApiError, t, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
+import { zhCN } from '../../../shared/i18n/locales/zh-CN/index.ts';
+
+/** A relative time for recent moments, a calendar date (YYYY-MM-DD) after a week. */
+export function formatModified(ms: number): string {
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return t('library.files.justNow');
+  if (diff < 3_600_000) return t('library.files.minutesAgo', { count: Math.floor(diff / 60_000) });
+  if (diff < 86_400_000) return t('library.files.hoursAgo', { count: Math.floor(diff / 3_600_000) });
+  if (diff < 7 * 86_400_000) return t('library.files.daysAgo', { count: Math.floor(diff / 86_400_000) });
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+const SKIP_REASONS = [
+  'library.upload.reason.unsupported',
+  'library.upload.reason.exists',
+  'library.upload.reason.entryTooLarge',
+  'library.upload.reason.tooDeep',
+  'library.upload.reason.unzipFailed',
+] as const satisfies MessageKey[];
+
+/**
+ * An upload skip reason in the interface language. The server words them in Chinese
+ * (server/src/services/uploads.ts); the known ones are matched against the zh-CN
+ * dictionary, and anything else is shown as the server said it.
+ */
+export function localizeSkipReason(reason: string): string {
+  const known = SKIP_REASONS.find((key) => zhCN[key] === reason);
+  if (known) return t(known);
+  const [prefix, suffix] = zhCN['library.upload.reason.unzipFailedCode'].split('{code}') as [string, string];
+  if (reason.startsWith(prefix) && reason.endsWith(suffix) && reason.length > prefix.length + suffix.length)
+    return t('library.upload.reason.unzipFailedCode', {
+      code: reason.slice(prefix.length, -suffix.length || undefined),
+    });
+  return reason;
+}
 
 function CollectionHeader({
   title,
@@ -61,7 +97,7 @@ function entryMeta(entry: BrowseEntry): React.ReactNode[] {
   const result: React.ReactNode[] = [];
   if (entry.type === 'file') {
     if (entry.size > 0) result.push(<span key="size">{formatBytes(entry.size)}</span>);
-    if (entry.mtime > 0) result.push(<span key="mtime">{formatDate(entry.mtime)}</span>);
+    if (entry.mtime > 0) result.push(<span key="mtime">{formatModified(entry.mtime)}</span>);
   }
   if (entry.scanned)
     result.push(
@@ -90,7 +126,10 @@ const describeUpload = (result: { uploaded: unknown[]; skipped: Array<{ reason: 
   text:
     t('library.files.uploaded', { count: result.uploaded.length }) +
     (result.skipped.length
-      ? t('library.files.uploadSkipped', { count: result.skipped.length, reason: result.skipped[0]!.reason })
+      ? t('library.files.uploadSkipped', {
+          count: result.skipped.length,
+          reason: localizeSkipReason(result.skipped[0]!.reason),
+        })
       : ''),
   error: result.uploaded.length === 0,
 });

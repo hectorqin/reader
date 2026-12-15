@@ -7,6 +7,10 @@ import { render } from '../src/shared/ui/render-root.ts';
 import { RuntimeContext } from '../src/app/providers/runtime-context.tsx';
 import { NotesPage } from '../src/features/notes/pages/NotesPage.tsx';
 import { SettingsPage } from '../src/features/account/pages/SettingsPage.tsx';
+import { MinePage } from '../src/features/account/pages/MinePage.tsx';
+import { formatModified, localizeSkipReason } from '../src/features/library/pages/LibraryPage.tsx';
+import { saveThemePreference } from '../src/shared/theme/theme.ts';
+import { useSyncStore } from '../src/shared/stores/sync.store.ts';
 import { useAuthStore } from '../src/shared/stores/auth.store.ts';
 import { initI18n, setLocalePreference } from '../src/shared/i18n/index.ts';
 import {
@@ -149,8 +153,9 @@ describe('读书笔记 in English', () => {
     );
     expect(root.querySelector('.notes-meta')?.textContent).toContain('11/2/2026');
     expect(button('Delete this highlight')).toBeTruthy();
+    expect(root.querySelector('.notes-kind')?.textContent).toBe('Highlight');
     await act(async () => button('Export').click());
-    expect(document.body.textContent).toContain('Exports all 1 notes.');
+    expect(document.body.textContent).toContain('Exports your 1 note.');
     await act(async () => button('Copy Markdown').click());
     await settle();
     expect(document.querySelector('.notes-export-status')?.textContent).toBe('Copied 1 note and 2 reviews');
@@ -185,5 +190,51 @@ describe('偏好设置 in English', () => {
     expect(root.querySelector('.settings-link strong')?.textContent).toBe('Connect external readers');
     await act(async () => setLocalePreference('zh-CN'));
     expect(tabs()).toEqual(['外观与主题', '书架', '影音浏览', '播放']);
+  });
+});
+
+describe('我的 in English', () => {
+  it('words the theme summary and the connection state in English', async () => {
+    useAuthStore.setState({
+      verifiedUser: { id: 'u', username: 'lin', displayName: 'Lin', role: 'member', createdAt: 0 },
+    });
+    act(() => useSyncStore.getState().update({ state: 'offline', lastSyncAt: null, pending: false, message: '' }));
+    saveThemePreference('i18n-mine', { theme: 'blue', mode: 'dark' });
+    await setLocalePreference('en');
+    const runtime = {
+      api: { baseUrl: 'https://reader.example.com', signOut: vi.fn() },
+      mediaApi: { preferenceScope: () => 'i18n-mine' },
+    } as any;
+    act(() =>
+      render(
+        <RuntimeContext.Provider value={runtime}>
+          <MemoryRouter initialEntries={['/me']}>
+            <Routes>
+              <Route path="/me" element={<MinePage />} />
+            </Routes>
+          </MemoryRouter>
+        </RuntimeContext.Provider>,
+        root,
+      ),
+    );
+    expect(root.querySelector('.mine-profile small')?.textContent).toContain('Offline reader.example.com');
+    expect(root.querySelector('a[href="/me/settings"]')?.textContent).toBe('PreferencesMist blue · Dark');
+    act(() => useSyncStore.getState().update({ state: 'idle', lastSyncAt: null, pending: false, message: '' }));
+  });
+});
+
+describe('文件管理 in English', () => {
+  it('words recent change times and upload skip reasons in the interface language', async () => {
+    const now = Date.now();
+    expect(formatModified(now - 5 * 60_000)).toBe('5 分钟前');
+    expect(localizeSkipReason('同名文件已存在')).toBe('同名文件已存在');
+    await setLocalePreference('en');
+    expect(formatModified(now - 1_000)).toBe('just now');
+    expect(formatModified(now - 60_000)).toBe('1 minute ago');
+    expect(formatModified(now - 3 * 3_600_000)).toBe('3 hours ago');
+    expect(formatModified(now - 2 * 86_400_000)).toBe('2 days ago');
+    expect(localizeSkipReason('同名文件已存在')).toBe('a file with that name already exists');
+    expect(localizeSkipReason('无法解压（ZIP_BAD）')).toBe('cannot be extracted (ZIP_BAD)');
+    expect(localizeSkipReason('something new')).toBe('something new');
   });
 });

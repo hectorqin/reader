@@ -4,15 +4,29 @@ import { LIBRARY_PATH } from '../../../shared/library-link.ts';
 import { useState, type ReactNode } from 'react';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
-import { themeSummary } from '../../../shared/theme/theme.ts';
+import type { ThemePreference } from '../../../shared/theme/theme.ts';
 import { useThemeState } from '../../../shared/theme/use-theme.ts';
 import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import { useSyncStore } from '../../../shared/stores/sync.store.ts';
-import { connectionLabel } from '../../../app/AppNav.tsx';
+import type { SyncState } from '../../../core/sync.ts';
 import '../../home/styles/home.css';
 import '../styles/mine.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
-import { useI18n } from '../../../shared/i18n/index.ts';
+import { t, useI18n } from '../../../shared/i18n/index.ts';
+
+/** The theme row's summary: "跟随系统", or "雾蓝 · 深色", in the interface language. */
+function themeSummary(preference: ThemePreference): string {
+  if (preference.mode === 'system') return t('settings.theme.system');
+  return `${t(`settings.theme.${preference.theme}`)} · ${t(`settings.theme.${preference.mode}`)}`;
+}
+
+/** The sync engine's verdict as the sidebar shows it: a dot state and its word. */
+function connectionLabel(state: SyncState): { state: 'online' | 'offline' | 'error'; label: string } {
+  if (state === 'offline') return { state: 'offline', label: t('settings.sync.offline') };
+  if (state === 'error') return { state: 'error', label: t('settings.sync.error') };
+  if (state === 'syncing') return { state: 'online', label: t('settings.sync.syncing') };
+  return { state: 'online', label: t('settings.sync.idle') };
+}
 
 function Row({
   icon,

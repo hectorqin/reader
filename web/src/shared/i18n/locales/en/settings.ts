@@ -48,4 +48,11 @@ export const settings = {
   'settings.signOut': 'Sign out',
   'settings.signOut.busy': 'Signing out…',
   'settings.signOut.text': 'You will be signed out of “{name}” on {server} and need to sign in again to continue.',
+  'settings.theme.system': 'Follow system',
+  'settings.theme.light': 'Light',
+  'settings.theme.dark': 'Dark',
+  'settings.theme.warm': 'Terracotta',
+  'settings.theme.blue': 'Mist blue',
+  'settings.theme.green': 'Teal',
+  'settings.theme.glass': 'Liquid glass',
 } satisfies DomainMessages<'settings'>;

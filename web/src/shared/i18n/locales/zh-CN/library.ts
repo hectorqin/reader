@@ -46,4 +46,16 @@ export const library = {
   'library.picker.loadFailed': '文件夹读取失败',
   'library.picker.noSubfolders': '「{name}」里没有子文件夹',
   'library.picker.moving': '正在移动',
+  'library.files.justNow': '刚刚',
+  'library.files.minutesAgo': { other: '{count} 分钟前' },
+  'library.files.hoursAgo': { other: '{count} 小时前' },
+  'library.files.daysAgo': { other: '{count} 天前' },
+  // The server's upload skip reasons (server/src/services/uploads.ts), word for word: the
+  // page matches them to show them in the interface language.
+  'library.upload.reason.unsupported': '不是支持的书籍格式',
+  'library.upload.reason.exists': '同名文件已存在',
+  'library.upload.reason.entryTooLarge': '压缩包内条目过大',
+  'library.upload.reason.tooDeep': '目录嵌套过深',
+  'library.upload.reason.unzipFailed': '无法解压',
+  'library.upload.reason.unzipFailedCode': '无法解压（{code}）',
 } as const;
