@@ -6,6 +6,7 @@ import {
   type AssetPayload,
   type HandlerContext,
   type Manifest,
+  type ManifestNoticeCode,
   type ParsedSource,
   type TocEntry,
 } from './registry.ts';
@@ -44,7 +45,10 @@ async function enhanced(ctx: HandlerContext): Promise<{ key: string; book: PdfBo
 const partPath = (index: number): string => `pdf/part${String(index).padStart(4, '0')}.xhtml`;
 
 /** The pages as one document, drawn by the client (the `pdfjs` mode, and the fallback for a scan). */
-function pagesManifest(ctx: HandlerContext, notice?: string): Manifest {
+function pagesManifest(
+  ctx: HandlerContext,
+  notice?: { text: string; code: ManifestNoticeCode; params?: Record<string, string | number> },
+): Manifest {
   return {
     kind: 'document',
     total: 1,
@@ -59,7 +63,9 @@ function pagesManifest(ctx: HandlerContext, notice?: string): Manifest {
         href: 'document',
       },
     ],
-    ...(notice ? { notice } : {}),
+    ...(notice
+      ? { notice: notice.text, noticeCode: notice.code, ...(notice.params ? { noticeParams: notice.params } : {}) }
+      : {}),
   };
 }
 
@@ -109,7 +115,11 @@ export const pdfHandler = registerFileHandler({
     if (ctx.variant !== 'enhanced') return pagesManifest(ctx);
     const { key, book } = await enhanced(ctx);
     // A scan has no text to reflow: the pages are the book, and the reader is told why.
-    if (!book.hasText) return pagesManifest(ctx, '这本 PDF 没有文字层（可能是扫描版），已按原版页面打开。');
+    if (!book.hasText)
+      return pagesManifest(ctx, {
+        text: '这本 PDF 没有文字层（可能是扫描版），已按原版页面打开。',
+        code: 'PDF_SCANNED_FALLBACK',
+      });
     const { chapters } = book;
     const groups: Manifest['groups'] = [];
     for (let offset = 0; offset < chapters.length; offset += CHAPTER_WINDOW) {

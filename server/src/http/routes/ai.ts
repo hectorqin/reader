@@ -11,6 +11,11 @@ import {
 import { AiUsageService } from '../../services/ai-usage.ts';
 import { BusinessSettingsReader } from '../../services/business-settings.ts';
 import { withSignal } from '../request-signal.ts';
+import { resolveRequestLocale } from '../../lib/locale.ts';
+
+/** AI output follows the interface language the client sends as `Accept-Language`. */
+const requestLocale = (req: { headers: Record<string, string | string[] | undefined> }) =>
+  resolveRequestLocale(req.headers['accept-language']);
 
 export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
   const readAi = () => new BusinessSettingsReader(ctx.db).read('ai');
@@ -72,7 +77,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
         typeof body.content !== 'string'
       )
         throw badRequest('缺少章节内容');
-      return service.summary(currentUser(req).id, body.bookId, body.chapterId, body.content);
+      return service.summary(currentUser(req).id, body.bookId, body.chapterId, body.content, requestLocale(req));
     },
   );
   // Spoiler-free AI companion: recap + evolving character relationship graph bounded by reading progress.
@@ -114,6 +119,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
             ...(window !== undefined ? { window } : {}),
             ...(backfill !== undefined ? { backfill } : {}),
             ...(generateRecap !== undefined ? { generateRecap } : {}),
+            locale: requestLocale(req),
           },
           signal,
         ),
@@ -138,6 +144,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
       ...(query.q ? { query: query.q } : {}),
       ...(rawCategory ? { category: rawCategory as CompanionEntityCategory } : {}),
       ...(sectionIndex !== undefined ? { sectionIndex } : {}),
+      locale: requestLocale(req),
     });
   });
   // A question about a passage the reader selected. The lengths are checked again in the service, which words the refusal.
@@ -172,12 +179,13 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
     },
     async (req) => {
       const { bookId, sectionIndex, ...input } = req.body;
+      const locale = requestLocale(req);
       let context = input.context ?? '';
       if (sectionIndex !== undefined && input.action !== 'translate') {
-        const memory = companion.buildSpoilerFreeMemory(bookId, sectionIndex, input.text);
+        const memory = companion.buildSpoilerFreeMemory(bookId, sectionIndex, input.text, locale);
         if (memory) context = context ? `${memory}\n\n${context}` : memory;
       }
-      return service.assist(currentUser(req).id, bookId, { ...input, ...(context ? { context } : {}) });
+      return service.assist(currentUser(req).id, bookId, { ...input, ...(context ? { context } : {}) }, locale);
     },
   );
 }
