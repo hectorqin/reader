@@ -12,6 +12,7 @@ import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import com.htmake.readerpro.R
 
 /**
  * The platform's own `TextToSpeech`, exposed to the web layer as
@@ -96,7 +97,7 @@ class SpeechBridge(
         override fun onError(utteranceId: String?) {
             if (utteranceId != null && utteranceId != currentUtterance) return
             currentUtterance = ""
-            emit("error", "朗读失败", utteranceId.orEmpty())
+            emit("error", context.getString(R.string.tts_error_generic), utteranceId.orEmpty())
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {
@@ -129,7 +130,7 @@ class SpeechBridge(
                     emit("ready", null)
                 } else {
                     ready = false
-                    emit("error", "系统语音引擎初始化失败")
+                    emit("error", context.getString(R.string.tts_error_init))
                 }
             }
         }
@@ -194,7 +195,7 @@ class SpeechBridge(
             if (result == TextToSpeech.ERROR) {
                 val failedUtterance = currentUtterance
                 currentUtterance = ""
-                emit("error", "朗读启动失败", failedUtterance)
+                emit("error", context.getString(R.string.tts_error_start), failedUtterance)
             }
         }
     }
@@ -376,13 +377,13 @@ class SpeechBridge(
 
     /** The error codes a reader can act on, in words. */
     private fun errorMessage(code: Int): String = when (code) {
-        TextToSpeech.ERROR_SYNTHESIS -> "语音合成失败，请检查系统 TTS 引擎"
-        TextToSpeech.ERROR_SERVICE -> "语音服务不可用"
-        TextToSpeech.ERROR_OUTPUT -> "音频输出不可用"
-        TextToSpeech.ERROR_NETWORK -> "网络语音需要联网"
-        TextToSpeech.ERROR_NETWORK_TIMEOUT -> "网络语音超时"
-        TextToSpeech.ERROR_NOT_INSTALLED_YET -> "语音数据未下载完成"
-        else -> "朗读失败（$code）"
+        TextToSpeech.ERROR_SYNTHESIS -> context.getString(R.string.tts_error_synthesis)
+        TextToSpeech.ERROR_SERVICE -> context.getString(R.string.tts_error_service)
+        TextToSpeech.ERROR_OUTPUT -> context.getString(R.string.tts_error_output)
+        TextToSpeech.ERROR_NETWORK -> context.getString(R.string.tts_error_network)
+        TextToSpeech.ERROR_NETWORK_TIMEOUT -> context.getString(R.string.tts_error_network_timeout)
+        TextToSpeech.ERROR_NOT_INSTALLED_YET -> context.getString(R.string.tts_error_not_installed)
+        else -> context.getString(R.string.tts_error_code, code)
     }
 
     companion object {

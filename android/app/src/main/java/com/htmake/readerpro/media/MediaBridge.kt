@@ -22,6 +22,7 @@ import com.htmake.readerpro.web.WebHost
 import java.net.URI
 import org.json.JSONObject
 import org.json.JSONArray
+import com.htmake.readerpro.R
 
 /** Origin-scoped, main-frame-only command channel, separate from all reading bridges. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -51,7 +52,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) { publish() }
         override fun onPlayerError(exception: androidx.media3.common.PlaybackException) {
-            error = "原生播放器无法播放此资源，请检查连接或格式。"; publish()
+            error = context.getString(R.string.media_error_native_playback); publish()
         }
     }
 
@@ -82,7 +83,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
                 val connected = pending.get(); controller = connected; future = null
                 connected.addListener(listener)
                 pendingCommand?.let { command(connected, it) }; pendingCommand = null
-            }.onFailure { error = "无法连接后台播放器。"; publish() }
+            }.onFailure { error = context.getString(R.string.media_error_connect_background); publish() }
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -105,7 +106,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
                     val configured = player.sendCustomCommand(SessionCommand(MediaPlaybackService.CONFIGURE, Bundle.EMPTY), Bundle().apply { putString("plan", plan.toString()) })
                     configured.addListener({
                         if (!disposed && runCatching { configured.get().resultCode }.getOrNull() != androidx.media3.session.SessionResult.RESULT_SUCCESS) {
-                            error = "无法开始后台队列播放。"; publish()
+                            error = context.getString(R.string.media_error_queue_start); publish()
                         } else if (!disposed && activeId == id && plan.optBoolean("video", false)) {
                             context.startActivity(Intent(context, MediaVideoActivity::class.java))
                         }
@@ -137,7 +138,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
                         putLong("revision", payload.getLong("revision")); putInt("index", payload.getInt("index")); putInt("direction", payload.getInt("direction"))
                     })
                     result.addListener({
-                        if (runCatching { result.get().resultCode }.getOrNull() != androidx.media3.session.SessionResult.RESULT_SUCCESS) error = "播放列表已变化，请核对后重试。"
+                        if (runCatching { result.get().resultCode }.getOrNull() != androidx.media3.session.SessionResult.RESULT_SUCCESS) error = context.getString(R.string.media_error_queue_changed)
                         publishedQueue = null; publish()
                     }, ContextCompat.getMainExecutor(context))
                 }
@@ -168,7 +169,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
                 else -> throw IllegalArgumentException("Unknown media action")
             }
             publish()
-        }.onFailure { error = if (payload.optString("action") == "audioTrack") "音轨已变化或设备不支持，请重新选择。" else "播放请求无效。"; publish() }
+        }.onFailure { error = context.getString(if (payload.optString("action") == "audioTrack") R.string.media_error_audio_track else R.string.media_error_invalid_request); publish() }
     }
 
     private fun publish() {
@@ -183,7 +184,7 @@ class MediaBridge(private val context: Context, private val webView: WebView, pr
                 if (group.type == C.TRACK_TYPE_AUDIO) for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
                     audioTracks.put(JSONObject().put("id", "$groupIndex:$trackIndex").put("groupId", group.mediaTrackGroup.id)
-                        .put("label", format.label ?: format.language ?: "音轨 ${audioTracks.length() + 1}")
+                        .put("label", format.label ?: format.language ?: context.getString(R.string.media_audio_track_label, audioTracks.length() + 1))
                         .put("supported", group.isTrackSupported(trackIndex)).put("selected", group.isTrackSelected(trackIndex)))
                 }
             }

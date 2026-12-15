@@ -33,9 +33,9 @@ done
 note "==> checking project imports resolve"
 for file in $(find "$android_dir/app/src" -name '*.kt'); do
   sed -n 's/^import com\.htmake\.readerpro\.\(.*\)$/\1/p' "$file" | while read -r symbol; do
-    # `BuildConfig` is generated, and a class name is the last dot segment.
+    # `BuildConfig` and `R` are generated, and a class name is the last dot segment.
     case "$symbol" in
-      BuildConfig) continue ;;
+      BuildConfig | R) continue ;;
     esac
     path="$android_dir/app/src/main/java/com/htmake/readerpro/$(printf '%s' "$symbol" | tr '.' '/').kt"
     if [ ! -f "$path" ]; then

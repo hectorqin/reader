@@ -36,6 +36,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.ListenableFuture
+import com.htmake.readerpro.R
 
 /** A surface for the service-owned player. No URLs or credentials enter the activity intent. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -91,9 +92,9 @@ class MediaVideoActivity : AppCompatActivity() {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2111913.toInt(), 0x00111913))
         }
         val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
-        heading.addView(actionButton("‹", "返回") { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        heading.addView(actionButton("‹", getString(R.string.video_back)) { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
         title = TextView(this).apply {
-            text = "视频播放"; textSize = 16f; setTextColor(Color.WHITE)
+            text = getString(R.string.video_title_default); textSize = 16f; setTextColor(Color.WHITE)
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(12), 0, dp(12), 0)
         }
@@ -103,11 +104,11 @@ class MediaVideoActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(10), 0)
         }
-        previous = actionButton("上一集", "上一集") { move(MediaPlaybackService.PREVIOUS) }
-        next = actionButton("下一集", "下一集") { move(MediaPlaybackService.NEXT) }
+        previous = actionButton(getString(R.string.video_previous_episode), getString(R.string.video_previous_episode)) { move(MediaPlaybackService.PREVIOUS) }
+        next = actionButton(getString(R.string.video_next_episode), getString(R.string.video_next_episode)) { move(MediaPlaybackService.NEXT) }
         bar.addView(previous); bar.addView(next)
-        bar.addView(actionButton("字幕", "字幕") { listSubtitles(it as Button) })
-        pip = actionButton("小窗", "画中画") { openPip() }.apply {
+        bar.addView(actionButton(getString(R.string.video_subtitles), getString(R.string.video_subtitles)) { listSubtitles(it as Button) })
+        pip = actionButton(getString(R.string.video_pip_short), getString(R.string.video_pip)) { openPip() }.apply {
             visibility = if (supportsPip()) View.VISIBLE else View.GONE
         }
         bar.addView(pip)
@@ -123,7 +124,7 @@ class MediaVideoActivity : AppCompatActivity() {
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER_VERTICAL
-            text = "正在连接播放器…"
+            text = getString(R.string.video_connecting)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(18), 0, dp(18), 0)
@@ -134,9 +135,9 @@ class MediaVideoActivity : AppCompatActivity() {
         problem = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(20))
             background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xF21E291F.toInt()) }
-            addView(TextView(this@MediaVideoActivity).apply { text = "暂时无法播放"; textSize = 20f; setTextColor(Color.WHITE) })
+            addView(TextView(this@MediaVideoActivity).apply { text = getString(R.string.video_unavailable); textSize = 20f; setTextColor(Color.WHITE) })
             addView(problemText)
-            addView(actionButton("返回选择其他版本", "返回选择其他播放版本") { finish() }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+            addView(actionButton(getString(R.string.video_choose_other_version), getString(R.string.video_choose_other_version_description)) { finish() }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
             visibility = View.GONE
         }
         root.addView(problem, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { leftMargin = dp(24); rightMargin = dp(24) })
@@ -198,7 +199,7 @@ class MediaVideoActivity : AppCompatActivity() {
             runCatching {
                 controller = future.get().also { it.addListener(listener); view.player = it }
                 update()
-            }.onFailure { showProblem("无法连接播放器，请返回后重试。") }
+            }.onFailure { showProblem(getString(R.string.video_error_connect)) }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -211,11 +212,11 @@ class MediaVideoActivity : AppCompatActivity() {
             subtitleSession = currentSession
         }
         if (player.currentMediaItem?.mediaMetadata?.extras?.getBoolean("video") != true) { finish(); return }
-        title.text = player.mediaMetadata.title ?: "视频播放"
-        val error = player.playerError?.let { "无法解码或读取资源，请返回选择其他版本。" }
+        title.text = player.mediaMetadata.title ?: getString(R.string.video_title_default)
+        val error = player.playerError?.let { getString(R.string.video_error_decode) }
             ?: player.sessionExtras.getString("mediaError")?.takeIf { it.isNotBlank() }
         showProblem(error)
-        status.text = if (player.playbackState == Player.STATE_BUFFERING) "正在缓冲…" else ""
+        status.text = if (player.playbackState == Player.STATE_BUFFERING) getString(R.string.video_buffering) else ""
         previous.isEnabled = player.sessionExtras.getBoolean("canPrevious")
         next.isEnabled = player.sessionExtras.getBoolean("canNext")
         pip.isEnabled = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING
@@ -258,7 +259,7 @@ class MediaVideoActivity : AppCompatActivity() {
         val player = controller ?: return
         if (!pip.isEnabled || player.currentMediaItem?.mediaMetadata?.extras?.getBoolean("video") != true) return
         if (runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false).not()) {
-            status.text = "无法进入画中画，请检查系统中的画中画权限。"
+            status.text = getString(R.string.video_error_pip)
         }
     }
 
@@ -287,22 +288,22 @@ class MediaVideoActivity : AppCompatActivity() {
             runCatching {
                 val result = request.get(); check(result.resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS)
                 val items = org.json.JSONArray(result.extras.getString("items", "[]"))
-                val labels = arrayOf("关闭字幕") + (0 until items.length()).map { items.getJSONObject(it).optString("label", "字幕") }.toTypedArray()
+                val labels = arrayOf(getString(R.string.video_subtitles_off)) + (0 until items.length()).map { items.getJSONObject(it).optString("label", getString(R.string.video_subtitles)) }.toTypedArray()
                 subtitleDialog?.dismiss()
-                subtitleDialog = AlertDialog.Builder(this).setTitle("服务器字幕").setItems(labels) { _, index ->
+                subtitleDialog = AlertDialog.Builder(this).setTitle(getString(R.string.video_subtitles_title)).setItems(labels) { _, index ->
                     if (isFinishing || isDestroyed || controller !== player || !subtitleRequests.accepts(ticket, player.currentMediaItem?.mediaId)) return@setItems
                     val selection = subtitleRequests.begin(id)
                     val chosen = if (index == 0) "" else items.getJSONObject(index - 1).getString("id")
                     val loading = player.sendCustomCommand(SessionCommand(MediaPlaybackService.SUBTITLES, Bundle.EMPTY), Bundle().apply { putString("sessionId", id); putString("subtitleId", chosen) })
-                    status.text = "正在载入字幕…"
+                    status.text = getString(R.string.video_subtitles_loading)
                     loading.addListener({
                         if (!isFinishing && !isDestroyed && controller === player && subtitleRequests.accepts(selection, player.currentMediaItem?.mediaId)) {
                             if (runCatching { loading.get().resultCode }.getOrNull() == androidx.media3.session.SessionResult.RESULT_SUCCESS) update()
-                            else status.text = "字幕载入失败，可重新选择重试。"
+                            else status.text = getString(R.string.video_subtitles_load_failed)
                         }
                     }, ContextCompat.getMainExecutor(this))
-                }.setNegativeButton("取消", null).show()
-            }.onFailure { status.text = "字幕列表读取失败，请稍后重试。" }
+                }.setNegativeButton(R.string.video_cancel, null).show()
+            }.onFailure { status.text = getString(R.string.video_subtitles_list_failed) }
         }, ContextCompat.getMainExecutor(this))
     }
 
