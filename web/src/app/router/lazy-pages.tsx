@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
 import { FloatingNotice } from '../../ui/floating-notice.tsx';
+import { useI18n } from '../../shared/i18n/index.ts';
 
 /**
  * Screens that most sessions never open, loaded on first visit.
@@ -13,7 +14,11 @@ function deferred<M, K extends keyof M>(load: () => Promise<M>, name: K): LazyEx
   return lazy(() => load().then((module) => ({ default: module[name] as ComponentType })));
 }
 
-const fallback = <FloatingNotice message="正在加载…" busy />;
+function Fallback() {
+  const { t } = useI18n();
+  return <FloatingNotice message={t('common.state.loadingPage')} busy />;
+}
+const fallback = <Fallback />;
 
 const reader = () => import('../../features/reader/pages/ReaderPage.tsx');
 const libraries = () => import('../../features/media/pages/MediaLibrariesPage.tsx');

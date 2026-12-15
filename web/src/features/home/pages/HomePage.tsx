@@ -17,9 +17,18 @@ import type { SearchItem } from '../../media/api/media-api.ts';
 import type { ContinueReadingItem } from '../../../api/types.ts';
 import '../styles/home.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
+import { t as translate, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 
 export function greeting(hour: number): string {
-  return hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+  return translate(
+    hour < 6
+      ? 'home.greeting.night'
+      : hour < 12
+        ? 'home.greeting.morning'
+        : hour < 18
+          ? 'home.greeting.afternoon'
+          : 'home.greeting.evening',
+  );
 }
 
 function clock(seconds: number): string {
@@ -39,7 +48,11 @@ export function activityProgress(activity: Activity): number {
 }
 
 type Channel = 'read' | 'video' | 'audiobook';
-const CHANNEL_LABEL: Record<Channel, string> = { read: '阅读', video: '影视', audiobook: '有声书' };
+const CHANNEL_LABEL: Record<Channel, Extract<MessageKey, `common.channel.${string}`>> = {
+  read: 'common.channel.read',
+  video: 'common.channel.video',
+  audiobook: 'common.channel.audiobook',
+};
 
 /** One shape for every kind of "continue": cover, work title, where you are, how far. */
 function ResumeCard({
@@ -59,13 +72,14 @@ function ResumeCard({
   progress: number;
   meter: string;
 }) {
+  const { t } = useI18n();
   return (
     <Link className="home-resume" data-channel={channel} to={to}>
       <span className="home-resume-cover" aria-hidden="true">
         {cover}
       </span>
       <span className="home-resume-text">
-        <span className="home-resume-label">{CHANNEL_LABEL[channel]}</span>
+        <span className="home-resume-label">{t(CHANNEL_LABEL[channel])}</span>
         <strong title={title}>{title}</strong>
         {detail && <small title={detail}>{detail}</small>}
         <span className="home-resume-meter">
@@ -84,9 +98,10 @@ function ResumeCard({
 
 function ResumeBook({ book }: { book: ContinueReadingItem }) {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const src = useCover(runtime.api, book.coverUrl);
   const progress = Math.max(0, Math.min(1, book.percentage));
-  const title = book.title || '未命名';
+  const title = book.title || t('common.untitled');
   return (
     <ResumeCard
       channel="read"
@@ -94,7 +109,7 @@ function ResumeBook({ book }: { book: ContinueReadingItem }) {
       title={title}
       detail={book.chapterTitle ?? ''}
       progress={progress}
-      meter={`已读 ${Math.round(progress * 100)}%`}
+      meter={t('home.resume.read', { percent: Math.round(progress * 100) })}
       cover={
         src ? (
           <img src={src} alt="" />
@@ -111,6 +126,7 @@ function ResumeBook({ book }: { book: ContinueReadingItem }) {
 function ResumeMedia({ channel, activity }: { channel: 'video' | 'audiobook'; activity: Activity }) {
   const runtime = useRuntime(),
     { mediaApi } = runtime;
+  const { t } = useI18n();
   // An episode's own title is "第 1 集"; the card is about the series it belongs to.
   const work = useQuery({
     queryKey: [...mediaKeys.root(runtime), 'home', 'work', activity.itemId],
@@ -128,7 +144,7 @@ function ResumeMedia({ channel, activity }: { channel: 'video' | 'audiobook'; ac
   const known = activity.end !== null && activity.position !== undefined;
   const meter = known
     ? `${clock(activity.position! - activity.start)} / ${clock(activity.end! - activity.start)}`
-    : `继续${channel === 'video' ? '观看' : '收听'}`;
+    : t(channel === 'video' ? 'home.resume.watch' : 'home.resume.listen');
   const coverItem = work.data?.artwork ??
     resolved ?? {
       id: activity.itemId,
@@ -153,9 +169,9 @@ function ResumeMedia({ channel, activity }: { channel: 'video' | 'audiobook'; ac
 }
 
 type DiscoverMode = 'added' | 'random';
-const DISCOVER_MODES: Array<{ value: DiscoverMode; label: string }> = [
-  { value: 'added', label: '最近添加' },
-  { value: 'random', label: '随便看看' },
+const DISCOVER_MODES: Array<{ value: DiscoverMode; label: Extract<MessageKey, `home.discover.${DiscoverMode}`> }> = [
+  { value: 'added', label: 'home.discover.added' },
+  { value: 'random', label: 'home.discover.random' },
 ];
 // Which view a row shows is a per-viewer convenience: storage may be missing or throw.
 function readMode(channel: string): DiscoverMode {
@@ -186,6 +202,7 @@ function Discover({
   to: string;
 }) {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const [mode, setMode] = useState<DiscoverMode>(() => readMode(channel));
   const [round, setRound] = useState(0);
   const sample = useQuery({
@@ -218,20 +235,20 @@ function Discover({
             onClick={() => setRound((value) => value + 1)}
           >
             <Icon name="refresh" size={14} />
-            换一批
+            {t('home.discover.shuffle')}
           </button>
         )}
         <Segmented
-          label={`${heading}显示`}
-          options={DISCOVER_MODES}
+          label={t('home.discover.modeLabel', { heading })}
+          options={DISCOVER_MODES.map((option) => ({ value: option.value, label: t(option.label) }))}
           value={mode}
           onChange={(next) => {
             setMode(next);
             saveMode(channel, next);
           }}
         />
-        <Link to={to} aria-label={`全部${heading}`}>
-          全部
+        <Link to={to} aria-label={t('home.discover.all', { heading })}>
+          {t('common.action.viewAll')}
           <Icon name="chevron-right" size={16} />
         </Link>
       </div>
@@ -253,6 +270,7 @@ function Discover({
 /** 首页: where you left off across reading and media, the shelf, then something to pick up. */
 export function HomePage() {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const media = useMediaEnabled();
   const user = useAuthStore((state) => state.verifiedUser ?? state.session?.user ?? null);
   const reading = useQuery({
@@ -298,12 +316,13 @@ export function HomePage() {
     <div className="media-screen media-page home-page">
       <header className="home-header">
         <h1>
-          {greeting(new Date().getHours())}
-          {name ? `，${name}` : ''}
+          {name
+            ? t('home.greetingName', { greeting: greeting(new Date().getHours()), name })
+            : greeting(new Date().getHours())}
         </h1>
-        <p>从上次停下的地方继续</p>
+        <p>{t('home.subtitle')}</p>
         {/* A phone has no sidebar, so this is its way into the one search (ui.md §10). */}
-        <Link className="home-search" to="/search" aria-label={media ? '搜索书籍和影音' : '搜索书籍'}>
+        <Link className="home-search" to="/search" aria-label={t(media ? 'nav.search.all' : 'nav.search.books')}>
           <Icon name="search" size={20} />
         </Link>
       </header>
@@ -314,23 +333,23 @@ export function HomePage() {
           Media in progress is enough to fill the row, so the "no book" invitation is only for an empty row. */}
         {!book &&
           (reading.isPending ? (
-            <section className="home-empty home-empty-pending" aria-label="继续阅读" aria-busy="true">
-              <strong>正在读取在读的书…</strong>
+            <section className="home-empty home-empty-pending" aria-label={t('home.continue.label')} aria-busy="true">
+              <strong>{t('home.continue.loading')}</strong>
             </section>
           ) : reading.error ? (
-            <section className="home-empty" aria-label="继续阅读" role="alert">
-              <strong>在读的书读取失败</strong>
+            <section className="home-empty" aria-label={t('home.continue.label')} role="alert">
+              <strong>{t('home.continue.failed')}</strong>
               <button type="button" className="home-retry" onClick={() => void reading.refetch()}>
-                重试
+                {t('common.action.retry')}
                 <Icon name="chevron-right" size={16} />
               </button>
             </section>
           ) : (
             !resumes.length && (
-              <section className="home-empty" aria-label="继续阅读">
-                <strong>还没有在读的书</strong>
+              <section className="home-empty" aria-label={t('home.continue.label')}>
+                <strong>{t('home.continue.empty')}</strong>
                 <Link to="/shelf">
-                  去书架挑一本
+                  {t('home.continue.pick')}
                   <Icon name="chevron-right" size={16} />
                 </Link>
               </section>
@@ -338,11 +357,11 @@ export function HomePage() {
           ))}
       </div>
       {books.length > 0 && (
-        <section className="home-shelf" aria-label="我的书架">
+        <section className="home-shelf" aria-label={t('home.shelf.title')}>
           <div className="home-section">
-            <h2>我的书架</h2>
+            <h2>{t('home.shelf.title')}</h2>
             <Link to="/shelf">
-              全部
+              {t('common.action.viewAll')}
               <Icon name="chevron-right" size={16} />
             </Link>
           </div>
@@ -354,11 +373,11 @@ export function HomePage() {
         </section>
       )}
       {desktop && addedBooks.length > 0 && (
-        <section className="home-recent-books" aria-label="最近添加的书">
+        <section className="home-recent-books" aria-label={t('home.recent.title')}>
           <div className="home-section">
-            <h2>最近添加的书</h2>
+            <h2>{t('home.recent.title')}</h2>
             <Link to="/shelf?sort=added">
-              全部
+              {t('common.action.viewAll')}
               <Icon name="chevron-right" size={16} />
             </Link>
           </div>
@@ -371,9 +390,9 @@ export function HomePage() {
       )}
       {media && (
         <>
-          <Discover channel="video" kind="video" heading="看点什么" to="/media/video" />
-          <Discover channel="audiobook" kind="audiobook" heading="听本书" to="/media/audiobook" />
-          <Discover channel="music" kind="album" heading="听张专辑" to="/media/music/albums" />
+          <Discover channel="video" kind="video" heading={t('home.discover.video')} to="/media/video" />
+          <Discover channel="audiobook" kind="audiobook" heading={t('home.discover.audiobook')} to="/media/audiobook" />
+          <Discover channel="music" kind="album" heading={t('home.discover.music')} to="/media/music/albums" />
         </>
       )}
     </div>

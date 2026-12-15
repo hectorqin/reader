@@ -1,4 +1,5 @@
 import '../styles/pwa.css';
+import { t } from '../shared/i18n/index.ts';
 
 /** Native shells and development builds keep their existing loading lifecycle. */
 export function registerPwa(): void {
@@ -21,7 +22,7 @@ export function registerPwa(): void {
       .then((registration) => watchPwaUpdates(registration))
       .catch((error: unknown) => {
         // PWA availability must not prevent ordinary online reading.
-        console.warn('离线应用缓存注册失败', error);
+        console.warn(t('common.update.registerFailed'), error);
       });
   };
   if (document.readyState === 'complete') register();
@@ -38,14 +39,14 @@ export function watchPwaUpdates(
 ): () => void {
   const banner = document.createElement('aside');
   banner.className = 'pwa-update';
-  banner.setAttribute('aria-label', '应用更新');
+  banner.setAttribute('aria-label', t('common.update.label'));
   const message = document.createElement('span');
   message.setAttribute('role', 'status');
-  message.textContent = '新版本已准备好';
+  message.textContent = t('common.update.ready');
   const button = document.createElement('button');
   button.className = 'button primary';
   button.type = 'button';
-  button.textContent = '立即更新';
+  button.textContent = t('common.update.now');
   banner.append(message, button);
   let updating = false;
   let changed = false;
@@ -65,24 +66,24 @@ export function watchPwaUpdates(
     clearTimeout(timeout);
     updating = false;
     button.disabled = false;
-    button.textContent = '重试更新';
-    message.textContent = '更新未完成，请重试';
+    button.textContent = t('common.update.retry');
+    message.textContent = t('common.update.failed');
   };
   const onControllerChange = () => {
     // First installation only claims the page; it is not an update.
     changed = true;
     if (updating) finish();
-    else if (banner.isConnected) message.textContent = '新版本已启用，刷新后使用';
+    else if (banner.isConnected) message.textContent = t('common.update.activated');
   };
   button.addEventListener('click', () => {
     if (updating) return;
     button.disabled = true;
-    message.textContent = '正在保存阅读进度…';
+    message.textContent = t('common.update.saving');
     void (async () => {
       try {
         await save();
         updating = true;
-        message.textContent = '正在更新…';
+        message.textContent = t('common.update.updating');
         if (changed || !registration.waiting) {
           finish();
           return;

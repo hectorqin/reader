@@ -1,6 +1,7 @@
 import type { ReadingOverrides } from '../api/types.ts';
 import type { BlobStore, KeyValueStore } from '../core/platform.ts';
 import type { BookContent, Manifest, TocEntry } from '../api/types.ts';
+import { t } from '../shared/i18n/index.ts';
 
 export interface CachedResource {
   bookId: string;
@@ -52,7 +53,7 @@ export class PublicationCache {
       const entries = await this.entries();
       const retained = entries.filter((e) => e.bookId !== bookId || e.ref !== ref);
       const used = retained.reduce((sum, entry) => sum + entry.bytes, 0);
-      if (used + bytes.byteLength > (await this.quota())) throw new Error('离线缓存配额不足，请清理缓存或提高配额');
+      if (used + bytes.byteLength > (await this.quota())) throw new Error(t('error.cache.quotaExceeded'));
       const key = this.resourceKey(bookId, ref);
       const previous = await this.blobs.get(key);
       await this.blobs.put(key, bytes);
@@ -110,10 +111,10 @@ export class PublicationCache {
   }
   async setQuota(bytes: number): Promise<void> {
     if (!Number.isSafeInteger(bytes) || bytes < 1024 * 1024 || bytes > 10 * 1024 * 1024 * 1024)
-      throw new Error('缓存配额应为 1–10240 MiB');
+      throw new Error(t('error.cache.quotaRange'));
     await this.exclusive(async () => {
       if ((await this.entries()).reduce((n, e) => n + e.bytes, 0) > bytes)
-        throw new Error('新配额低于当前占用，请先清理缓存');
+        throw new Error(t('error.cache.quotaBelowUsage'));
       await this.kv.set(this.indexKey() + ':quota', String(bytes));
     });
   }

@@ -3,6 +3,7 @@ import type { ReaderApi, NoteInput } from '../api/client.ts';
 import type { SyncPull } from '../api/types.ts';
 import { isOutboxEmpty, type OfflineStore } from '../store/offline.ts';
 import type { Connectivity, Platform } from './platform.ts';
+import { t } from '../shared/i18n/index.ts';
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error' | 'signed-out';
 
@@ -144,7 +145,7 @@ export class SyncEngine {
         this.backoff = RETRY_BASE_MS;
         void this.syncNow();
       } else {
-        this.setState('offline', '离线，进度会缓存在本机');
+        this.setState('offline', t('common.sync.offline'));
       }
     });
     void this.syncNow();
@@ -261,7 +262,7 @@ export class SyncEngine {
       const connectivity = await this.platform.connectivity();
       this.assertCurrent(run);
       if (connectivity === 'offline') {
-        this.setState('offline', '离线，进度会缓存在本机');
+        this.setState('offline', t('common.sync.offline'));
         this.scheduleNext(IDLE_INTERVAL_MS);
         return;
       }
@@ -288,14 +289,17 @@ export class SyncEngine {
         const cursor = pull.serverTime;
         pull = await this.api.pull(cursor, undefined, { signal: run.signal });
         if (pull.serverTime <= cursor && pull.hasMore)
-          throw new ApiError('server', '同步分页游标没有前进', 'INVALID_SYNC_CURSOR');
+          throw new ApiError('server', t('error.sync.cursorStuck'), 'INVALID_SYNC_CURSOR');
       }
       this.rememberNoteBooks();
 
       this.backoff = RETRY_BASE_MS;
       // A rejection message has to survive the state transition to idle,
       // otherwise the reader never learns that a record was dropped.
-      this.setState('idle', this.rejectedCount > 0 ? `${this.rejectedCount} 条记录被服务端拒绝` : this.message);
+      this.setState(
+        'idle',
+        this.rejectedCount > 0 ? t('common.sync.rejected', { count: this.rejectedCount }) : this.message,
+      );
       if (this.isCurrent(run)) this.scheduleNext(IDLE_INTERVAL_MS);
     } catch (err) {
       // A terminal auth response clears ReaderApi's session before arriving
@@ -415,16 +419,16 @@ export class SyncEngine {
     }
     if (err instanceof ApiError && err.isConnectivity) {
       // Silent degradation: the reader keeps reading from cache.
-      this.setState('offline', '离线，进度会缓存在本机');
+      this.setState('offline', t('common.sync.offline'));
       this.backoff = RETRY_BASE_MS;
       this.scheduleNext(IDLE_INTERVAL_MS);
       return;
     }
     if (err instanceof ApiError && err.isAuthFailure) {
-      this.setState('signed-out', '登录已失效，请重新登录');
+      this.setState('signed-out', t('error.kind.unauthorized'));
       return;
     }
-    this.setState('error', describeError(err, '同步失败，稍后会自动重试'));
+    this.setState('error', describeError(err, t('error.sync.failed')));
     this.backoff = Math.min(this.backoff * 2, RETRY_MAX_MS);
     // `force`: an error's exponential backoff must be able to shorten a wait the
     // poll has already armed, or the first retry after a blip would be 30 seconds

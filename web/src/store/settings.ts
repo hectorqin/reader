@@ -1,6 +1,7 @@
 import type { KeyValueStore } from '../core/platform.ts';
 import type { ViewSettings } from '../ui/reader-view.ts';
 import { validReaderPaper, type ReaderPaper } from '../shared/theme/theme.ts';
+import { t, type MessageKey } from '../shared/i18n/index.ts';
 import { normalizeTapZones, tapZonePreset, type TapZoneGrid } from '../ui/tap-zones.ts';
 
 /**
@@ -32,19 +33,51 @@ export type ShelfDensity = 'compact' | 'cozy' | 'comfortable';
 export type ShelfSort = 'recent' | 'added' | 'title' | 'author';
 
 export type ReadoutMode = 'none' | 'book' | 'chapter' | 'progress' | 'time';
+/**
+ * Labels are getters, read when a screen renders, so they follow the interface
+ * language without the reader chrome knowing about it.
+ */
 export const READOUT_FIELDS = [
-  { key: 'readoutTopLeft', label: '顶部左侧' },
-  { key: 'readoutTopRight', label: '顶部右侧' },
-  { key: 'readoutBottomLeft', label: '底部左侧' },
-  { key: 'readoutBottomRight', label: '底部右侧' },
+  {
+    key: 'readoutTopLeft',
+    get label() {
+      return t('common.readout.topLeft');
+    },
+  },
+  {
+    key: 'readoutTopRight',
+    get label() {
+      return t('common.readout.topRight');
+    },
+  },
+  {
+    key: 'readoutBottomLeft',
+    get label() {
+      return t('common.readout.bottomLeft');
+    },
+  },
+  {
+    key: 'readoutBottomRight',
+    get label() {
+      return t('common.readout.bottomRight');
+    },
+  },
 ] as const;
-export const READOUT_OPTIONS: Array<{ value: ReadoutMode; label: string }> = [
-  { value: 'none', label: '不显示' },
-  { value: 'book', label: '书名' },
-  { value: 'chapter', label: '章节名' },
-  { value: 'progress', label: '章节进度' },
-  { value: 'time', label: '时间' },
-];
+const READOUT_LABELS: Record<ReadoutMode, Extract<MessageKey, `common.readout.${ReadoutMode}`>> = {
+  none: 'common.readout.none',
+  book: 'common.readout.book',
+  chapter: 'common.readout.chapter',
+  progress: 'common.readout.progress',
+  time: 'common.readout.time',
+};
+export const READOUT_OPTIONS: Array<{ value: ReadoutMode; readonly label: string }> = (
+  Object.keys(READOUT_LABELS) as ReadoutMode[]
+).map((value) => ({
+  value,
+  get label() {
+    return t(READOUT_LABELS[value]);
+  },
+}));
 
 export interface AppSettings extends ViewSettings {
   readoutTopLeft: ReadoutMode;

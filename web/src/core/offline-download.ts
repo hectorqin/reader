@@ -2,6 +2,7 @@ import type { ReaderApi } from '../api/client.ts';
 import type { Manifest } from '../api/types.ts';
 import { OFFLINE_FILE, PublicationCache } from '../store/publications.ts';
 import { renditionRef } from '../ui/rendition.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * Formats downloaded chapter by chapter, in a range the reader picks. A Kindle book
@@ -64,7 +65,7 @@ export class OfflineDownload {
     await this.pending;
     await this.update({
       status: cancel ? 'cancelled' : 'paused',
-      message: cancel ? '已取消，已下载内容保留' : '已暂停，可继续下载',
+      message: t(cancel ? 'common.download.cancelled' : 'common.download.paused'),
     });
   }
   async start(
@@ -94,18 +95,18 @@ export class OfflineDownload {
     const selfContained = SELF_CONTAINED_FORMATS.includes(book.format);
     const total = chapters ? (this.manifest.content?.total ?? 0) : 1;
     try {
-      if (book.format === 'image' && this.manifest.files.length > 1) throw new Error('图片目录暂不支持整书离线下载');
+      if (book.format === 'image' && this.manifest.files.length > 1) throw new Error(t('error.download.imageFolder'));
       if (!['chapters', 'epub', 'txt', 'pdf', 'cbz', 'zip', 'image', 'mobi'].includes(book.format))
-        throw new Error('此格式暂不支持整书离线下载');
+        throw new Error(t('error.download.unsupportedFormat'));
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > total)
-        throw new Error('章节范围无效');
+        throw new Error(t('error.download.badRange'));
       await this.update({
         status: 'running',
         from,
         to,
         total: to - from + 1,
         completed: 0,
-        message: '正在下载',
+        message: t('common.download.running'),
         revision: this.manifest.content?.revision,
       });
       await this.cache.putManifest(book.id, this.manifest);
@@ -127,7 +128,7 @@ export class OfflineDownload {
           await this.cache.putWindow(book.id, group, window);
           items.push(...window.items.filter((item) => item.seq >= from - 1 && item.seq < to));
         }
-        if (items.length !== to - from + 1) throw new Error('目录已变化，请重新打开书籍再下载');
+        if (items.length !== to - from + 1) throw new Error(t('error.download.tocChanged'));
         for (const item of items) {
           signal.throwIfAborted();
           const ref = renditionRef(item);
@@ -148,16 +149,22 @@ export class OfflineDownload {
       }
       // A PDF read as text draws its figures from the PDF itself, so the file comes along.
       if (chapters && book.format === 'pdf' && !(await this.cache.resource(book.id, OFFLINE_FILE))) {
-        await this.update({ message: '正在下载插图所需的原文件' });
+        await this.update({ message: t('common.download.pdfOriginal') });
         const bytes = await this.api.bookBytes(book.id, { signal });
         signal.throwIfAborted();
         await this.cache.putResource(book.id, OFFLINE_FILE, bytes);
       }
       signal.throwIfAborted();
-      await this.update({ status: 'complete', message: chapters ? '所选章节已可离线阅读' : '整书已可离线阅读' });
+      await this.update({
+        status: 'complete',
+        message: t(chapters ? 'common.download.chaptersReady' : 'common.download.bookReady'),
+      });
     } catch (error) {
       if (!signal.aborted)
-        await this.update({ status: 'error', message: error instanceof Error ? error.message : '下载失败，可重试' });
+        await this.update({
+          status: 'error',
+          message: error instanceof Error ? error.message : t('common.download.failed'),
+        });
     }
   }
 }
