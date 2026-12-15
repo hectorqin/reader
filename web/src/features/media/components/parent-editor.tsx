@@ -2,6 +2,7 @@ import { mediaActionError } from './action-error.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { Detail, Item, MediaApi } from '../api/media-api.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MusicParentEditor({
   api,
@@ -12,6 +13,7 @@ export function MusicParentEditor({
   item: Detail;
   onUpdated: (item: Detail) => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(''),
@@ -26,8 +28,7 @@ export function MusicParentEditor({
   const [newTitle, setNewTitle] = useState(''),
     [newPreview, setNewPreview] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const kind = item.kind === 'track' ? 'album' : 'artist',
-    label = kind === 'album' ? '专辑' : '歌手';
+  const kind = item.kind === 'track' ? 'album' : 'artist';
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     if (!open) return;
@@ -46,7 +47,7 @@ export function MusicParentEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(mediaActionError(reason, '读取目标失败'));
+        if (!controller.signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.parentEditor.loadFailed')));
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
@@ -78,7 +79,7 @@ export function MusicParentEditor({
       }
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(mediaActionError(reason, '归属保存失败'));
+        setError(mediaActionError(reason, t('mediaAdmin.parentEditor.saveFailed')));
         if (reason instanceof ApiError && reason.code === 'MEDIA_PARENT_CHANGED') {
           setConflict(true);
           setTarget(null);
@@ -105,7 +106,7 @@ export function MusicParentEditor({
         setAttempt((value) => value + 1);
       }
     } catch (reason) {
-      if (!controller.signal.aborted) setError(mediaActionError(reason, '读取当前归属失败'));
+      if (!controller.signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.parentEditor.refreshFailed')));
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -114,14 +115,12 @@ export function MusicParentEditor({
   return (
     <section className="media-parent-editor">
       <button disabled={busy} onClick={() => setOpen((value) => !value)}>
-        {open ? '收起归属整理' : '调整所属' + label}
+        {open ? t('mediaAdmin.parentEditor.collapse') : t(`mediaAdmin.parentEditor.toggle.${kind}`)}
       </button>
       {open && (
         <>
-          <h2>调整所属{label}</h2>
-          <p>
-            只调整同一媒体库中的分组，不移动文件、不修改标签或在线匹配。版本和播放进度保留，重新扫描不会撤销这次整理。
-          </p>
+          <h2>{t(`mediaAdmin.parentEditor.toggle.${kind}`)}</h2>
+          <p>{t('mediaAdmin.parentEditor.intro')}</p>
           <form
             className="media-search"
             onSubmit={(event) => {
@@ -132,56 +131,61 @@ export function MusicParentEditor({
             }}
           >
             <input
-              aria-label={'查找目标' + label}
+              aria-label={t(`mediaAdmin.parentEditor.findAria.${kind}`)}
               value={query}
               maxLength={200}
               disabled={busy}
               onInput={(event) => setQuery(event.currentTarget.value)}
             />
-            <button disabled={busy}>查找</button>
+            <button disabled={busy}>{t('mediaAdmin.assign.search')}</button>
           </form>
           {error && (
             <p className="media-error" role="alert">
               {error}
               {!conflict && (
                 <button disabled={busy} onClick={() => setAttempt((value) => value + 1)}>
-                  重新读取目标
+                  {t('mediaAdmin.parentEditor.retryLoad')}
                 </button>
               )}
             </p>
           )}
           {conflict && (
             <p role="status">
-              当前归属已变化，请先刷新，再重新选择目标。
+              {t('mediaAdmin.parentEditor.conflict')}
               <button disabled={busy} onClick={() => void refresh()}>
-                刷新当前归属
+                {t('mediaAdmin.parentEditor.refresh')}
               </button>
             </p>
           )}
-          {busy && <p role="status">正在处理归属…</p>}
+          {busy && <p role="status">{t('mediaAdmin.parentEditor.working')}</p>}
           {newPreview ? (
             <div className="media-parent-preview">
               <p>
-                新建{label}“{newTitle.trim()}”，并将“{item.title}”归入其中。
+                {t(`mediaAdmin.parentEditor.createPreview.${kind}`, {
+                  target: newTitle.trim(),
+                  title: item.title,
+                })}
               </p>
-              <p>{kind === 'album' ? '新专辑沿用原专辑的歌手。' : ''}同名条目不会自动合并；确认后一起保存。</p>
+              <p>
+                {kind === 'album'
+                  ? t('mediaAdmin.parentEditor.createAlbumNote')
+                  : t('mediaAdmin.parentEditor.createArtistNote')}
+              </p>
               <button disabled={busy || conflict} onClick={() => void save()}>
-                确认新建并调整归属
+                {t('mediaAdmin.parentEditor.confirmCreate')}
               </button>
               <button disabled={busy} onClick={() => setNewPreview(false)}>
-                取消新建
+                {t('mediaAdmin.assign.cancelCreate')}
               </button>
             </div>
           ) : target ? (
             <div className="media-parent-preview">
-              <p>
-                将“{item.title}”归入“{target.title}”。
-              </p>
+              <p>{t('mediaAdmin.parentEditor.movePreview', { title: item.title, target: target.title })}</p>
               <button disabled={busy || conflict} onClick={() => void save()}>
-                确认调整归属
+                {t('mediaAdmin.parentEditor.confirmMove')}
               </button>
               <button disabled={busy} onClick={() => setTarget(null)}>
-                重新选择
+                {t('mediaAdmin.parentEditor.reselect')}
               </button>
             </div>
           ) : (
@@ -191,7 +195,7 @@ export function MusicParentEditor({
                   {candidate.title}
                   <small>
                     {String(candidate.overrides.artist ?? candidate.metadata.artist ?? '')}
-                    {candidate.id === item.parentId ? ' · 当前归属' : ''}
+                    {candidate.id === item.parentId ? t('mediaAdmin.parentEditor.currentParentSuffix') : ''}
                   </small>
                 </span>
                 <button
@@ -201,7 +205,7 @@ export function MusicParentEditor({
                     setTarget(candidate);
                   }}
                 >
-                  选择
+                  {t('mediaAdmin.matcher.select')}
                 </button>
               </div>
             ))
@@ -218,26 +222,30 @@ export function MusicParentEditor({
               }}
             >
               <input
-                aria-label={'新建' + label + '名称'}
+                aria-label={t(`mediaAdmin.parentEditor.newNameAria.${kind}`)}
                 value={newTitle}
                 maxLength={200}
                 disabled={busy || conflict}
                 onInput={(event) => setNewTitle(event.currentTarget.value)}
               />
-              <button disabled={busy || conflict || !newTitle.trim()}>预览新建{label}</button>
+              <button disabled={busy || conflict || !newTitle.trim()}>
+                {t(`mediaAdmin.parentEditor.previewNew.${kind}`)}
+              </button>
             </form>
           )}
-          {!newPreview && !target && !busy && !error && !items.length && <p>未找到同库{label}，请调整搜索词。</p>}
+          {!newPreview && !target && !busy && !error && !items.length && (
+            <p>{t(`mediaAdmin.parentEditor.empty.${kind}`)}</p>
+          )}
           {total > 60 && !target && !newPreview && (
             <nav className="media-toolbar">
               <button disabled={busy || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - 60))}>
-                上一页
+                {t('mediaAdmin.order.previous')}
               </button>
               <span>
                 {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
               </span>
               <button disabled={busy || offset + 60 >= total} onClick={() => setOffset((value) => value + 60)}>
-                下一页
+                {t('mediaAdmin.order.next')}
               </button>
             </nav>
           )}

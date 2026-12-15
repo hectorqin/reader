@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MediaApi } from '../api/media-api.ts';
 import { ResourceInfo } from './resource-info.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 interface AssetSummary {
   ref: string;
@@ -29,6 +30,7 @@ export function MediaResourceSummary({
   assetId: string;
   badges?: boolean;
 }) {
+  const { t } = useI18n();
   const [asset, setAsset] = useState<AssetSummary | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -47,7 +49,11 @@ export function MediaResourceSummary({
   const facts = [
     format,
     video?.height ? video.height + 'p' : '',
-    audio?.channels === 2 ? '立体声' : audio?.channels ? audio.channels + ' 声道' : '',
+    audio?.channels === 2
+      ? t('mediaAdmin.resource.stereo')
+      : audio?.channels
+        ? t('mediaAdmin.resource.channels', { count: audio.channels })
+        : '',
   ].filter(Boolean);
   if (badges)
     return facts.length ? (
@@ -71,7 +77,7 @@ export function MediaResourceSummary({
                 .toUpperCase(),
               audio?.sampleRate ? audio.sampleRate / 1000 + ' kHz' : '',
               (asset.size / 1024 / 1024).toFixed(1) + ' MB',
-              asset.available ? '本地文件' : '文件缺失',
+              asset.available ? t('mediaAdmin.resource.localFile') : t('mediaAdmin.resource.fileMissing'),
             ]
               .filter(Boolean)
               .join(' · ')}

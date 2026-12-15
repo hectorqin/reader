@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Detail, Edition, Item, MediaApi } from '../api/media-api.ts';
 import { MediaLoading } from './loading.tsx';
 import { mediaActionError } from './action-error.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** Administrator-only correction of a whole edition; chapter IDs stay stable. */
 export function EditionAssignment({
@@ -15,6 +16,7 @@ export function EditionAssignment({
   edition: Edition;
   onAssigned: (target: Detail) => void;
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState(''),
     [offset, setOffset] = useState(0),
     [search, setSearch] = useState('');
@@ -56,7 +58,7 @@ export function EditionAssignment({
       })
       .catch((reason) => {
         if (!controller.signal.aborted) {
-          setError(mediaActionError(reason, '读取作品失败'));
+          setError(mediaActionError(reason, t('mediaAdmin.assign.readFailed')));
           setReadFailure(true);
         }
       })
@@ -85,7 +87,7 @@ export function EditionAssignment({
       }
     } catch (reason) {
       if (!signal.aborted && request === generation.current) {
-        setError(mediaActionError(reason, '读取作品失败'));
+        setError(mediaActionError(reason, t('mediaAdmin.assign.readFailed')));
         setReadFailure(true);
       }
     } finally {
@@ -107,7 +109,7 @@ export function EditionAssignment({
       );
       if (!signal.aborted) onAssigned(updated);
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, '修改失败，请刷新核对归属后重试'));
+      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.assign.failed')));
     } finally {
       if (!signal.aborted) setSaving(false);
     }
@@ -127,25 +129,20 @@ export function EditionAssignment({
       );
       if (!signal.aborted) onAssigned(updated);
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, '创建失败，请核对归属后重试'));
+      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.assign.createFailed')));
     } finally {
       if (!signal.aborted) setSaving(false);
     }
   }
   return (
-    <section aria-label="纠正版本归属" className="media-edition media-edition-assignment">
-      <h3>将“{edition.label}”关联到其他作品</h3>
-      <p>
-        整版 {edition.parts.length}{' '}
-        节一起移动，文件和播放进度保留。原作品的收藏和资料保持不变；目标作品已有版本保留。后续扫描保留此次归属。
-      </p>
+    <section aria-label={t('mediaAdmin.assign.label')} className="media-edition media-edition-assignment">
+      <h3>{t('mediaAdmin.assign.heading', { edition: edition.label })}</h3>
+      <p>{t('mediaAdmin.assign.intro', { count: edition.parts.length })}</p>
       <details>
-        <summary>目标作品不存在？新建作品</summary>
-        <p>
-          在当前媒体库新建同类型作品，所属专辑或季保持不变。只填写新标题，不复制原作品的简介、在线匹配和人工资料；创建后可继续编辑。
-        </p>
+        <summary>{t('mediaAdmin.assign.createSummary')}</summary>
+        <p>{t('mediaAdmin.assign.createIntro')}</p>
         <label>
-          新作品标题
+          {t('mediaAdmin.assign.newTitle')}
           <input
             value={newTitle}
             maxLength={200}
@@ -163,21 +160,19 @@ export function EditionAssignment({
             setTarget(null);
           }}
         >
-          预览新建作品
+          {t('mediaAdmin.assign.preview')}
         </button>
         {createPreview && (
-          <section aria-label="确认新建作品">
+          <section aria-label={t('mediaAdmin.assign.confirmCreateLabel')}>
             <h4>
               {item.title} → {newTitle.trim()}
             </h4>
-            <p>
-              将“{edition.label}”及其 {edition.parts.length} 节关联到新作品。
-            </p>
+            <p>{t('mediaAdmin.assign.createBody', { edition: edition.label, count: edition.parts.length })}</p>
             <button disabled={saving} onClick={() => void create()}>
-              确认新建并关联
+              {t('mediaAdmin.assign.confirmCreate')}
             </button>
             <button disabled={saving} onClick={() => setCreatePreview(false)}>
-              取消新建
+              {t('mediaAdmin.assign.cancelCreate')}
             </button>
           </section>
         )}
@@ -192,7 +187,7 @@ export function EditionAssignment({
         }}
       >
         <label>
-          查找目标作品
+          {t('mediaAdmin.assign.find')}
           <input
             value={query}
             disabled={saving}
@@ -200,9 +195,9 @@ export function EditionAssignment({
             onInput={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
-        <button disabled={saving}>查找</button>
+        <button disabled={saving}>{t('mediaAdmin.assign.search')}</button>
       </form>
-      {loading && <MediaLoading label="正在读取作品…" layout="tracks" count={3} />}
+      {loading && <MediaLoading label={t('mediaAdmin.assign.loading')} layout="tracks" count={3} />}
       {error && (
         <div className="media-error" role="alert">
           <p>{error}</p>
@@ -214,12 +209,12 @@ export function EditionAssignment({
                 else setAttempt((value) => value + 1);
               }}
             >
-              重新读取作品
+              {t('mediaAdmin.assign.retry')}
             </button>
           )}
         </div>
       )}
-      {!loading && !error && !items.length && <p>没有其他同类型作品，请调整搜索词。</p>}
+      {!loading && !error && !items.length && <p>{t('mediaAdmin.assign.empty')}</p>}
       {items.map((candidate) => (
         <div key={candidate.id} className="media-row">
           <span>
@@ -227,45 +222,52 @@ export function EditionAssignment({
             <small>{String(candidate.overrides.year ?? candidate.metadata.year ?? '')}</small>
           </span>
           <button disabled={saving || loading} onClick={() => void choose(candidate.id)}>
-            选择此作品
+            {t('mediaAdmin.assign.choose')}
           </button>
         </div>
       ))}
       {total > 60 && (
-        <nav className="media-toolbar" aria-label="目标作品分页">
+        <nav className="media-toolbar" aria-label={t('mediaAdmin.assign.pages')}>
           <button disabled={saving || loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - 60))}>
-            上一页
+            {t('mediaAdmin.order.previous')}
           </button>
           <span>
             {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
           </span>
           <button disabled={saving || loading || offset + 60 >= total} onClick={() => setOffset(offset + 60)}>
-            下一页
+            {t('mediaAdmin.order.next')}
           </button>
         </nav>
       )}
       {target && (
-        <section aria-label="确认版本归属">
+        <section aria-label={t('mediaAdmin.assign.confirmLabel')}>
           <h4>
             {item.title} → {target.title}
           </h4>
-          {parent && <p>所属：{parent}</p>}
-          <p>目标现有版本：{target.editions.map((entry) => entry.label).join('、') || '无'}</p>
+          {parent && <p>{t('mediaAdmin.assign.parent', { parent })}</p>}
+          <p>
+            {t('mediaAdmin.assign.targetVersions', {
+              versions:
+                target.editions.map((entry) => entry.label).join(t('mediaAdmin.listSeparator')) || t('mediaAdmin.none'),
+            })}
+          </p>
           {target.editions.map((entry) => (
             <p key={entry.id}>
-              {entry.label}：
-              {entry.parts
-                .slice(0, 3)
-                .map((part) => part.title)
-                .join('、')}
-              {entry.parts.length > 3 ? '…' : ''}
+              {t('mediaAdmin.assign.versionParts', {
+                label: entry.label,
+                parts:
+                  entry.parts
+                    .slice(0, 3)
+                    .map((part) => part.title)
+                    .join(t('mediaAdmin.listSeparator')) + (entry.parts.length > 3 ? '…' : ''),
+              })}
             </p>
           ))}
           <button disabled={saving || loading} onClick={() => void assign()}>
-            确认修改归属
+            {t('mediaAdmin.assign.confirm')}
           </button>
           <button disabled={saving} onClick={() => setTarget(null)}>
-            取消选择
+            {t('mediaAdmin.assign.cancel')}
           </button>
         </section>
       )}

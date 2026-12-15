@@ -15,6 +15,7 @@ import { VideoHierarchyEditor } from '../components/video-hierarchy-editor.tsx';
 import { MusicParentEditor } from '../components/parent-editor.tsx';
 import { MediaMetadataPage } from '../components/metadata-page.tsx';
 import type { Detail, MediaChannel, Part } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 const channels = ['video', 'music', 'audiobook'] as const;
 function safeChannel(value: string | undefined): MediaChannel {
@@ -46,6 +47,7 @@ function ItemPageFrame({
   admin?: boolean;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <MediaPageFrame
       {...(className ? { className } : {})}
@@ -54,13 +56,13 @@ function ItemPageFrame({
       actions={
         className === 'media-metadata-workspace' ? undefined : (
           <Link className="media-text-link" to={`/media/${channel}/items/${encodeURIComponent(itemId)}`}>
-            返回作品详情
+            {t('mediaAdmin.metadataPage.back')}
           </Link>
         )
       }
     >
       {admin && className !== 'media-metadata-workspace' && (
-        <p className="media-manager-note">管理员操作会保留文件、版本和播放进度；保存后可返回作品详情继续核对</p>
+        <p className="media-manager-note">{t('mediaAdmin.pages.itemAdminNote')}</p>
       )}
       {children}
     </MediaPageFrame>
@@ -74,6 +76,7 @@ function ItemQuery({
   query: ReturnType<typeof useQuery<Detail>>;
   children: (detail: Detail) => React.ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <QueryFeedback
@@ -84,14 +87,17 @@ function ItemQuery({
         }}
       />
       {query.data && children(query.data)}
-      {!query.isPending && !query.error && !query.data && <Callout tone="error">找不到这个作品。</Callout>}
+      {!query.isPending && !query.error && !query.data && (
+        <Callout tone="error">{t('mediaAdmin.pages.itemNotFound')}</Callout>
+      )}
     </>
   );
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const admin = useAuthStore((state) => state.verifiedUser?.role === 'admin');
-  return admin ? <>{children}</> : <Callout tone="error">需要管理员权限才能编辑媒体资料。</Callout>;
+  return admin ? <>{children}</> : <Callout tone="error">{t('mediaAdmin.pages.adminRequiredEdit')}</Callout>;
 }
 
 function playParts(
@@ -108,9 +114,16 @@ function playParts(
 }
 
 export function MediaMetadataEditPage() {
+  const { t } = useI18n();
   const { runtime, navigate, channel, itemId, query, updateDetail } = useItemPage();
   return (
-    <ItemPageFrame title="编辑资料" channel={channel} itemId={itemId} admin className="media-metadata-workspace">
+    <ItemPageFrame
+      title={t('mediaAdmin.pages.editMetadata')}
+      channel={channel}
+      itemId={itemId}
+      admin
+      className="media-metadata-workspace"
+    >
       <AdminOnly>
         <ItemQuery query={query}>
           {(detail) => {
@@ -131,7 +144,7 @@ export function MediaMetadataEditPage() {
                 />
                 {edition && (
                   <section className="media-manager-card">
-                    <h3>版本与资源管理</h3>
+                    <h3>{t('mediaAdmin.pages.versionsAndResources')}</h3>
                     <EditionTools
                       api={runtime.mediaApi}
                       item={detail}
@@ -164,9 +177,16 @@ export function MediaMetadataEditPage() {
 }
 
 export function MediaMatchPage() {
+  const { t } = useI18n();
   const { runtime, navigate, channel, itemId, query, updateDetail } = useItemPage();
   return (
-    <ItemPageFrame title="匹配作品" channel={channel} itemId={itemId} admin className="media-metadata-workspace">
+    <ItemPageFrame
+      title={t('mediaAdmin.metadataPage.match')}
+      channel={channel}
+      itemId={itemId}
+      admin
+      className="media-metadata-workspace"
+    >
       <AdminOnly>
         <ItemQuery query={query}>
           {(detail) => (
@@ -192,14 +212,16 @@ export function MediaMatchPage() {
 }
 
 export function MediaChaptersPage() {
+  const { t } = useI18n();
   const { runtime, channel, itemId, query } = useItemPage();
   const [editionId, setEditionId] = useState('');
   const [position, setPosition] = useState<ChapterPosition>({ query: '', page: 0 });
   return (
-    <ItemPageFrame title="章节列表" channel={channel} itemId={itemId}>
+    <ItemPageFrame title={t('mediaAdmin.pages.chapters')} channel={channel} itemId={itemId}>
       <ItemQuery query={query}>
         {(detail) => {
-          if (detail.kind !== 'audiobook') return <Callout tone="warning">只有有声书作品支持章节管理。</Callout>;
+          if (detail.kind !== 'audiobook')
+            return <Callout tone="warning">{t('mediaAdmin.pages.chaptersAudiobookOnly')}</Callout>;
           const selected = editionId || detail.editions[0]?.id || '';
           return (
             <AudiobookChapters
@@ -232,14 +254,15 @@ export function MediaChaptersPage() {
 }
 
 export function MediaEditionPage() {
+  const { t } = useI18n();
   const { runtime, navigate, channel, itemId, editionId, query, updateDetail } = useItemPage();
   return (
-    <ItemPageFrame title="版本管理" channel={channel} itemId={itemId} admin>
+    <ItemPageFrame title={t('mediaAdmin.resource.manageVersions')} channel={channel} itemId={itemId} admin>
       <AdminOnly>
         <ItemQuery query={query}>
           {(detail) => {
             const edition = detail.editions.find((value) => value.id === editionId) ?? detail.editions[0];
-            if (!edition) return <Callout tone="warning">这个作品没有可管理的版本。</Callout>;
+            if (!edition) return <Callout tone="warning">{t('mediaAdmin.pages.noManageableEdition')}</Callout>;
             return (
               <EditionDetails
                 api={runtime.mediaApi}
@@ -272,16 +295,17 @@ export function MediaEditionPage() {
 }
 
 export function MediaStructurePage() {
+  const { t } = useI18n();
   const { runtime, navigate, channel, itemId, query, updateDetail } = useItemPage();
   return (
-    <ItemPageFrame title="结构整理" channel={channel} itemId={itemId} admin>
+    <ItemPageFrame title={t('mediaAdmin.pages.structure')} channel={channel} itemId={itemId} admin>
       <AdminOnly>
         <ItemQuery query={query}>
           {(detail) => (
             <div className="media-task-panel">
               <section className="media-manager-card">
-                <h3>作品归属与结构</h3>
-                <p className="media-manager-note">调整所属专辑、歌手、剧集、季和集号。文件、版本与播放进度会保留</p>
+                <h3>{t('mediaAdmin.pages.itemStructureHeading')}</h3>
+                <p className="media-manager-note">{t('mediaAdmin.pages.itemStructureNote')}</p>
                 <VideoHierarchyEditor api={runtime.mediaApi} item={detail} onUpdated={updateDetail} />
                 <MusicParentEditor api={runtime.mediaApi} item={detail} onUpdated={updateDetail} />
               </section>

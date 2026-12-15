@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Detail, MediaApi } from '../api/media-api.ts';
 import { MetadataEditor, type MetadataEditState } from './metadata-editor.tsx';
 import { MetadataMatcher } from './metadata-matcher.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export type MetadataView = 'edit' | 'match';
 export function MediaMetadataPage({
@@ -21,11 +22,12 @@ export function MediaMetadataPage({
   onUpdated: (item: Detail) => void;
   onBack: () => void;
 }) {
+  const { t } = useI18n();
   const [view, setView] = useState(initialView),
     [editState, setEditState] = useState<MetadataEditState>({ dirty: false, busy: false }),
     [matching, setMatching] = useState(false);
   const [destination, setDestination] = useState<MetadataView | 'back' | null>(null),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState<'mediaAdmin.metadataPage.saved' | 'mediaAdmin.metadataPage.matched' | ''>('');
   const page = useRef<HTMLElement>(null),
     leaveNotice = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -61,37 +63,37 @@ export function MediaMetadataPage({
         <div className="media-page-heading">
           <button
             className="media-back-button"
-            aria-label="返回作品详情"
+            aria-label={t('mediaAdmin.metadataPage.back')}
             disabled={busy}
             onClick={() => requestLeave('back')}
           >
             <Icon name="chevron-left" size={20} />
           </button>
-          <h1>{view === 'edit' ? '元数据' : '匹配作品'}</h1>
+          <h1>{view === 'edit' ? t('mediaAdmin.metadataPage.edit') : t('mediaAdmin.metadataPage.match')}</h1>
         </div>
         <button
           className="media-metadata-mode"
           disabled={busy}
           onClick={() => requestLeave(view === 'edit' ? 'match' : 'edit')}
         >
-          {view === 'edit' ? '在线匹配' : '手动编辑'}
+          {view === 'edit' ? t('mediaAdmin.metadataPage.toMatch') : t('mediaAdmin.metadataPage.toEdit')}
         </button>
       </header>
       <article className="media-metadata-page" data-view={view} ref={page}>
         {destination && (
           <ConfirmSheet
             danger
-            title="放弃未保存的修改？"
-            text="有未保存的修改。离开后本次修改会丢失，已保存的资料不受影响。"
-            confirmText="放弃修改并离开"
-            cancelText="继续编辑"
+            title={t('mediaAdmin.metadataPage.discardTitle')}
+            text={t('mediaAdmin.metadataPage.discardText')}
+            confirmText={t('mediaAdmin.metadataPage.discardConfirm')}
+            cancelText={t('mediaAdmin.metadataPage.keepEditing')}
             onCancel={() => setDestination(null)}
             onConfirm={() => navigate(destination)}
           />
         )}
         {notice && (
           <p role="status" className="media-metadata-notice">
-            {notice}
+            {t(notice)}
           </p>
         )}
         {view === 'edit' ? (
@@ -100,7 +102,7 @@ export function MediaMetadataPage({
             item={item}
             onStateChange={setEditState}
             onUpdated={(updated) => {
-              setNotice('已保存修改。');
+              setNotice('mediaAdmin.metadataPage.saved');
               onUpdated(updated);
             }}
           />
@@ -111,7 +113,7 @@ export function MediaMetadataPage({
             layout="page"
             onBusyChange={setMatching}
             onUpdated={(updated) => {
-              setNotice('在线匹配已更新，人工修正已保留。');
+              setNotice('mediaAdmin.metadataPage.matched');
               onUpdated(updated);
             }}
           />

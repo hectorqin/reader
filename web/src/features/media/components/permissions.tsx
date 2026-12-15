@@ -7,6 +7,7 @@ import type { Library, MediaApi } from '../api/media-api.ts';
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { ApiError } from '../../../api/errors.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaPermissions({
   api,
@@ -19,6 +20,7 @@ export function MediaPermissions({
   onSaved: (access: Library['access']) => void;
   onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [access, setAccess] = useState<Library['access']>('restricted');
@@ -77,7 +79,7 @@ export function MediaPermissions({
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : '权限加载失败');
+          setError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.permissions.loadFailed'));
           setCause(error);
         }
       });
@@ -99,12 +101,12 @@ export function MediaPermissions({
       if (!controller.signal.aborted)
         setError(
           error instanceof ApiError && error.kind === 'offline'
-            ? '无法连接服务器，请检查连接。当前选择已保留，可以重新保存。'
+            ? t('mediaAdmin.permissions.offline')
             : error instanceof ApiError && error.code === 'ADMIN_REQUIRED'
-              ? '需要管理员权限才能保存。当前选择已保留。'
+              ? t('mediaAdmin.permissions.adminRequired')
               : error instanceof Error
-                ? error.message
-                : '保存失败',
+                ? formatApiError(error)
+                : t('mediaAdmin.permissions.saveFailed'),
         );
     } finally {
       if (pending.current === controller) pending.current = null;
@@ -117,22 +119,22 @@ export function MediaPermissions({
         <button
           className="media-back-button"
           data-media-back
-          aria-label="返回媒体库管理"
-          title="返回媒体库管理"
+          aria-label={t('mediaAdmin.pages.backToLibraries')}
+          title={t('mediaAdmin.pages.backToLibraries')}
           disabled={saving}
           onClick={close}
         >
           <Icon name="chevron-left" size={20} />
         </button>
-        <h1>访问权限</h1>
+        <h1>{t('mediaAdmin.pages.permissionsTitle')}</h1>
       </header>
       {leaving && (
         <ConfirmSheet
           danger
-          title="放弃访问权限修改？"
-          text="访问权限尚未保存，离开后将丢弃本次选择。"
-          confirmText="放弃修改"
-          cancelText="继续编辑"
+          title={t('mediaAdmin.permissions.discardTitle')}
+          text={t('mediaAdmin.permissions.discardText')}
+          confirmText={t('mediaAdmin.create.discard')}
+          cancelText={t('mediaAdmin.metadataPage.keepEditing')}
           onCancel={() => setLeaving(false)}
           onConfirm={() => {
             setLeaving(false);
@@ -142,7 +144,7 @@ export function MediaPermissions({
       )}
       <form
         className="media-form media-permissions-form"
-        aria-label="媒体库访问权限"
+        aria-label={t('mediaAdmin.permissions.formLabel')}
         onSubmit={(event) => {
           event.preventDefault();
           if (ready && !saving) void save();
@@ -150,7 +152,7 @@ export function MediaPermissions({
       >
         <div className="media-permissions-intro">
           <h2>{library.name}</h2>
-          <p>允许访问的用户共享作品资料，收藏与进度各自独立。</p>
+          <p>{t('mediaAdmin.permissions.intro')}</p>
         </div>
         {error &&
           (ready ? (
@@ -166,34 +168,36 @@ export function MediaPermissions({
               onRetry={() => setAttempt((value) => value + 1)}
             />
           ))}
-        {!ready && !error && <MediaLoading layout="list" square count={4} label="正在加载用户与授权…" />}
+        {!ready && !error && (
+          <MediaLoading layout="list" square count={4} label={t('mediaAdmin.permissions.loading')} />
+        )}
         {ready && (
           <fieldset disabled={saving} className="media-permission-fields">
             <label>
-              访问范围
+              {t('mediaAdmin.create.access')}
               <MediaSelect
-                aria-label="访问范围"
+                aria-label={t('mediaAdmin.create.access')}
                 value={access}
                 onChange={(event) => setAccess(event.currentTarget.value as Library['access'])}
               >
-                <option value="all">所有用户</option>
-                <option value="restricted">指定用户</option>
+                <option value="all">{t('mediaAdmin.create.accessAll')}</option>
+                <option value="restricted">{t('mediaAdmin.permissions.restricted')}</option>
               </MediaSelect>
             </label>
             <p>
               {access === 'all'
-                ? '保存后所有已启用用户均可访问。下方为预选名单，不限制当前访问范围，切换为指定用户时使用。'
+                ? t('mediaAdmin.permissions.allNote')
                 : selected.length
-                  ? '保存后管理员和名单中已启用的用户可以访问。'
-                  : '保存后仅管理员可以访问。'}
+                  ? t('mediaAdmin.permissions.restrictedWithUsers')
+                  : t('mediaAdmin.permissions.restrictedAdminOnly')}
             </p>
             <label className="media-user-search">
               <Icon name="search" size={16} />
               <input
-                aria-label="查找用户"
+                aria-label={t('mediaAdmin.permissions.findUser')}
                 type="search"
                 value={filter}
-                placeholder="查找用户名或显示名称"
+                placeholder={t('mediaAdmin.permissions.findUserPlaceholder')}
                 onInput={(event) => {
                   setFilter(event.currentTarget.value);
                   setPage(0);
@@ -201,8 +205,15 @@ export function MediaPermissions({
               />
             </label>
             <small>
-              {access === 'all' ? '已预选' : '已选择'} {selected.length} 位用户 · {filter.trim() ? '找到' : '共'}{' '}
-              {visibleUsers.length} 位用户
+              {t('mediaAdmin.permissions.selectionSummary', {
+                selected:
+                  access === 'all'
+                    ? t('mediaAdmin.permissions.preselectedCount', { count: selected.length })
+                    : t('mediaAdmin.permissions.selectedCount', { count: selected.length }),
+                visible: filter.trim()
+                  ? t('mediaAdmin.permissions.foundCount', { count: visibleUsers.length })
+                  : t('mediaAdmin.permissions.totalCount', { count: visibleUsers.length }),
+              })}
             </small>
             <div className="media-permission-users" ref={userList}>
               {pageUsers.map((user) => (
@@ -222,39 +233,43 @@ export function MediaPermissions({
                     {user.displayName || user.username}
                     <small>
                       @{user.username}
-                      {user.disabled ? ' · 已停用' : ''}
-                      {user.role === 'admin' ? ' · 管理员 · 始终可访问' : ' · 普通用户'}
+                      {user.disabled ? t('mediaAdmin.permissions.userDisabled') : ''}
+                      {user.role === 'admin'
+                        ? t('mediaAdmin.permissions.userAdmin')
+                        : t('mediaAdmin.permissions.userMember')}
                     </small>
                   </span>
                 </label>
               ))}
               {!visibleUsers.length && (
-                <p role="status">{filter.trim() ? '没有匹配的用户，已选名单保留。' : '暂无可选择的普通用户。'}</p>
+                <p role="status">
+                  {filter.trim() ? t('mediaAdmin.permissions.noMatch') : t('mediaAdmin.permissions.noUsers')}
+                </p>
               )}
             </div>
             {pages > 1 && (
-              <nav className="media-toolbar media-permission-pagination" aria-label="用户分页">
+              <nav className="media-toolbar media-permission-pagination" aria-label={t('mediaAdmin.permissions.pages')}>
                 <button type="button" disabled={saving || current === 0} onClick={() => changePage(current - 1)}>
-                  上一页
+                  {t('mediaAdmin.order.previous')}
                 </button>
                 <span>
                   {current + 1} / {pages}
                 </span>
                 <button type="button" disabled={saving || current + 1 >= pages} onClick={() => changePage(current + 1)}>
-                  下一页
+                  {t('mediaAdmin.order.next')}
                 </button>
               </nav>
             )}
-            <small>管理员始终可以访问。已停用用户不能新增授权。</small>
+            <small>{t('mediaAdmin.permissions.footerNote')}</small>
           </fieldset>
         )}
         {ready && (
           <div className="media-toolbar media-form-footer">
             <button type="button" disabled={saving} onClick={close}>
-              取消
+              {t('common.action.cancel')}
             </button>
             <button className="media-primary" type="submit" disabled={saving}>
-              {saving ? '正在保存…' : '保存权限'}
+              {saving ? t('mediaAdmin.libraryEditor.saving') : t('mediaAdmin.permissions.save')}
             </button>
           </div>
         )}

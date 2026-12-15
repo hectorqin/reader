@@ -9,9 +9,11 @@ import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx'
 import { MediaFolders } from '../components/folders.tsx';
 import type { FolderLocation } from '../components/folders.tsx';
 import type { Part } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaFoldersPage() {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { channel = 'video', libraryId: routeLibraryId } = useParams();
   const [params, setParams] = useSearchParams();
@@ -53,7 +55,11 @@ export function MediaFoldersPage() {
     navigate(`/media/${channel}/player`);
   };
   return (
-    <MediaPageFrame className="media-secondary-page" title="文件夹浏览" backLabel="返回分类">
+    <MediaPageFrame
+      className="media-secondary-page"
+      title={t('mediaAdmin.folders.pageTitle')}
+      backLabel={t('mediaAdmin.folders.backToCatalog')}
+    >
       <QueryFeedback
         pending={query.isPending}
         error={query.error}
@@ -62,10 +68,10 @@ export function MediaFoldersPage() {
         }}
       />
       {!query.isPending && !query.error && requestedLibraryId && !libraryId && (
-        <Callout tone="error">该媒体库不存在，或不属于当前频道。</Callout>
+        <Callout tone="error">{t('mediaAdmin.folders.libraryNotFound')}</Callout>
       )}
       {!query.isPending && !query.error && !requestedLibraryId && !libraryId && (
-        <Callout>当前频道没有可浏览的媒体库。</Callout>
+        <Callout>{t('mediaAdmin.folders.noLibraries')}</Callout>
       )}
       {libraryId && (
         <MediaFolders
