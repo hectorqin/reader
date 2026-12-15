@@ -32,6 +32,7 @@ The project README introduces reader. Use the guides below for installation, eve
 | [Kindle 格式](kindle-formats.zh-CN.md) | MOBI/AZW3 如何读取与发布、无法读取时的行为、限制 |
 | [读书笔记管理](notes-library.zh-CN.md) | 全库笔记页、导出、笔记与书的生命周期，以及后续方向 |
 | [PDF 阅读](pdf.md) | PDF.js 解析、在线与离线打开、页面与文本层 |
+| [多语言（i18n）技术方案](i18n.md) | 中英双语架构、强类型词典、AI/MCP 适配、分批迁移清单与文档同步 |
 | [界面规范 / UI guidelines](ui.md) | 布局、交互、可访问性 / Layout, interaction, accessibility |
 
 ## 验证记录 · Review records
