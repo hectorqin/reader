@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.htmake.readerpro.MainActivity
 import org.json.JSONObject
 import org.json.JSONArray
+import com.htmake.readerpro.R
 
 /** Playback belongs to the service, never to the lifetime of the reader WebView. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -74,12 +75,17 @@ class MediaPlaybackService : MediaSessionService() {
         } }) { terminal -> main.post {
             if (destroyed) return@post
             if (terminal) { queue.pause(); player.pause() }
-            session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putLong("sleepAt", sleepAt); putString("mediaError", if (terminal) "播放权限失效或会话被接管，请重新播放。" else "进度暂未同步，将继续重试。") }) }
+            val message = getString(if (terminal) R.string.media_error_session_lost else R.string.media_error_progress_retry)
+            session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putLong("sleepAt", sleepAt); putString("mediaError", message) }) }
         } }
         queue = PlaybackQueue(
             { id, position, next, completed, done -> progress.advance(id, position, next, completed) { result -> main.post { if (!destroyed) done(result) } } },
             { plan, entry, index, play -> startItem(plan, entry.title, index, play) },
-            { player.pause(); session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putLong("sleepAt", sleepAt); putString("mediaError", "切换失败。可重试上一首/下一首，或点击继续当前内容。") }) } },
+            {
+                player.pause()
+                val message = getString(R.string.media_error_switch_failed)
+                session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putLong("sleepAt", sleepAt); putString("mediaError", message) }) }
+            },
             { publishQueueState() },
         )
         MediaAudioCoordinator.pauseMedia = { queue.pause(); player.pause() }
@@ -263,7 +269,7 @@ class MediaPlaybackService : MediaSessionService() {
                         runCatching {
                             val previousFile = subtitleFile
                             subtitleFile = temporary
-                            subtitlePendingLabel = "服务器字幕 · $id"
+                            subtitlePendingLabel = getString(R.string.media_subtitle_server_label, id)
                             val config = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(temporary))
                                 .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT).setLabel(subtitlePendingLabel)
                                 .setLanguage("und").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
@@ -305,7 +311,8 @@ class MediaPlaybackService : MediaSessionService() {
                         player.setPlaybackSpeed(saved.getDouble("speed").toFloat())
                         startItem(plan, items[index].title, index, false)
                     }.onFailure {
-                        session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putString("mediaError", "未能恢复播放，请检查登录与连接后重新打开影音。") }) }
+                        val message = getString(R.string.media_error_restore_failed)
+                        session?.let { current -> current.setSessionExtras(Bundle(current.sessionExtras).apply { putString("mediaError", message) }) }
                     }
                 } }
             }
@@ -319,10 +326,10 @@ class MediaPlaybackService : MediaSessionService() {
     private fun publishQueueState() {
         session?.let { current ->
             val buttons = listOf(
-                CommandButton.Builder(CommandButton.ICON_PREVIOUS).setDisplayName("上一首 / 章")
+                CommandButton.Builder(CommandButton.ICON_PREVIOUS).setDisplayName(getString(R.string.media_command_previous))
                     .setSessionCommand(SessionCommand(PREVIOUS, Bundle.EMPTY)).setEnabled(queue.canPrevious)
                     .setSlots(CommandButton.SLOT_BACK).build(),
-                CommandButton.Builder(CommandButton.ICON_NEXT).setDisplayName("下一首 / 章")
+                CommandButton.Builder(CommandButton.ICON_NEXT).setDisplayName(getString(R.string.media_command_next))
                     .setSessionCommand(SessionCommand(NEXT, Bundle.EMPTY)).setEnabled(queue.canNext)
                     .setSlots(CommandButton.SLOT_FORWARD).build(),
             )

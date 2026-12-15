@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">reader</string>
+    <string name="shortcut_video">影视</string>
+    <string name="shortcut_music">音乐</string>
+    <string name="shortcut_audiobook">有声书</string>
+
+    <string name="tts_error_generic">朗读失败</string>
+    <string name="tts_error_init">系统语音引擎初始化失败</string>
+    <string name="tts_error_start">朗读启动失败</string>
+    <string name="tts_error_synthesis">语音合成失败，请检查系统 TTS 引擎</string>
+    <string name="tts_error_service">语音服务不可用</string>
+    <string name="tts_error_output">音频输出不可用</string>
+    <string name="tts_error_network">网络语音需要联网</string>
+    <string name="tts_error_network_timeout">网络语音超时</string>
+    <string name="tts_error_not_installed">语音数据未下载完成</string>
+    <string name="tts_error_code">朗读失败（%1$d）</string>
+
+    <string name="media_command_previous">上一首 / 章</string>
+    <string name="media_command_next">下一首 / 章</string>
+    <string name="media_error_session_lost">播放权限失效或会话被接管，请重新播放。</string>
+    <string name="media_error_progress_retry">进度暂未同步，将继续重试。</string>
+    <string name="media_error_switch_failed">切换失败。可重试上一首/下一首，或点击继续当前内容。</string>
+    <string name="media_error_restore_failed">未能恢复播放，请检查登录与连接后重新打开影音。</string>
+    <string name="media_error_native_playback">原生播放器无法播放此资源，请检查连接或格式。</string>
+    <string name="media_error_connect_background">无法连接后台播放器。</string>
+    <string name="media_error_queue_start">无法开始后台队列播放。</string>
+    <string name="media_error_queue_changed">播放列表已变化，请核对后重试。</string>
+    <string name="media_error_audio_track">音轨已变化或设备不支持，请重新选择。</string>
+    <string name="media_error_invalid_request">播放请求无效。</string>
+    <string name="media_audio_track_label">音轨 %1$d</string>
+    <string name="media_subtitle_server_label">服务器字幕 · %1$s</string>
+
+    <string name="video_back">返回</string>
+    <string name="video_title_default">视频播放</string>
+    <string name="video_previous_episode">上一集</string>
+    <string name="video_next_episode">下一集</string>
+    <string name="video_subtitles">字幕</string>
+    <string name="video_pip_short">小窗</string>
+    <string name="video_pip">画中画</string>
+    <string name="video_connecting">正在连接播放器…</string>
+    <string name="video_buffering">正在缓冲…</string>
+    <string name="video_unavailable">暂时无法播放</string>
+    <string name="video_choose_other_version">返回选择其他版本</string>
+    <string name="video_choose_other_version_description">返回选择其他播放版本</string>
+    <string name="video_error_connect">无法连接播放器，请返回后重试。</string>
+    <string name="video_error_decode">无法解码或读取资源，请返回选择其他版本。</string>
+    <string name="video_error_pip">无法进入画中画，请检查系统中的画中画权限。</string>
+    <string name="video_subtitles_title">服务器字幕</string>
+    <string name="video_subtitles_off">关闭字幕</string>
+    <string name="video_subtitles_loading">正在载入字幕…</string>
+    <string name="video_subtitles_load_failed">字幕载入失败，可重新选择重试。</string>
+    <string name="video_subtitles_list_failed">字幕列表读取失败，请稍后重试。</string>
+    <string name="video_cancel">取消</string>
+</resources>

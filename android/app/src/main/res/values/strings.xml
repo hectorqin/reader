@@ -1,7 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">reader</string>
-    <string name="shortcut_video">影视</string>
-    <string name="shortcut_music">音乐</string>
-    <string name="shortcut_audiobook">有声书</string>
+    <string name="shortcut_video">Videos</string>
+    <string name="shortcut_music">Music</string>
+    <string name="shortcut_audiobook">Audiobooks</string>
+
+    <string name="tts_error_generic">Read aloud failed</string>
+    <string name="tts_error_init">The system speech engine failed to initialize</string>
+    <string name="tts_error_start">Could not start reading aloud</string>
+    <string name="tts_error_synthesis">Speech synthesis failed. Check the system TTS engine</string>
+    <string name="tts_error_service">Speech service unavailable</string>
+    <string name="tts_error_output">Audio output unavailable</string>
+    <string name="tts_error_network">Network voice requires a connection</string>
+    <string name="tts_error_network_timeout">Network voice timed out</string>
+    <string name="tts_error_not_installed">Voice data has not finished downloading</string>
+    <string name="tts_error_code">Read aloud failed (%1$d)</string>
+
+    <string name="media_command_previous">Previous track / chapter</string>
+    <string name="media_command_next">Next track / chapter</string>
+    <string name="media_error_session_lost">Playback permission expired or the session was taken over. Please play again.</string>
+    <string name="media_error_progress_retry">Progress not synced yet; will keep retrying.</string>
+    <string name="media_error_switch_failed">Switching failed. Retry previous/next, or tap to continue the current item.</string>
+    <string name="media_error_restore_failed">Could not restore playback. Check your sign-in and connection, then reopen media.</string>
+    <string name="media_error_native_playback">The native player cannot play this resource. Check the connection or format.</string>
+    <string name="media_error_connect_background">Could not connect to the background player.</string>
+    <string name="media_error_queue_start">Could not start background queue playback.</string>
+    <string name="media_error_queue_changed">The playlist has changed. Please check and try again.</string>
+    <string name="media_error_audio_track">The audio track has changed or is not supported by this device. Please choose again.</string>
+    <string name="media_error_invalid_request">Invalid playback request.</string>
+    <string name="media_audio_track_label">Audio track %1$d</string>
+    <string name="media_subtitle_server_label">Server subtitles · %1$s</string>
+
+    <string name="video_back">Back</string>
+    <string name="video_title_default">Video playback</string>
+    <string name="video_previous_episode">Previous episode</string>
+    <string name="video_next_episode">Next episode</string>
+    <string name="video_subtitles">Subtitles</string>
+    <string name="video_pip_short">Mini</string>
+    <string name="video_pip">Picture-in-picture</string>
+    <string name="video_connecting">Connecting to player…</string>
+    <string name="video_buffering">Buffering…</string>
+    <string name="video_unavailable">Cannot play right now</string>
+    <string name="video_choose_other_version">Back to choose another version</string>
+    <string name="video_choose_other_version_description">Go back to choose another playback version</string>
+    <string name="video_error_connect">Could not connect to the player. Go back and try again.</string>
+    <string name="video_error_decode">Could not decode or read the resource. Go back and choose another version.</string>
+    <string name="video_error_pip">Could not enter picture-in-picture. Check the system picture-in-picture permission.</string>
+    <string name="video_subtitles_title">Server subtitles</string>
+    <string name="video_subtitles_off">Subtitles off</string>
+    <string name="video_subtitles_loading">Loading subtitles…</string>
+    <string name="video_subtitles_load_failed">Could not load subtitles. Choose again to retry.</string>
+    <string name="video_subtitles_list_failed">Could not read the subtitle list. Please try again later.</string>
+    <string name="video_cancel">Cancel</string>
 </resources>
