@@ -12,6 +12,7 @@ import { connectionLabel } from '../../../app/AppNav.tsx';
 import '../../home/styles/home.css';
 import '../styles/mine.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 function Row({
   icon,
@@ -80,6 +81,7 @@ function serverHost(baseUrl: string): string {
  * Signing out is the one exception: a confirmation, not a place.
  */
 export function MinePage() {
+  const { t } = useI18n();
   const media = useMediaEnabled();
   const runtime = useRuntime();
   const user = useAuthStore((state) => state.verifiedUser ?? state.session?.user ?? null);
@@ -95,24 +97,24 @@ export function MinePage() {
     <>
       <div className="media-screen media-page mine-page">
         <header className="home-header">
-          <h1>我的</h1>
+          <h1>{t('nav.title.me')}</h1>
         </header>
         {user && (
-          <section className="mine-profile" aria-label="当前账号">
+          <section className="mine-profile" aria-label={t('settings.mine.profile')}>
             <div className="mine-avatar" aria-hidden="true">
               {Array.from(name)[0]}
             </div>
             <div className="mine-profile-text">
               <strong>
                 {name}
-                <span className="mine-role">{admin ? '管理员' : '成员'}</span>
+                <span className="mine-role">{admin ? t('settings.mine.admin') : t('settings.mine.member')}</span>
               </strong>
               <small>
                 <span className="mine-dot" data-state={connection.state} aria-hidden="true" />
                 {connection.label} {serverHost(runtime.api.baseUrl)}
                 {connection.state !== 'online' && (
                   <Link className="mine-status-link" to="/me/account">
-                    查看原因
+                    {t('settings.mine.why')}
                   </Link>
                 )}
               </small>
@@ -123,40 +125,55 @@ export function MinePage() {
          * leave holes; on a narrow one the columns dissolve and `order` restores reading order. */}
         <div className="mine-groups">
           <div className="mine-column">
-            <Group title="内容" order={1}>
-              <Row icon="library" label="书库" to={LIBRARY_PATH} />
-              <Row icon="feed" label="书源" to="/sources" />
-              <Row icon="notes" label="读书笔记" value="高亮、批注、书签" to="/me/notes" />
-              <Row icon="clock" label="时长统计" value={media ? '阅读、观影、听书' : '阅读'} to="/me/stats" />
+            <Group title={t('settings.mine.group.content')} order={1}>
+              <Row icon="library" label={t('nav.title.library')} to={LIBRARY_PATH} />
+              <Row icon="feed" label={t('nav.title.sources')} to="/sources" />
+              <Row icon="notes" label={t('notes.pageTitle')} value={t('settings.mine.notesValue')} to="/me/notes" />
+              <Row
+                icon="clock"
+                label={t('nav.title.stats')}
+                value={media ? t('settings.mine.statsValueMedia') : t('settings.mine.statsValue')}
+                to="/me/stats"
+              />
               {admin && media && (
-                <Row icon="video" label="媒体库" to="/media/video/settings/libraries" state={{ returnTo: '/me' }} />
+                <Row
+                  icon="video"
+                  label={t('nav.title.mediaLibraries')}
+                  to="/media/video/settings/libraries"
+                  state={{ returnTo: '/me' }}
+                />
               )}
             </Group>
             {admin && (
-              <Group title="管理" order={3}>
-                <Row icon="users" label="用户管理" to="/me/admin/users" />
-                <Row icon="invite" label="注册与邀请" to="/me/admin/registration" />
+              <Group title={t('settings.mine.group.admin')} order={3}>
+                <Row icon="users" label={t('nav.title.adminUsers')} to="/me/admin/users" />
+                <Row icon="invite" label={t('nav.title.adminRegistration')} to="/me/admin/registration" />
                 <Row
                   icon="server"
-                  label="服务配置"
-                  value={media ? '功能模块、朗读、AI、刮削、备份' : '功能模块、朗读、AI、备份'}
+                  label={t('nav.title.adminServices')}
+                  value={media ? t('settings.mine.servicesValueMedia') : t('settings.mine.servicesValue')}
                   to="/me/admin/services"
                 />
                 {media && (
-                  <Row icon="refresh" label="扫描与刮削" to="/media/video/settings/tasks" state={{ returnTo: '/me' }} />
+                  <Row
+                    icon="refresh"
+                    label={t('nav.title.mediaTasks')}
+                    to="/media/video/settings/tasks"
+                    state={{ returnTo: '/me' }}
+                  />
                 )}
               </Group>
             )}
           </div>
           <div className="mine-column">
-            <Group title="偏好" order={2}>
-              <Row icon="sliders" label="偏好设置" value={themeName} to="/me/settings" />
+            <Group title={t('settings.mine.group.preferences')} order={2}>
+              <Row icon="sliders" label={t('nav.title.settings')} value={themeName} to="/me/settings" />
             </Group>
-            <Group title="账号" order={4}>
-              <Row icon="account" label="账号与连接" to="/me/account" />
-              <Row icon="connect" label="外部阅读器" value="OPDS" to="/me/opds" />
-              <Row icon="server" label="AI 助手接入" value="MCP" to="/me/mcp" />
-              <Row icon="logout" label="退出登录" danger onClick={() => setSignOutOpen(true)} />
+            <Group title={t('settings.mine.group.account')} order={4}>
+              <Row icon="account" label={t('nav.title.account')} to="/me/account" />
+              <Row icon="connect" label={t('nav.title.opds')} value="OPDS" to="/me/opds" />
+              <Row icon="server" label={t('settings.mcp.row')} value="MCP" to="/me/mcp" />
+              <Row icon="logout" label={t('settings.signOut')} danger onClick={() => setSignOutOpen(true)} />
             </Group>
           </div>
         </div>
@@ -164,10 +181,10 @@ export function MinePage() {
       {signOutOpen && (
         <ConfirmSheet
           danger
-          title="退出登录"
+          title={t('settings.signOut')}
           busy={signingOut}
-          confirmText={signingOut ? '正在退出…' : '退出登录'}
-          text={`将退出 ${serverHost(runtime.api.baseUrl)} 上的账号「${name}」，之后需要重新登录才能继续使用。`}
+          confirmText={signingOut ? t('settings.signOut.busy') : t('settings.signOut')}
+          text={t('settings.signOut.text', { server: serverHost(runtime.api.baseUrl), name })}
           onCancel={() => setSignOutOpen(false)}
           onConfirm={() => {
             setSigningOut(true);

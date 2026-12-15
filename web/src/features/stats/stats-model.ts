@@ -1,6 +1,7 @@
 import type { IconName } from '../../ui/icon.tsx';
 import type { ReadingStats, TimeStatsGroup } from '../../api/client.ts';
 import type { MediaTimeStats } from '../media/api/media-api.ts';
+import { formatDate, t } from '../../shared/i18n/index.ts';
 
 /**
  * 时长统计's view model: periods in the viewer's own calendar, and the two halves
@@ -9,12 +10,23 @@ import type { MediaTimeStats } from '../media/api/media-api.ts';
  */
 export type StatKind = 'reading' | 'video' | 'audiobook' | 'music';
 
+function statKind(kind: StatKind, icon: IconName): { kind: StatKind; label: string; icon: IconName } {
+  return {
+    kind,
+    icon,
+    // Read at render time, so the label follows the interface language.
+    get label() {
+      return t(`stats.kind.${kind}`);
+    },
+  };
+}
+
 /** Fixed order: a kind keeps its colour (--color-chart-N) whatever is filtered. */
 export const STAT_KINDS: ReadonlyArray<{ kind: StatKind; label: string; icon: IconName }> = [
-  { kind: 'reading', label: '阅读', icon: 'book' },
-  { kind: 'video', label: '观影', icon: 'video' },
-  { kind: 'audiobook', label: '有声书', icon: 'audiobook' },
-  { kind: 'music', label: '音乐', icon: 'music' },
+  statKind('reading', 'book'),
+  statKind('video', 'video'),
+  statKind('audiobook', 'audiobook'),
+  statKind('music', 'music'),
 ];
 
 export interface Period {
@@ -39,6 +51,21 @@ export function statsTz(at = new Date()): number {
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /**
+ * Calendar labels in the interface language, from Intl rather than strings: in
+ * Chinese 2026年10月 / 10月1日 / 2026年, in English October 2026 / Oct 1 / 2026.
+ */
+const monthTitle = (date: Date) => formatDate(date, { year: 'numeric', month: 'long' });
+const monthLabel = (date: Date) => formatDate(date, { year: 'numeric', month: 'short' });
+const dayLabel = (date: Date) => formatDate(date, { month: 'short', day: 'numeric' });
+const yearLabel = (date: Date) => formatDate(date, { year: 'numeric' });
+const monthName = (date: Date) => formatDate(date, { month: 'short' });
+
+/** The narrow name of a weekday, Monday = 0 (一 / M). 2024-01-01 was a Monday. */
+export function weekdayName(index: number): string {
+  return formatDate(new Date(2024, 0, 1 + index), { weekday: 'narrow' });
+}
+
+/**
  * The span the chart shows. 按天 shows a month (anchor `YYYY-MM`), 按月 a year
  * (anchor `YYYY`), 按年 the last six years. A missing or malformed anchor is now.
  */
@@ -50,7 +77,7 @@ export function periodRange(group: TimeStatsGroup, anchor: string, now = new Dat
     return {
       from: new Date(year, month, 1).getTime(),
       to: new Date(year, month + 1, 1).getTime(),
-      label: `${year}年${month + 1}月`,
+      label: monthTitle(new Date(year, month, 1)),
       anchor: `${year}-${pad(month + 1)}`,
     };
   }
@@ -59,7 +86,7 @@ export function periodRange(group: TimeStatsGroup, anchor: string, now = new Dat
     return {
       from: new Date(year, 0, 1).getTime(),
       to: new Date(year + 1, 0, 1).getTime(),
-      label: `${year}年`,
+      label: yearLabel(new Date(year, 0, 1)),
       anchor: String(year),
     };
   }
@@ -67,7 +94,7 @@ export function periodRange(group: TimeStatsGroup, anchor: string, now = new Dat
   return {
     from: new Date(year - 5, 0, 1).getTime(),
     to: new Date(year + 1, 0, 1).getTime(),
-    label: '近六年',
+    label: t('stats.range.recentYears'),
     anchor: '',
   };
 }
@@ -107,14 +134,14 @@ export function buildPeriods(group: TimeStatsGroup, range: Pick<StatsRange, 'fro
       group === 'day'
         ? {
             key: `${y}-${pad(m)}-${pad(d)}`,
-            label: `${m}月${d}日`,
+            label: dayLabel(from),
             tick: d === 1 || d % 5 === 0 ? String(d) : '',
             from: from.getTime(),
             to: to.getTime(),
           }
         : group === 'month'
-          ? { key: `${y}-${pad(m)}`, label: `${y}年${m}月`, tick: String(m), from: from.getTime(), to: to.getTime() }
-          : { key: String(y), label: `${y}年`, tick: String(y), from: from.getTime(), to: to.getTime() },
+          ? { key: `${y}-${pad(m)}`, label: monthLabel(from), tick: String(m), from: from.getTime(), to: to.getTime() }
+          : { key: String(y), label: yearLabel(from), tick: String(y), from: from.getTime(), to: to.getTime() },
     );
   }
   return periods;
@@ -170,14 +197,18 @@ export function mergeWorks(reading?: ReadingStats, media?: MediaTimeStats): Stat
     .sort((a, b) => b.seconds - a.seconds);
 }
 
-/** 2小时5分 · 12分 · 不足1分 — minutes are the unit; seconds would be noise. */
+/** 2小时5分 · 12分 · 不足1分 (2 h 5 min · 12 min · < 1 min) — minutes are the unit; seconds would be noise. */
 export function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
-  if (seconds <= 0) return '0分';
-  if (minutes < 1) return '不足1分';
+  if (seconds <= 0) return t('stats.duration.minutes', { minutes: 0 });
+  if (minutes < 1) return t('stats.duration.underMinute');
   const hours = Math.floor(minutes / 60),
     rest = minutes % 60;
-  return hours ? (rest ? `${hours}小时${rest}分` : `${hours}小时`) : `${rest}分`;
+  return hours
+    ? rest
+      ? t('stats.duration.hoursMinutes', { hours, minutes: rest })
+      : t('stats.duration.hours', { hours })
+    : t('stats.duration.minutes', { minutes: rest });
 }
 
 // ---- 阅读日历 ---------------------------------------------------------------
@@ -188,7 +219,7 @@ export function heatmapRange(now = new Date()): StatsRange {
   const sinceMonday = (today.getDay() + 6) % 7;
   const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - sinceMonday - 52 * 7);
   const to = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  return { from: from.getTime(), to: to.getTime(), label: '近一年', anchor: '' };
+  return { from: from.getTime(), to: to.getTime(), label: t('stats.range.pastYear'), anchor: '' };
 }
 
 /**
@@ -196,12 +227,18 @@ export function heatmapRange(now = new Date()): StatsRange {
  * day: "a square this dark is an hour" stays true from one year to the next, and a
  * single long holiday does not wash every ordinary day out to the lightest step.
  */
+const heatStep = (min: number, key: 'under15' | '15' | '30' | '60' | '120') => ({
+  min,
+  get label() {
+    return t(`stats.heat.${key}`);
+  },
+});
 export const HEAT_STEPS: ReadonlyArray<{ min: number; label: string }> = [
-  { min: 1, label: '不足15分' },
-  { min: 15 * 60, label: '15分以上' },
-  { min: 30 * 60, label: '半小时以上' },
-  { min: 60 * 60, label: '1小时以上' },
-  { min: 2 * 60 * 60, label: '2小时以上' },
+  heatStep(1, 'under15'),
+  heatStep(15 * 60, '15'),
+  heatStep(30 * 60, '30'),
+  heatStep(60 * 60, '60'),
+  heatStep(2 * 60 * 60, '120'),
 ];
 export function heatLevel(seconds: number): number {
   let level = 0;
@@ -243,7 +280,7 @@ export function heatWeeks(
       future: point.from > now.getTime(),
     });
     const date = new Date(point.from);
-    if (date.getDate() <= 7 && index % 7 === 0) week.month = `${date.getMonth() + 1}月`;
+    if (date.getDate() <= 7 && index % 7 === 0) week.month = monthName(date);
   });
   return weeks;
 }
