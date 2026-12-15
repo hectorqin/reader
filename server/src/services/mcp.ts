@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { AppContext } from '../http/context.ts';
 import type { AssetPayload, ContentItem, Manifest } from '../indexer/formats/index.ts';
 import { FilePublications } from '../publications/files.ts';
@@ -18,6 +19,21 @@ export const MCP_PROTOCOL_VERSION = '2025-03-26';
 const DEFAULT_PASSAGE_LIMIT = 4000;
 const MAX_PASSAGE_LIMIT = 12_000;
 const MAX_TOC_LIMIT = 200;
+
+/**
+ * The server's own version, read from `package.json` (`../../package.json` both from
+ * `src/services/` under tsx and from `dist/services/` in the image, where it sits in `/app`).
+ */
+export const SERVER_VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+      version?: unknown;
+    };
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -43,14 +59,15 @@ interface McpToolDef {
 const TOOLS: readonly McpToolDef[] = [
   {
     name: 'search_books',
-    description: '按书名、作者、标签或阅读状态筛选个人书架中的书籍，返回精简元数据与阅读进度。',
+    description:
+      "Search the user's bookshelf by title, author, tag or reading status. Returns compact metadata and reading progress.",
     inputSchema: {
       type: 'object',
       properties: {
-        search: { type: 'string', description: '书名或作者关键词' },
-        author: { type: 'string', description: '按作者筛选' },
-        tag: { type: 'string', description: '按标签筛选' },
-        status: { type: 'string', enum: ['reading', 'want', 'finished'], description: '阅读状态筛选' },
+        search: { type: 'string', description: 'Keyword matched against title or author' },
+        author: { type: 'string', description: 'Filter by author' },
+        tag: { type: 'string', description: 'Filter by tag' },
+        status: { type: 'string', enum: ['reading', 'want', 'finished'], description: 'Filter by reading status' },
         page: { type: 'integer', minimum: 1, default: 1 },
         pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
       },
@@ -58,23 +75,23 @@ const TOOLS: readonly McpToolDef[] = [
   },
   {
     name: 'get_book_detail',
-    description: '获取单本书的详细信息、当前阅读进度与个人书评。',
+    description: "Get one book's details, current reading progress and the user's review.",
     inputSchema: {
       type: 'object',
       required: ['bookId'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
+        bookId: { type: 'string', description: 'Book ID' },
       },
     },
   },
   {
     name: 'get_book_toc',
-    description: '获取书籍目录（章节序号与标题），支持分页浏览大部头或长篇网文。',
+    description: 'Get the table of contents (section index and title), paginated for very long books and web serials.',
     inputSchema: {
       type: 'object',
       required: ['bookId'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
+        bookId: { type: 'string', description: 'Book ID' },
         offset: { type: 'integer', minimum: 0, default: 0 },
         limit: { type: 'integer', minimum: 1, maximum: MAX_TOC_LIMIT, default: 100 },
       },
@@ -82,57 +99,59 @@ const TOOLS: readonly McpToolDef[] = [
   },
   {
     name: 'read_passage',
-    description: '按章节序号与字符偏移分片读取书籍正文。可开启 respectProgress 防止读取超出当前阅读进度的未读章节。',
+    description:
+      'Read book text by section index and character offset, in slices. Set respectProgress to refuse sections beyond the current reading position.',
     inputSchema: {
       type: 'object',
       required: ['bookId', 'sectionIndex'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
-        sectionIndex: { type: 'integer', minimum: 0, description: '0 起始的章节序号（来自 get_book_toc）' },
-        offset: { type: 'integer', minimum: 0, default: 0, description: '章内字符偏移量' },
+        bookId: { type: 'string', description: 'Book ID' },
+        sectionIndex: { type: 'integer', minimum: 0, description: 'Zero-based section index (from get_book_toc)' },
+        offset: { type: 'integer', minimum: 0, default: 0, description: 'Character offset within the section' },
         limit: {
           type: 'integer',
           minimum: 100,
           maximum: MAX_PASSAGE_LIMIT,
           default: DEFAULT_PASSAGE_LIMIT,
-          description: '单次最多返回的字符数',
+          description: 'Maximum number of characters to return',
         },
         respectProgress: {
           type: 'boolean',
           default: false,
-          description: '为 true 时拒绝读取超出当前阅读进度的章节（防剧透）',
+          description: 'When true, refuse sections beyond the current reading position (spoiler guard)',
         },
       },
     },
   },
   {
     name: 'search_book_content',
-    description: '在单本书的正文中检索关键词，返回命中章节与上下文摘录。可开启 respectProgress 仅检索已读章节。',
+    description:
+      'Search the text of one book. Returns matching sections with context excerpts. Set respectProgress to search only sections already read.',
     inputSchema: {
       type: 'object',
       required: ['bookId', 'query'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
-        query: { type: 'string', minLength: 1, maxLength: 200, description: '搜索关键词' },
-        cursor: { type: 'string', description: '上一页返回的 nextCursor' },
+        bookId: { type: 'string', description: 'Book ID' },
+        query: { type: 'string', minLength: 1, maxLength: 200, description: 'Search query' },
+        cursor: { type: 'string', description: 'nextCursor returned by the previous page' },
         respectProgress: {
           type: 'boolean',
           default: false,
-          description: '为 true 时只搜索用户已读到的章节（防剧透）',
+          description: 'When true, search only sections the user has already read (spoiler guard)',
         },
       },
     },
   },
   {
     name: 'get_notes',
-    description: '按书籍、关键词、类型或标签查询读书笔记、高亮划线和书签。',
+    description: 'Query notes, highlights and bookmarks by book, keyword, type or tag.',
     inputSchema: {
       type: 'object',
       properties: {
-        bookId: { type: 'string', description: '可选，限定某本书' },
-        q: { type: 'string', description: '可选，搜索正文/批注/书名关键词' },
-        type: { type: 'string', enum: ['note', 'highlight', 'bookmark'], description: '笔记类型' },
-        tag: { type: 'string', description: '按标签筛选' },
+        bookId: { type: 'string', description: 'Optional: limit to one book' },
+        q: { type: 'string', description: 'Optional: keyword matched against quoted text, comment or book title' },
+        type: { type: 'string', enum: ['note', 'highlight', 'bookmark'], description: 'Note type' },
+        tag: { type: 'string', description: 'Filter by tag' },
         page: { type: 'integer', minimum: 1, default: 1 },
         pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
@@ -140,85 +159,91 @@ const TOOLS: readonly McpToolDef[] = [
   },
   {
     name: 'export_notes_markdown',
-    description: '将匹配条件的划线、批注与书评导出为结构化 Markdown 文档（适合归档到 Obsidian/Logseq）。',
+    description: 'Export matching highlights, notes and reviews as structured Markdown (suitable for Obsidian/Logseq).',
     inputSchema: {
       type: 'object',
       properties: {
-        bookId: { type: 'string', description: '可选，限定某本书' },
-        q: { type: 'string', description: '可选关键词过滤' },
-        tag: { type: 'string', description: '可选标签过滤' },
+        bookId: { type: 'string', description: 'Optional: limit to one book' },
+        q: { type: 'string', description: 'Optional keyword filter' },
+        tag: { type: 'string', description: 'Optional tag filter' },
       },
     },
   },
   {
     name: 'search_library_content',
-    description: '基于 SQLite FTS5 懒索引跨书库全文检索正文段落，支持指定书籍集合与 respectProgress 防剧透边界。',
+    description:
+      'Full-text search of passages across the library (lazily built SQLite FTS5 index). Supports limiting to a set of books and a respectProgress spoiler boundary.',
     inputSchema: {
       type: 'object',
       required: ['query'],
       properties: {
-        query: { type: 'string', minLength: 1, maxLength: 200, description: '搜索关键词' },
+        query: { type: 'string', minLength: 1, maxLength: 200, description: 'Search query' },
         bookIds: {
           type: 'array',
           items: { type: 'string' },
           maxItems: 50,
-          description: '可选，限定搜索的书籍 ID 列表',
+          description: 'Optional: book IDs to search within',
         },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
-        autoIndex: { type: 'boolean', default: true, description: '是否自动为尚未建索引的书架书籍懒建 FTS5 索引' },
+        autoIndex: {
+          type: 'boolean',
+          default: true,
+          description: 'Build the FTS5 index on demand for shelf books not indexed yet',
+        },
         respectProgress: {
           type: 'boolean',
           default: false,
-          description: '为 true 时仅返回各本书已读进度之前的命中结果（防剧透）',
+          description: "When true, return only hits before each book's reading position (spoiler guard)",
         },
       },
     },
   },
   {
     name: 'get_spoiler_free_companion',
-    description: '获取指定书籍截至用户当前阅读进度的已缓存防剧透摘要、人物关系图谱与未解伏笔。',
+    description:
+      "Get the cached spoiler-free recap, character relationship graph and open plot threads for a book, up to the user's current reading position.",
     inputSchema: {
       type: 'object',
       required: ['bookId'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
+        bookId: { type: 'string', description: 'Book ID' },
       },
     },
   },
   {
     name: 'lookup_book_glossary',
     description:
-      '防剧透书内词典检索：按名称/别名/分类（人物、物品、地点、势力、术语）查询截至用户当前进度的设定与演变轨迹（零额外 LLM 开销）。',
+      "Spoiler-free in-book glossary: look up entries by name, alias or category (character, item, place, organization, term) up to the user's current reading position, with how each evolved. No extra LLM calls.",
     inputSchema: {
       type: 'object',
       required: ['bookId'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
-        query: { type: 'string', description: '可选，按名称、别名或说明搜索' },
+        bookId: { type: 'string', description: 'Book ID' },
+        query: { type: 'string', description: 'Optional: match name, alias or description' },
         category: {
           type: 'string',
           enum: ['character', 'item', 'place', 'organization', 'term'],
-          description: '可选，按词条分类筛选',
+          description: 'Optional: filter by entry category',
         },
       },
     },
   },
   {
     name: 'append_note',
-    description: '为指定书籍新增一条读书笔记或划线批注，并自动进入多端同步队列（需要 write 权限凭据）。',
+    description: 'Add a note or highlight to a book; it syncs to all devices. Requires a write-scope credential.',
     write: true,
     inputSchema: {
       type: 'object',
       required: ['bookId', 'comment'],
       properties: {
-        bookId: { type: 'string', description: '书籍 ID' },
+        bookId: { type: 'string', description: 'Book ID' },
         type: { type: 'string', enum: ['note', 'highlight'], default: 'note' },
-        text: { type: 'string', description: '可选，原书摘录文字' },
-        comment: { type: 'string', minLength: 1, description: '笔记或批注内容' },
-        chapterTitle: { type: 'string', description: '可选，章节标题' },
-        locator: { type: 'string', description: '可选，定位锚点（r1: 或 rt1:）' },
-        color: { type: 'string', description: '可选，高亮颜色' },
-        tags: { type: 'array', items: { type: 'string' }, maxItems: 10, description: '可选标签列表' },
+        text: { type: 'string', description: 'Optional: quoted text from the book' },
+        comment: { type: 'string', minLength: 1, description: 'Note or comment text' },
+        chapterTitle: { type: 'string', description: 'Optional: chapter title' },
+        locator: { type: 'string', description: 'Optional: locator anchor (r1: or rt1:)' },
+        color: { type: 'string', description: 'Optional: highlight color' },
+        tags: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'Optional list of tags' },
       },
     },
   },
@@ -334,7 +359,7 @@ export class McpService {
             resources: { subscribe: false, listChanged: false },
             prompts: { listChanged: false },
           },
-          serverInfo: { name: 'reader-pro', version: '0.1.0' },
+          serverInfo: { name: 'reader-pro', version: SERVER_VERSION },
         };
       case 'ping':
         return {};
@@ -344,7 +369,7 @@ export class McpService {
             {
               uri: 'reader://library/recent',
               name: 'Recent Reading & Notes',
-              description: '当前在读书单、阅读进度以及最近 20 条读书笔记。',
+              description: 'Books currently being read, their reading progress, and the 20 most recent notes.',
               mimeType: 'application/json',
             },
           ],
@@ -356,8 +381,9 @@ export class McpService {
           prompts: [
             {
               name: 'review_book_notes',
-              description: '将指定书籍的划线、批注与书评整理成带引用的结构化 Markdown 读书笔记。',
-              arguments: [{ name: 'bookId', description: '书籍 ID', required: true }],
+              description:
+                "Organize a book's highlights, notes and review into structured Markdown reading notes with quotations.",
+              arguments: [{ name: 'bookId', description: 'Book ID', required: true }],
             },
           ],
         };
@@ -418,16 +444,16 @@ export class McpService {
     const book = this.ctx.shelf.getVisible(userId, bookId);
     const exported = this.notes.export(userId, { bookId, format: 'markdown' });
     return {
-      description: `整理《${book.title}》的读书笔记`,
+      description: `Reading notes for "${book.title}"`,
       messages: [
         {
           role: 'user',
           content: {
             type: 'text',
             text: [
-              `请帮我将《${book.title}》${book.author ? `（作者：${book.author}）` : ''}的划线、批注与书评整理成一份结构清晰、保留原书关键引用的 Markdown 读书笔记。`,
+              `Please organize my highlights, notes and review of "${book.title}"${book.author ? ` by ${book.author}` : ''} into well-structured Markdown reading notes that keep the key quotations from the book.`,
               '',
-              exported.content || '（当前该书暂无笔记与书评）',
+              exported.content || '(This book has no notes or review yet.)',
             ].join('\n'),
           },
         },
@@ -444,7 +470,9 @@ export class McpService {
     const def = TOOLS.find((t) => t.name === name);
     if (!def) throw new JsonRpcMethodError(-32602, `Unknown tool: ${name}`);
     if (def.write && principal.scope !== 'write') {
-      return toolError('当前 MCP 凭据为只读权限（read），无法执行写入操作；请创建 write 权限凭据。');
+      return toolError(
+        'This MCP credential is read-only (read scope) and cannot write; create a credential with write scope.',
+      );
     }
 
     try {
@@ -562,17 +590,17 @@ export class McpService {
 
         const { book, manifest } = await this.loadManifest(userId, bookId);
         if (!['text', 'reflowable'].includes(manifest.kind)) {
-          throw badRequest('此格式暂不支持纯文本读取', 'UNSUPPORTED_FORMAT');
+          throw badRequest('Plain-text reading is not supported for this format', 'UNSUPPORTED_FORMAT');
         }
         if (sectionIndex >= manifest.items.length) {
-          throw badRequest(`章节序号超出范围（总章节数 ${manifest.items.length}）`);
+          throw badRequest(`Section index out of range (${manifest.items.length} sections)`);
         }
 
         if (respectProgress) {
           const maxIndex = this.requireProgressCap(userId, bookId, manifest);
           if (sectionIndex > maxIndex) {
             throw forbidden(
-              `防剧透保护已开启：当前阅读进度位于第 ${maxIndex + 1} 章（sectionIndex=${maxIndex}），禁止读取第 ${sectionIndex + 1} 章。`,
+              `Spoiler guard is on: reading progress is at section ${maxIndex + 1} (sectionIndex=${maxIndex}); section ${sectionIndex + 1} cannot be read.`,
               'SPOILER_GUARD',
             );
           }
@@ -604,7 +632,7 @@ export class McpService {
 
         const { book, manifest } = await this.loadManifest(userId, bookId);
         if (!['text', 'reflowable'].includes(manifest.kind)) {
-          throw badRequest('此格式暂不支持正文搜索', 'UNSUPPORTED_FORMAT');
+          throw badRequest('Text search is not supported for this format', 'UNSUPPORTED_FORMAT');
         }
 
         let effectiveManifest = manifest;
@@ -630,7 +658,7 @@ export class McpService {
           overrides,
           async (item) => {
             if (isChapters) return this.loadCachedChapterPayload(bookId, item);
-            if (!handler) throw badRequest('此格式暂不支持正文搜索', 'UNSUPPORTED_FORMAT');
+            if (!handler) throw badRequest('Text search is not supported for this format', 'UNSUPPORTED_FORMAT');
             const ref =
               item.resourceRef ??
               (item.format === 'html' && item.href.startsWith('chapter:')
@@ -710,7 +738,7 @@ export class McpService {
         const bookId = requireString(args.bookId, 'bookId');
         const rawCategory = typeof args.category === 'string' ? args.category.trim() : '';
         if (rawCategory && !(COMPANION_ENTITY_CATEGORIES as readonly string[]).includes(rawCategory)) {
-          throw badRequest('无效的词典分类');
+          throw badRequest('Invalid glossary category');
         }
         const companion = new AiCompanionService(this.ctx, () => new BusinessSettingsReader(this.ctx.db).read('ai'));
         return companion.lookupGlossary(userId, bookId, {
@@ -751,7 +779,7 @@ export class McpService {
           ],
         });
         if (result.accepted !== 1) {
-          throw badRequest('笔记写入被拒绝，请检查参数');
+          throw badRequest('Note was rejected; check the arguments');
         }
         return { id, bookId, bookTitle: book.title, type, updatedAt, synced: true };
       }
@@ -778,18 +806,24 @@ export class McpService {
         manifest = await handler.manifest(context);
       }
     }
-    if (!manifest) throw badRequest(`格式 ${book.format} 暂不支持章节读取`, 'UNSUPPORTED_FORMAT');
+    if (!manifest) throw badRequest(`Format ${book.format} does not support section reading`, 'UNSUPPORTED_FORMAT');
     return { book, manifest };
   }
 
   private requireProgressCap(userId: string, bookId: string, manifest: Manifest): number {
     const progress = this.ctx.sync.progressFor(userId, bookId);
     if (!progress) {
-      throw forbidden('防剧透保护已开启：尚未记录该书的阅读进度，请先在阅读器中打开阅读。', 'SPOILER_GUARD');
+      throw forbidden(
+        'Spoiler guard is on: no reading progress is recorded for this book yet; open it in the reader first.',
+        'SPOILER_GUARD',
+      );
     }
     const maxIndex = resolveProgressSectionIndex(progress.locator, progress.percentage, manifest.items);
     if (maxIndex === null) {
-      throw forbidden('防剧透保护已开启：无法解析当前阅读进度对应的章节位置。', 'SPOILER_GUARD');
+      throw forbidden(
+        'Spoiler guard is on: the section of the current reading position could not be resolved.',
+        'SPOILER_GUARD',
+      );
     }
     return maxIndex;
   }
@@ -809,7 +843,7 @@ export class McpService {
       } else {
         const files = new FilePublications(this.ctx.db, this.ctx.config);
         const handler = files.handler(format);
-        if (!handler) throw badRequest(`格式 ${format} 暂不支持正文读取`, 'UNSUPPORTED_FORMAT');
+        if (!handler) throw badRequest(`Format ${format} does not support text reading`, 'UNSUPPORTED_FORMAT');
         const ref =
           item.resourceRef ??
           (item.format === 'html' && item.href.startsWith('chapter:')
@@ -818,7 +852,7 @@ export class McpService {
         payload = await handler.asset({ ...files.context(bookId), bookId }, { ref });
       }
       if (!payload.data || payload.data.length > 8 * 1024 * 1024) {
-        throw badRequest('章节内容过大或不可用', 'CHAPTER_UNAVAILABLE');
+        throw badRequest('Section content is too large or unavailable', 'CHAPTER_UNAVAILABLE');
       }
       const raw = payload.data.toString('utf8');
       return sectionReadableText(raw, payload.contentType, item.href, overrides);
@@ -834,7 +868,8 @@ export class McpService {
   private loadCachedChapterPayload(bookId: string, item: ContentItem): AssetPayload {
     const ref = item.resourceRef ?? '';
     const match = /^chapter-resource:([^:]+):([^:]+)$/.exec(ref);
-    if (!match) throw badRequest('该章节尚未缓存到本地，请先在阅读器中打开', 'CHAPTER_NOT_CACHED');
+    if (!match)
+      throw badRequest('This section is not cached locally yet; open it in the reader first', 'CHAPTER_NOT_CACHED');
     const row = this.ctx.db.get<{ media_type: string; body: string | null }>(
       'SELECT media_type, body FROM chapter_resources WHERE book_id = ? AND revision = ? AND chapter_id = ?',
       bookId,
@@ -842,7 +877,7 @@ export class McpService {
       match[2]!,
     );
     if (!row || row.body === null) {
-      throw badRequest('该章节尚未缓存到本地，请先在阅读器中打开', 'CHAPTER_NOT_CACHED');
+      throw badRequest('This section is not cached locally yet; open it in the reader first', 'CHAPTER_NOT_CACHED');
     }
     return {
       data: Buffer.from(row.body, 'utf8'),

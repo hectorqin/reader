@@ -137,6 +137,9 @@ export interface BookFileEntry {
   missing: number;
 }
 
+/** Codes of the notices a manifest may carry; add new ones, never rename. */
+export type ManifestNoticeCode = 'PDF_SCANNED_FALLBACK';
+
 export interface Manifest {
   sourceName?: string;
   /** Snapshot identity for mutable publications. */
@@ -146,6 +149,13 @@ export interface Manifest {
    * a PDF asked for as text that has no text layer, and is shown as pages instead.
    */
   notice?: string;
+  /**
+   * Stable code for `notice` (e.g. `PDF_SCANNED_FALLBACK`), so a client can show it in
+   * its own language; `notice` stays for older clients.
+   */
+  noticeCode?: ManifestNoticeCode;
+  /** Values a localized `noticeCode` message may interpolate. */
+  noticeParams?: Record<string, string | number>;
   kind: BookKind;
   total: number;
   groups: ContentGroup[];

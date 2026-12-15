@@ -490,6 +490,14 @@ test('a scanned PDF asked for as text opens as pages, and says why', async (t) =
   const manifest = await fileHandlerForExtension('pdf')!.manifest({ ...ctx, variant: 'enhanced' });
   assert.equal(manifest.kind, 'document');
   assert.match(manifest.notice!, /没有文字层/);
+  assert.equal(manifest.noticeCode, 'PDF_SCANNED_FALLBACK');
+});
+
+test('a PDF shown as pages because it was asked for so carries no notice', async (t) => {
+  const { ctx } = await onDisk(t, buildPdf([[], [], []]));
+  const manifest = await fileHandlerForExtension('pdf')!.manifest({ ...ctx, variant: 'pdfjs' });
+  assert.equal(manifest.notice, undefined);
+  assert.equal(manifest.noticeCode, undefined);
 });
 
 test('a file that is not a PDF fails with a reason when asked for as text', async (t) => {
