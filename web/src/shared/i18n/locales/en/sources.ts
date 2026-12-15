@@ -286,4 +286,8 @@ export const sources = {
   'sources.plugins.package': 'Plugin package (.tgz)',
   'sources.plugins.trust': 'I trust this plugin',
   'sources.plugins.trustHint': 'Plugins run with server permissions. Only install plugins from sources you trust.',
+  'sources.feedback.found': { one: 'Found {count} book', other: 'Found {count} books' },
+  'sources.feedback.page': { one: '{count} book on this page', other: '{count} books on this page' },
+  'sources.feedback.failedSources': { one: '{count} source did not finish', other: '{count} sources did not finish' },
+  'sources.feedback.details': 'Show failure details',
 } satisfies DomainMessages<'sources'>;

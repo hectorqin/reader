@@ -285,4 +285,8 @@ export const sources = {
   'sources.plugins.package': '插件包（.tgz）',
   'sources.plugins.trust': '我信任这个插件',
   'sources.plugins.trustHint': '插件以服务端权限运行，只安装来源可靠的插件',
+  'sources.feedback.found': { other: '已找到 {count} 本书' },
+  'sources.feedback.page': { other: '本页 {count} 本书' },
+  'sources.feedback.failedSources': { other: '{count} 个来源未完成' },
+  'sources.feedback.details': '查看失败详情',
 } as const;

@@ -348,20 +348,6 @@ const PENDING_I18N_FILES = [
   'features/media/services/preferences.ts',
   'features/media/services/restore-playback.ts',
   'features/media/services/subtitle-format.ts',
-  'ui/ai-usage-panel.tsx',
-  'ui/business-settings.tsx',
-  'ui/catalog-feedback.tsx',
-  'ui/dialog.tsx',
-  'ui/mcp-access.tsx',
-  'ui/notifications.ts',
-  'ui/opds-access.tsx',
-  'ui/pager.tsx',
-  'ui/searchable-select.tsx',
-  'ui/select.tsx',
-  'ui/sheet.tsx',
-  'ui/shelf-settings.tsx',
-  'ui/system-settings.tsx',
-  'ui/toolkit.tsx',
 ];
 
 /**

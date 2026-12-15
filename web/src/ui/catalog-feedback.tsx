@@ -1,4 +1,5 @@
 import type { SourcePage } from '../api/sources.ts';
+import { useI18n } from '../shared/i18n/index.ts';
 import { Icon } from './toolkit.tsx';
 
 /** Provider-neutral feedback shared by search and alternative-source catalogs. */
@@ -15,17 +16,16 @@ export function CatalogFeedback({
   count?: number;
   compact?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="catalog-feedback">
       {!compact && (
         <div className="catalog-summary" role="status">
-          <strong>
-            {merged ? '已找到' : '本页'} {count} 本书
-          </strong>
+          <strong>{t(merged ? 'sources.feedback.found' : 'sources.feedback.page', { count })}</strong>
           {!!page.errors?.length && (
             <span>
               <Icon name="warning" />
-              {page.errors.length} 个来源未完成
+              {t('sources.feedback.failedSources', { count: page.errors.length })}
             </span>
           )}
         </div>
@@ -33,7 +33,7 @@ export function CatalogFeedback({
       {page.title && !merged && <p className="catalog-context">{page.title}</p>}
       {!!page.errors?.length && (
         <details className="catalog-errors" open={!compact && !page.items.length && !searching}>
-          <summary>查看失败详情</summary>
+          <summary>{t('sources.feedback.details')}</summary>
           <ul>
             {page.errors.map((error, index) => (
               <li key={index}>

@@ -1,6 +1,7 @@
 import { Icon } from './icon.tsx';
 import type { SelectHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useI18n } from '../shared/i18n/index.ts';
 import '../styles/select.css';
 
 type Choice = { value: string; label: string; disabled: boolean; group: string };
@@ -18,6 +19,7 @@ let nextId = 0;
  * `MediaSelect`; every screen uses it now (ui.md §10).
  */
 export function Select({ variant = 'field', controlRef, ...props }: Props) {
+  const { t, locale } = useI18n();
   const native = useRef<HTMLSelectElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null),
@@ -50,7 +52,7 @@ export function Select({ variant = 'field', controlRef, ...props }: Props) {
     if (!props['aria-label'] && !props['aria-labelledby']) {
       const enclosing = host.current?.closest('label')?.cloneNode(true) as HTMLLabelElement | undefined;
       enclosing?.querySelector('.media-select-control')?.remove();
-      setLabel(enclosing?.textContent?.trim() || String(props.name || '选择选项'));
+      setLabel(enclosing?.textContent?.trim() || String(props.name || t('common.select.fallbackLabel')));
     }
   }
   useLayoutEffect(() => {
@@ -67,7 +69,7 @@ export function Select({ variant = 'field', controlRef, ...props }: Props) {
       defaultApplied.current = true;
     }
     sync();
-  }, [children, props.value, props.defaultValue]);
+  }, [children, props.value, props.defaultValue, locale]);
   useLayoutEffect(() => {
     if (controlRef) controlRef.current = trigger.current;
     return () => {
@@ -239,7 +241,7 @@ export function Select({ variant = 'field', controlRef, ...props }: Props) {
         }}
         onInvalid={(event) => {
           event.preventDefault();
-          setValidation(event.currentTarget.validationMessage || '请选择一项');
+          setValidation(event.currentTarget.validationMessage || t('common.select.required'));
           trigger.current?.focus();
           onInvalid?.(event);
         }}
@@ -273,7 +275,7 @@ export function Select({ variant = 'field', controlRef, ...props }: Props) {
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={keyboard}
       >
-        <span>{choices.find((choice) => choice.value === selected)?.label || '请选择'}</span>
+        <span>{choices.find((choice) => choice.value === selected)?.label || t('common.select.placeholder')}</span>
         <Icon name="chevron-down" size={16} />
       </button>
       {validation && (

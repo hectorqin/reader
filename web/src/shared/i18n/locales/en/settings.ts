@@ -55,4 +55,38 @@ export const settings = {
   'settings.theme.blue': 'Mist blue',
   'settings.theme.green': 'Teal',
   'settings.theme.glass': 'Liquid glass',
+  'settings.access.clientName': 'Client name',
+  'settings.access.expires': 'Expires {date}',
+  'settings.access.revoke': 'Revoke {name}',
+  'settings.opds.intro':
+    "A read-only OPDS 1.2 catalogue of the file books on this account's shelf. Chapter books and folder comics are not published yet",
+  'settings.opds.url': 'Catalogue URL',
+  'settings.opds.setup':
+    'Enter the catalogue URL and a dedicated username/password in the external reader. Use HTTPS; credentials are valid for one year and can be revoked at any time',
+  'settings.opds.passwordOnce':
+    'The password is shown only once. Save it now; it cannot be shown again after you leave',
+  'settings.opds.username': 'OPDS username',
+  'settings.opds.password': 'OPDS password',
+  'settings.opds.clientPlaceholder': 'e.g. Tablet reader',
+  'settings.opds.create': 'Create OPDS credential',
+  'settings.mcp.copyFailed': 'Copying is not supported here; select the text and copy it manually',
+  'settings.mcp.copied': 'Copied {label}',
+  'settings.mcp.intro':
+    "Let AI assistants such as Claude, Cursor and OpenClaw connect to this account's shelf, chapter text and reading notes over standard MCP (Streamable HTTP).",
+  'settings.mcp.endpoint': 'MCP endpoint URL',
+  'settings.mcp.note':
+    'Credentials are valid for one year and can be revoked at any time. Prefer read-only access; grant read-write only when the AI needs to write notes.',
+  'settings.mcp.tokenOnce': 'The token is shown only once. Save it now; it cannot be shown again after you leave.',
+  'settings.mcp.token': 'Bearer token ({scope})',
+  'settings.mcp.scopeRead': 'read-only',
+  'settings.mcp.scopeWrite': 'read-write',
+  'settings.mcp.snippet': 'Example client configuration (JSON)',
+  'settings.mcp.snippetName': 'the configuration JSON',
+  'settings.mcp.copySnippet': 'Copy configuration JSON',
+  'settings.mcp.clientPlaceholder': 'e.g. Cursor / Claude Code',
+  'settings.mcp.scope': 'Access',
+  'settings.mcp.scopeReadDetail': 'Read-only (search the shelf, read text in parts, look up notes)',
+  'settings.mcp.scopeWriteDetail': 'Read-write (everything read-only can do, plus writing reading notes)',
+  'settings.mcp.create': 'Create MCP credential',
+  'settings.mcp.itemMeta': '{scope} · expires {date}',
 } satisfies DomainMessages<'settings'>;
