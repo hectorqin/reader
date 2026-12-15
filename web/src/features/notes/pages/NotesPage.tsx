@@ -11,16 +11,14 @@ import { ConfirmSheet, Sheet } from '../../../ui/sheet.tsx';
 import { notify } from '../../../ui/notifications.ts';
 import type { BookReview, LibraryNote, NotesExport, NotesFilter, NotesTag } from '../../../api/client.ts';
 import type { NoteType } from '../../../api/types.ts';
+import { formatApiError, formatDate, t, useI18n } from '../../../shared/i18n/index.ts';
 import '../styles/notes.css';
 
 type TypeChoice = 'all' | NoteType;
-const TYPES: Array<{ value: TypeChoice; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'highlight', label: '高亮' },
-  { value: 'note', label: '批注' },
-  { value: 'bookmark', label: '书签' },
-];
-const KIND: Record<NoteType, string> = { highlight: '高亮', note: '批注', bookmark: '书签' };
+const TYPE_VALUES: TypeChoice[] = ['all', 'highlight', 'note', 'bookmark'];
+const typeLabel = (value: TypeChoice) => t(`notes.type.${value}`);
+/** A note's day, numeric in the interface language (2026/12/15, 12/15/2026). */
+const day = (at: number) => formatDate(at, { year: 'numeric', month: 'numeric', day: 'numeric' });
 
 /**
  * 读书笔记: every highlight, annotation and bookmark of this account, across books
@@ -34,10 +32,11 @@ const KIND: Record<NoteType, string> = { highlight: '高亮', note: '批注', bo
  * book's 书评, which is not a note and is saved online.
  */
 export function NotesPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
-  const type = (TYPES.some((item) => item.value === params.get('type')) ? params.get('type') : 'all') as TypeChoice;
+  const type = (TYPE_VALUES.includes(params.get('type') as TypeChoice) ? params.get('type') : 'all') as TypeChoice;
   const book = params.get('book') ?? '';
   const tag = params.get('tag') ?? '';
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
@@ -93,12 +92,12 @@ export function NotesPage() {
       await runtime.offline.deleteNote(note.id);
       await runtime.sync.flush();
       const [fresh] = await Promise.all([list.refetch(), books.refetch()]);
-      if (fresh.error) notify('已在本机删除，暂时无法连接服务器，联网后会同步', { kind: 'error' });
+      if (fresh.error) notify(t('notes.removed.offline'), { kind: 'error' });
       else if (fresh.data?.items.some((item) => item.id === note.id))
-        notify('已在本机删除，尚未同步到服务器，联网后会自动完成', { kind: 'error' });
-      else notify('已删除');
+        notify(t('notes.removed.pending'), { kind: 'error' });
+      else notify(t('notes.removed'));
     } catch (error) {
-      notify(error instanceof Error ? error.message : '删除失败，请重试', { kind: 'error' });
+      notify(error instanceof Error ? formatApiError(error) : t('notes.remove.failed'), { kind: 'error' });
     } finally {
       setBusy(false);
       setRemoving(null);
@@ -115,11 +114,11 @@ export function NotesPage() {
       const [fresh] = await Promise.all([list.refetch(), tags.refetch(), books.refetch()]);
       const saved = fresh.data?.items.find((item) => item.id === note.id);
       if (fresh.error || (saved && saved.tags.join('\n') !== next.join('\n')))
-        notify('标签已保存在本机，尚未同步到服务器，联网后会自动完成', { kind: 'error' });
-      else notify('标签已保存');
+        notify(t('notes.tags.pending'), { kind: 'error' });
+      else notify(t('notes.tags.saved'));
       setTagging(null);
     } catch (error) {
-      notify(error instanceof Error ? error.message : '标签保存失败，请重试', { kind: 'error' });
+      notify(error instanceof Error ? formatApiError(error) : t('notes.tags.saveFailed'), { kind: 'error' });
     } finally {
       setBusy(false);
     }
@@ -131,10 +130,10 @@ export function NotesPage() {
       await runtime.api.saveBookReview(book, body);
       // Re-read, then report: the card shows what the server now holds.
       await Promise.all([review.refetch(), books.refetch()]);
-      notify(body.trim() ? '书评已保存' : '书评已删除');
+      notify(body.trim() ? t('notes.review.saved') : t('notes.review.deleted'));
       setWriting(false);
     } catch (error) {
-      notify(error instanceof Error ? error.message : '书评保存失败，请重试', { kind: 'error' });
+      notify(error instanceof Error ? formatApiError(error) : t('notes.review.saveFailed'), { kind: 'error' });
     } finally {
       setBusy(false);
     }
@@ -149,9 +148,9 @@ export function NotesPage() {
   return (
     <MediaPageFrame
       className="media-secondary-page notes-page"
-      title="读书笔记"
+      title={t('notes.pageTitle')}
       backTo="/me"
-      backLabel="返回我的"
+      backLabel={t('settings.backToMe')}
       actions={
         <Button
           className="notes-export-button"
@@ -159,7 +158,7 @@ export function NotesPage() {
           onClick={() => setExporting(true)}
         >
           <Icon name="download" size={16} />
-          导出
+          {t('notes.export')}
         </Button>
       }
     >
@@ -167,50 +166,56 @@ export function NotesPage() {
         <form className="notes-search" role="search" onSubmit={submit}>
           <input
             type="search"
-            aria-label="搜索笔记"
-            placeholder="搜索原文或批注"
+            aria-label={t('notes.search.label')}
+            placeholder={t('notes.search.placeholder')}
             maxLength={200}
             value={input}
             onInput={(event) => setInput(event.currentTarget.value)}
           />
-          {q && <IconButton icon="close" label="清除搜索" onClick={() => set({ q: '', page: '' })} />}
+          {q && <IconButton icon="close" label={t('notes.search.clear')} onClick={() => set({ q: '', page: '' })} />}
         </form>
         <div className="notes-filters">
           <Segmented
-            label="笔记类型"
-            options={TYPES}
+            label={t('notes.filter.type')}
+            options={TYPE_VALUES.map((value) => ({ value, label: typeLabel(value) }))}
             value={type}
             onChange={(value) => set({ type: value === 'all' ? '' : value, page: '' })}
           />
           <Select
-            aria-label="书籍"
+            aria-label={t('notes.filter.book')}
             value={book}
             onChange={(event) => set({ book: event.currentTarget.value, page: '' })}
           >
-            <option value="">全部书籍</option>
+            <option value="">{t('notes.filter.allBooks')}</option>
             {/* A book picked earlier stays choosable when the other filters no longer match it. */}
             {book && books.data && !books.data.some((item) => item.bookId === book) && (
-              <option value={book}>当前书籍（无匹配）</option>
+              <option value={book}>{t('notes.filter.currentBook')}</option>
             )}
             {(books.data ?? []).map((item) => (
               <option key={item.bookId} value={item.bookId}>
-                {item.title}（{item.count ? `${item.count} 条` : ''}
-                {item.count && item.reviewed ? ' · ' : ''}
-                {item.reviewed ? '书评' : ''}）
+                {t('notes.filter.bookOption', {
+                  title: item.title,
+                  detail: [
+                    item.count ? t('notes.filter.noteCount', { count: item.count }) : '',
+                    item.reviewed ? t('notes.review.title') : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                })}
               </option>
             ))}
           </Select>
           {(tag || !!tags.data?.length) && (
             <Select
-              aria-label="标签"
+              aria-label={t('notes.filter.tag')}
               value={tag}
               onChange={(event) => set({ tag: event.currentTarget.value, page: '' })}
             >
-              <option value="">全部标签</option>
+              <option value="">{t('notes.filter.allTags')}</option>
               {tag && tags.data && !tags.data.some((item) => item.tag === tag) && <option value={tag}>{tag}</option>}
               {(tags.data ?? []).map((item) => (
                 <option key={item.tag} value={item.tag}>
-                  {item.tag}（{item.count}）
+                  {t('notes.filter.tagOption', { tag: item.tag, count: item.count })}
                 </option>
               ))}
             </Select>
@@ -231,31 +236,29 @@ export function NotesPage() {
 
       {list.error ? (
         <p className="notes-state" role="alert">
-          笔记读取失败。
+          {t('notes.loadFailed')}
           <button type="button" className="button" onClick={() => void list.refetch()}>
-            重试
+            {t('common.action.retry')}
           </button>
         </p>
       ) : list.isPending ? (
         <p className="notes-state" role="status">
-          正在读取…
+          {t('notes.loading')}
         </p>
       ) : total === 0 ? (
         <div className="notes-state" role="status">
-          <strong>{filtered ? '没有符合条件的笔记' : '还没有笔记'}</strong>
-          <p>
-            {filtered ? '换个关键词，或放宽筛选。' : '阅读时选中文字可添加高亮或批注，在「工具 → 笔记」里可加书签。'}
-          </p>
+          <strong>{filtered ? t('notes.empty.filtered') : t('notes.empty.none')}</strong>
+          <p>{filtered ? t('notes.empty.filteredHint') : t('notes.empty.hint')}</p>
           {filtered && (
             <button type="button" className="button" onClick={() => setParams(new URLSearchParams())}>
-              清除筛选
+              {t('notes.clearFilters')}
             </button>
           )}
         </div>
       ) : (
         <>
           <p className="notes-count" aria-live="polite">
-            共 {total} 条
+            {t('notes.total', { count: total })}
           </p>
           <ol className="notes-list">
             {list.data.items.map((note) => (
@@ -277,31 +280,26 @@ export function NotesPage() {
                       ) : (
                         <i className="notes-swatch" aria-hidden="true" />
                       )}
-                      {KIND[note.type]}
+                      {t(`notes.kind.${note.type}`)}
                     </span>
                     {/* A bookmark's text is only its book's title, which the line below already says. */}
                     {note.type !== 'bookmark' && note.text && <span className="notes-quote">{note.text}</span>}
                     {note.comment && <span className="notes-comment">{note.comment}</span>}
                     <span className="notes-meta">
-                      {[
-                        note.bookTitle,
-                        note.chapterTitle,
-                        note.bookAuthor,
-                        new Date(note.updatedAt).toLocaleDateString('zh-CN'),
-                      ]
+                      {[note.bookTitle, note.chapterTitle, note.bookAuthor, day(note.updatedAt)]
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
                   </Link>
                   {note.tags.length > 0 && (
-                    <ul className="notes-tags" aria-label="标签">
+                    <ul className="notes-tags" aria-label={t('notes.tags.title')}>
                       {note.tags.map((item) => (
                         <li key={item}>
                           <button
                             type="button"
                             className="notes-tag"
                             aria-pressed={item === tag}
-                            aria-label={`只看标签 ${item}`}
+                            aria-label={t('notes.tags.only', { tag: item })}
                             onClick={() => set({ tag: item === tag ? '' : item, page: '' })}
                           >
                             #{item}
@@ -314,13 +312,13 @@ export function NotesPage() {
                 <div className="notes-actions">
                   <IconButton
                     icon="tag"
-                    label={`编辑这条${KIND[note.type]}的标签`}
+                    label={t(`notes.editTags.${note.type}`)}
                     disabled={busy}
                     onClick={() => setTagging(note)}
                   />
                   <IconButton
                     icon="trash"
-                    label={`删除这条${KIND[note.type]}`}
+                    label={t(`notes.remove.${note.type}`)}
                     disabled={busy}
                     onClick={() => setRemoving(note)}
                   />
@@ -344,12 +342,10 @@ export function NotesPage() {
         <ConfirmSheet
           danger
           busy={busy}
-          title={`删除${KIND[removing.type]}`}
-          confirmText="确认删除"
+          title={t(`notes.removeTitle.${removing.type}`)}
+          confirmText={t('notes.remove.confirm')}
           text={
-            removing.text
-              ? `确定删除「${excerpt(removing.text)}」？删除后所有设备上都不再显示。`
-              : '确定删除这个书签？删除后所有设备上都不再显示。'
+            removing.text ? t('notes.remove.text', { text: excerpt(removing.text) }) : t('notes.remove.bookmarkText')
           }
           onCancel={() => setRemoving(null)}
           onConfirm={() => void remove(removing)}
@@ -394,6 +390,7 @@ function ExportSheet({
   total: number;
   onClose(): void;
 }) {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -403,57 +400,60 @@ function ExportSheet({
     setMessage('');
     try {
       const doc = await runtime.api.notesExport(filter, format, -new Date().getTimezoneOffset());
-      setMessage(doc.count || doc.reviews ? await deliver(doc) : '没有可导出的内容：Markdown 不包含书签。');
+      setMessage(doc.count || doc.reviews ? await deliver(doc) : t('notes.export.nothing'));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '导出失败，请重试');
+      setMessage(error instanceof Error ? formatApiError(error) : t('notes.export.failed'));
     } finally {
       setBusy(false);
     }
   }
   const save = (doc: NotesExport) => {
     saveText(doc);
-    return `已导出${amount(doc)}到 ${doc.filename}`;
+    return t('notes.export.saved', { amount: amount(doc), filename: doc.filename });
   };
   const copy = async (doc: NotesExport) => {
-    if (typeof navigator.clipboard?.writeText !== 'function')
-      throw new Error('当前环境不支持剪贴板，请使用下载导出或通过 HTTPS 访问');
+    if (typeof navigator.clipboard?.writeText !== 'function') throw new Error(t('notes.export.noClipboard'));
     await navigator.clipboard.writeText(doc.content);
-    return `已复制${amount(doc).trimEnd()}`;
+    return t('notes.export.copied', { amount: amount(doc) });
   };
   return (
-    <Sheet title="导出笔记" size="compact" busy={busy} onClose={onClose}>
+    <Sheet title={t('notes.export.title')} size="compact" busy={busy} onClose={onClose}>
       <p className="notes-export-hint">
-        {filtered ? `导出当前筛选出的 ${total} 条。` : `导出全部 ${total} 条。`}书评随所在的书一起导出。Markdown
-        按书分组，不含书签，适合放进笔记软件；JSON 包含书签与位置，适合备份。
+        {filtered ? t('notes.export.hintFiltered', { count: total }) : t('notes.export.hintAll', { count: total })}
       </p>
       <div className="notes-export-actions">
         {canSave && (
           <Button disabled={busy} onClick={() => void run('markdown', save)}>
-            下载 Markdown
+            {t('notes.export.download', { format: 'Markdown' })}
           </Button>
         )}
         <Button disabled={busy} onClick={() => void run('markdown', copy)}>
-          复制 Markdown
+          {t('notes.export.copy', { format: 'Markdown' })}
         </Button>
         {canSave ? (
           <Button disabled={busy} onClick={() => void run('json', save)}>
-            下载 JSON
+            {t('notes.export.download', { format: 'JSON' })}
           </Button>
         ) : (
           <Button disabled={busy} onClick={() => void run('json', copy)}>
-            复制 JSON
+            {t('notes.export.copy', { format: 'JSON' })}
           </Button>
         )}
       </div>
       <p className="notes-export-status" role="status">
-        {busy ? '正在导出…' : message}
+        {busy ? t('notes.export.busy') : message}
       </p>
     </Sheet>
   );
 }
 
 function amount(doc: NotesExport): string {
-  return ` ${[doc.count ? `${doc.count} 条笔记` : '', doc.reviews ? `${doc.reviews} 篇书评` : ''].filter(Boolean).join('、')} `;
+  return [
+    doc.count ? t('notes.export.noteCount', { count: doc.count }) : '',
+    doc.reviews ? t('notes.export.reviewCount', { count: doc.reviews }) : '',
+  ]
+    .filter(Boolean)
+    .join(t('notes.export.and'));
 }
 
 const REVIEW_MAX_LENGTH = 20000;
@@ -474,35 +474,36 @@ function ReviewCard({
   onRetry(): void;
   onEdit(): void;
 }) {
+  const { t } = useI18n();
   return (
-    <section className="notes-review" aria-label="书评">
+    <section className="notes-review" aria-label={t('notes.review.title')}>
       <header>
-        <h2>书评</h2>
+        <h2>{t('notes.review.title')}</h2>
         {!pending && !failed && (
           <Button disabled={busy} onClick={onEdit}>
             <Icon name="edit" size={16} />
-            {review ? '编辑' : '写书评'}
+            {review ? t('notes.review.edit') : t('notes.review.write')}
           </Button>
         )}
       </header>
       {failed ? (
         <p className="notes-review-empty" role="alert">
-          书评读取失败。
+          {t('notes.review.loadFailed')}
           <button type="button" className="button" onClick={onRetry}>
-            重试
+            {t('common.action.retry')}
           </button>
         </p>
       ) : pending ? (
         <p className="notes-review-empty" role="status">
-          正在读取…
+          {t('notes.loading')}
         </p>
       ) : review ? (
         <>
           <p className="notes-review-body">{review.body}</p>
-          <small className="notes-meta">{new Date(review.updatedAt).toLocaleDateString('zh-CN')}</small>
+          <small className="notes-meta">{day(review.updatedAt)}</small>
         </>
       ) : (
-        <p className="notes-review-empty">读完这本书，写下整体的感想。书评随笔记一起导出。</p>
+        <p className="notes-review-empty">{t('notes.review.empty')}</p>
       )}
     </section>
   );
@@ -519,19 +520,20 @@ function ReviewSheet({
   onClose(): void;
   onSave(body: string): void;
 }) {
+  const { t } = useI18n();
   const [body, setBody] = useState(initial);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const empty = !body.trim();
   return (
     <Sheet
-      title="书评"
+      title={t('notes.review.title')}
       busy={busy}
       onClose={onClose}
       footer={
         <>
           {initial && (
             <Button className="danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
-              删除
+              {t('notes.review.delete')}
             </Button>
           )}
           <Button
@@ -539,30 +541,28 @@ function ReviewSheet({
             disabled={busy || (empty && !initial)}
             onClick={() => (empty ? setConfirmDelete(true) : onSave(body))}
           >
-            保存
+            {t('common.action.save')}
           </Button>
         </>
       }
     >
       <textarea
         className="notes-review-input"
-        aria-label="书评"
+        aria-label={t('notes.review.title')}
         maxLength={REVIEW_MAX_LENGTH}
         value={body}
         disabled={busy}
-        placeholder="这本书讲了什么，哪里打动了你，它让你想到了什么"
+        placeholder={t('notes.review.placeholder')}
         onInput={(event) => setBody(event.currentTarget.value)}
       />
-      <p className="notes-export-status">
-        书评保存在服务器上，需要联网；{body.length}/{REVIEW_MAX_LENGTH}
-      </p>
+      <p className="notes-export-status">{t('notes.review.status', { length: body.length, max: REVIEW_MAX_LENGTH })}</p>
       {confirmDelete && (
         <ConfirmSheet
           danger
           busy={busy}
-          title="删除书评"
-          text="确定删除这篇书评？删除后所有设备上都不再显示。"
-          confirmText="确认删除"
+          title={t('notes.review.deleteTitle')}
+          text={t('notes.review.deleteText')}
+          confirmText={t('notes.remove.confirm')}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
@@ -591,22 +591,23 @@ function TagSheet({
   onClose(): void;
   onSave(tags: string[]): void;
 }) {
+  const { t } = useI18n();
   const [tags, setTags] = useState(note.tags);
   const [input, setInput] = useState('');
   const [message, setMessage] = useState('');
   // Returns the list with the typed tags added, or null (with the reason shown) when one is not allowed.
   function added(text: string): string[] | null {
     const typed = text
-      .split(/[,，、\n]/)
+      .split(/[,\uff0c\u3001\n]/)
       .map((item) => item.replace(/^#/, '').replace(/\s+/g, ' ').trim())
       .filter(Boolean);
     const next = [...new Set([...tags, ...typed])];
     if (typed.some((item) => item.length > TAG_MAX_LENGTH)) {
-      setMessage(`标签最长 ${TAG_MAX_LENGTH} 个字`);
+      setMessage(t('notes.tags.tooLong', { max: TAG_MAX_LENGTH }));
       return null;
     }
     if (next.length > TAGS_MAX) {
-      setMessage(`一条笔记最多 ${TAGS_MAX} 个标签`);
+      setMessage(t('notes.tags.tooMany', { max: TAGS_MAX }));
       return null;
     }
     setMessage('');
@@ -627,26 +628,26 @@ function TagSheet({
   const suggestions = known.filter((item) => !tags.includes(item.tag)).slice(0, 12);
   return (
     <Sheet
-      title="标签"
+      title={t('notes.tags.title')}
       size="compact"
       busy={busy}
       onClose={onClose}
       subtitle={excerpt(note.type === 'bookmark' ? note.bookTitle : note.text || note.comment)}
       footer={
         <Button className="primary" disabled={busy} onClick={save}>
-          保存
+          {t('common.action.save')}
         </Button>
       }
     >
       {tags.length > 0 ? (
-        <ul className="notes-tags notes-tags-editing" aria-label="已有标签">
+        <ul className="notes-tags notes-tags-editing" aria-label={t('notes.tags.current')}>
           {tags.map((item) => (
             <li key={item}>
               <button
                 type="button"
                 className="notes-tag"
                 disabled={busy}
-                aria-label={`移除标签 ${item}`}
+                aria-label={t('notes.tags.remove', { tag: item })}
                 onClick={() => setTags(tags.filter((other) => other !== item))}
               >
                 #{item}
@@ -656,7 +657,7 @@ function TagSheet({
           ))}
         </ul>
       ) : (
-        <p className="notes-export-hint">这条笔记还没有标签。</p>
+        <p className="notes-export-hint">{t('notes.tags.none')}</p>
       )}
       <form
         className="notes-tag-form"
@@ -666,26 +667,26 @@ function TagSheet({
         }}
       >
         <input
-          aria-label="新标签"
-          placeholder="输入标签，多个用逗号分隔"
+          aria-label={t('notes.tags.new')}
+          placeholder={t('notes.tags.placeholder')}
           maxLength={200}
           value={input}
           disabled={busy}
           onInput={(event) => setInput(event.currentTarget.value)}
         />
         <Button type="submit" disabled={busy || !input.trim()}>
-          添加
+          {t('notes.tags.add')}
         </Button>
       </form>
       {suggestions.length > 0 && (
-        <ul className="notes-tags" aria-label="常用标签">
+        <ul className="notes-tags" aria-label={t('notes.tags.suggested')}>
           {suggestions.map((item) => (
             <li key={item.tag}>
               <button
                 type="button"
                 className="notes-tag"
                 disabled={busy}
-                aria-label={`添加标签 ${item.tag}`}
+                aria-label={t('notes.tags.addOne', { tag: item.tag })}
                 onClick={() => add(item.tag)}
               >
                 #{item.tag}

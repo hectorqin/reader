@@ -7,26 +7,25 @@ import { MediaAccountPanel } from '../../media/components/settings.tsx';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { OpdsAccess } from '../../../ui/opds-access.tsx';
 import { McpAccess } from '../../../ui/mcp-access.tsx';
+import { formatDateTime, useI18n } from '../../../shared/i18n/index.ts';
 
 /** 账号与连接 (/me/account): who is signed in, and to which server. */
 export function AccountPage() {
+  const { t } = useI18n();
   const account = useRuntime().mediaApi.accountInfo();
   if (!account) return <Navigate to="/me" replace />;
   return (
-    <MediaPageFrame className="media-secondary-page" title="账号与连接" backTo="/me" backLabel="返回我的">
+    <MediaPageFrame
+      className="media-secondary-page"
+      title={t('nav.title.account')}
+      backTo="/me"
+      backLabel={t('settings.backToMe')}
+    >
       <MediaAccountPanel account={account} />
       <SyncPanel />
     </MediaPageFrame>
   );
 }
-
-const SYNC_LABELS: Record<SyncState, string> = {
-  idle: '已连接',
-  syncing: '正在同步',
-  offline: '离线',
-  error: '同步出错',
-  'signed-out': '登录已失效',
-};
 
 /**
  * 同步状态: the sidebar and 我的 only have room for the verdict ("同步出错"); this is
@@ -34,6 +33,7 @@ const SYNC_LABELS: Record<SyncState, string> = {
  * way to try again now instead of waiting out the backoff.
  */
 function SyncPanel() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const status = useSyncStore((state) => state.status);
   const [busy, setBusy] = useState(false);
@@ -43,26 +43,26 @@ function SyncPanel() {
   };
   const working = busy || status.state === 'syncing';
   return (
-    <section className="media-account-panel account-sync" aria-label="同步状态">
-      <h3>同步</h3>
+    <section className="media-account-panel account-sync" aria-label={t('settings.sync.panel')}>
+      <h3>{t('settings.sync.title')}</h3>
       <dl>
-        <dt>状态</dt>
+        <dt>{t('settings.sync.state')}</dt>
         <dd data-state={status.state} role="status">
-          {SYNC_LABELS[status.state]}
-          {status.state === 'idle' && status.pending ? '，有改动等待上传' : ''}
+          {t(`settings.sync.${status.state satisfies SyncState}`)}
+          {status.state === 'idle' && status.pending ? t('settings.sync.pending') : ''}
         </dd>
         {status.message && (
           <>
-            <dt>{status.state === 'error' ? '原因' : '说明'}</dt>
+            <dt>{status.state === 'error' ? t('settings.sync.reason') : t('settings.sync.detail')}</dt>
             <dd>{status.message}</dd>
           </>
         )}
-        <dt>上次同步成功</dt>
-        <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : '尚未同步'}</dd>
+        <dt>{t('settings.sync.lastSuccess')}</dt>
+        <dd>{status.lastSyncAt ? formatDateTime(status.lastSyncAt) : t('settings.sync.never')}</dd>
       </dl>
       {status.state !== 'signed-out' && (
         <button type="button" className="media-primary" disabled={working} onClick={retry}>
-          {working ? '正在同步…' : '立即同步'}
+          {working ? t('settings.sync.running') : t('settings.sync.now')}
         </button>
       )}
     </section>
@@ -74,15 +74,16 @@ function SyncPanel() {
  * settings sheet; back returns to whichever of them opened it (`state.returnTo`).
  */
 export function OpdsPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const returnTo = useLocation().state?.returnTo;
   const back = typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/me';
   return (
     <MediaPageFrame
       className="media-secondary-page opds-page"
-      title="连接外部阅读器"
+      title={t('settings.opds.title')}
       backTo={back}
-      backLabel={back === '/me' ? '返回我的' : '返回上一页'}
+      backLabel={back === '/me' ? t('settings.backToMe') : t('settings.backToPrevious')}
     >
       <OpdsAccess
         api={runtime.api}
@@ -96,13 +97,14 @@ export function OpdsPage() {
 
 /** AI 助手接入 (/me/mcp): personal MCP Streamable HTTP tokens. */
 export function McpPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   return (
     <MediaPageFrame
       className="media-secondary-page opds-page"
-      title="AI 助手接入（MCP）"
+      title={t('settings.mcp.title')}
       backTo="/me"
-      backLabel="返回我的"
+      backLabel={t('settings.backToMe')}
     >
       <McpAccess
         api={runtime.api}

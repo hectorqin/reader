@@ -262,12 +262,6 @@ describe('the sign-in page', () => {
  * not listed — every new file included — must take its text from the dictionaries.
  */
 const PENDING_I18N_FILES = [
-  'features/account/pages/AccountPages.tsx',
-  'features/account/pages/AdminPages.tsx',
-  'features/account/pages/MinePage.tsx',
-  'features/account/pages/SettingsPage.tsx',
-  'features/library/components/FolderPicker.tsx',
-  'features/library/pages/LibraryPage.tsx',
   'features/media/api/media-api.ts',
   'features/media/components/MediaItemGrid.tsx',
   'features/media/components/MediaPageFrame.tsx',
@@ -354,7 +348,6 @@ const PENDING_I18N_FILES = [
   'features/media/services/preferences.ts',
   'features/media/services/restore-playback.ts',
   'features/media/services/subtitle-format.ts',
-  'features/notes/pages/NotesPage.tsx',
   'features/reader/pages/ReaderPage.tsx',
   'features/sources/components/PluginManager.tsx',
   'features/sources/components/SourceBookDetailSheet.tsx',
@@ -365,8 +358,6 @@ const PENDING_I18N_FILES = [
   'features/sources/pages/SourceEditorPage.tsx',
   'features/sources/pages/SourceExtensionPage.tsx',
   'features/sources/pages/SourcesPage.tsx',
-  'features/stats/pages/StatsPage.tsx',
-  'features/stats/stats-model.ts',
   'formats/comic.ts',
   'formats/epub.ts',
   'formats/index.ts',

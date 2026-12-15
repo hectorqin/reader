@@ -21,15 +21,13 @@ import {
   periodRange,
   shiftAnchor,
   statsTz,
+  weekdayName,
   type StatKind,
 } from '../stats-model.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 import '../styles/stats.css';
 
-const GROUPS: Array<{ value: TimeStatsGroup; label: string }> = [
-  { value: 'day', label: '按天' },
-  { value: 'month', label: '按月' },
-  { value: 'year', label: '按年' },
-];
+const GROUPS: TimeStatsGroup[] = ['day', 'month', 'year'];
 
 /**
  * 时长统计: reading, watching and listening time per day, month or year, and per work.
@@ -41,6 +39,7 @@ const GROUPS: Array<{ value: TimeStatsGroup; label: string }> = [
  * reading half rather than nothing.
  */
 export function StatsPage() {
+  const { t, locale } = useI18n();
   const runtime = useRuntime();
   const enabled = useMediaEnabled();
   const kinds = STAT_KINDS.filter((item) => enabled || item.kind === 'reading');
@@ -62,7 +61,7 @@ export function StatsPage() {
   const tz = statsTz();
   const range = periodRange(group, anchor);
   const chartQuery: TimeStatsQuery = { from: range.from, to: range.to, tz, group };
-  const periods = useMemo(() => buildPeriods(group, range), [group, range.from, range.to]);
+  const periods = useMemo(() => buildPeriods(group, range), [group, range.from, range.to, locale]);
   const pick = periods.find((period) => period.key === selected);
   // The works list answers for the bar picked, or for the whole range shown.
   const worksQuery: TimeStatsQuery = pick ? { from: pick.from, to: pick.to, tz, group } : chartQuery;
@@ -105,11 +104,16 @@ export function StatsPage() {
   const focus = series.find((point) => point.key === (hover || selected));
 
   return (
-    <MediaPageFrame className="media-secondary-page stats-page" title="时长统计" backTo="/me" backLabel="返回我的">
+    <MediaPageFrame
+      className="media-secondary-page stats-page"
+      title={t('nav.title.stats')}
+      backTo="/me"
+      backLabel={t('settings.backToMe')}
+    >
       <div className="stats-controls">
         <Segmented
-          label="统计方式"
-          options={GROUPS}
+          label={t('stats.group.label')}
+          options={GROUPS.map((value) => ({ value, label: t(`stats.group.${value}`) }))}
           value={group}
           onChange={(value) => set({ g: value === 'day' ? '' : value, at: '', sel: '' })}
         />
@@ -117,22 +121,22 @@ export function StatsPage() {
           <div className="stats-nav">
             <IconButton
               icon="chevron-left"
-              label="上一段"
+              label={t('stats.previous')}
               onClick={() => set({ at: shiftAnchor(group, range.anchor, -1), sel: '' })}
             />
             <strong>{range.label}</strong>
             <IconButton
               icon="chevron-right"
-              label="下一段"
+              label={t('stats.next')}
               disabled={range.to > Date.now()}
               onClick={() => set({ at: shiftAnchor(group, range.anchor, 1), sel: '' })}
             />
           </div>
         )}
       </div>
-      <div className="stats-kinds" role="group" aria-label="类型">
+      <div className="stats-kinds" role="group" aria-label={t('stats.kinds')}>
         <button type="button" aria-pressed={!kind} onClick={() => set({ kind: '' })}>
-          <span>全部</span>
+          <span>{t('stats.all')}</span>
           <strong>{formatDuration(STAT_KINDS.reduce((sum, item) => sum + totals[item.kind], 0))}</strong>
         </button>
         {kinds.map((item) => (
@@ -152,19 +156,19 @@ export function StatsPage() {
       </div>
       {enabled && media.error && (
         <p className="stats-note" role="status">
-          影音时长暂时无法读取{isStarting(media.error) ? '（影音服务正在启动）' : ''}，下面只包含阅读时长。
+          {isStarting(media.error) ? t('stats.mediaStarting') : t('stats.mediaUnavailable')}
         </p>
       )}
       {reading.error && (
         <p className="stats-note" role="alert">
-          阅读时长读取失败。
+          {t('stats.readingFailed')}
           <button type="button" className="button" onClick={() => void reading.refetch()}>
-            重试
+            {t('common.action.retry')}
           </button>
         </p>
       )}
 
-      <section className="stats-chart" aria-label={`${range.label}时长`}>
+      <section className="stats-chart" aria-label={t('stats.chart', { range: range.label })}>
         <div className="stats-readout" aria-live="polite">
           {focus ? (
             <>
@@ -174,15 +178,15 @@ export function StatsPage() {
                 <span>
                   {STAT_KINDS.filter((item) => focus.byKind[item.kind] > 0)
                     .map((item) => `${item.label} ${formatDuration(focus.byKind[item.kind])}`)
-                    .join(' · ') || '无记录'}
+                    .join(' · ') || t('stats.noRecord')}
                 </span>
               )}
             </>
           ) : (
             <>
-              <small>{range.label}合计</small>
+              <small>{t('stats.rangeTotal', { range: range.label })}</small>
               <strong>{formatDuration(grand)}</strong>
-              <span>{reading.isPending ? '正在读取…' : '点柱子查看当期作品'}</span>
+              <span>{reading.isPending ? t('stats.loading') : t('stats.pickBar')}</span>
             </>
           )}
         </div>
@@ -214,11 +218,11 @@ export function StatsPage() {
           })}
         </div>
         <details className="stats-table">
-          <summary>表格</summary>
+          <summary>{t('stats.table')}</summary>
           <table>
             <thead>
               <tr>
-                <th scope="col">{group === 'day' ? '日期' : group === 'month' ? '月份' : '年份'}</th>
+                <th scope="col">{t(`stats.column.${group}`)}</th>
                 {kinds.map((item) => (
                   <th scope="col" key={item.kind}>
                     {item.label}
@@ -244,18 +248,16 @@ export function StatsPage() {
 
       <ReadingCalendar kind={kind} onPick={(key) => set({ g: '', at: key.slice(0, 7), sel: key })} />
 
-      <section className="stats-works" aria-label="作品">
+      <section className="stats-works" aria-label={t('stats.works')}>
         <h2>
-          {pick ? `${pick.label}的作品` : `${range.label}的作品`}
+          {t('stats.worksIn', { period: pick ? pick.label : range.label })}
           {pick && (
             <button type="button" className="stats-clear" onClick={() => set({ sel: '' })}>
-              看整段
+              {t('stats.wholeRange')}
             </button>
           )}
         </h2>
-        {works.length === 0 && !reading.isPending && (
-          <p className="stats-empty">这段时间还没有记录。时长从这个版本起开始统计。</p>
-        )}
+        {works.length === 0 && !reading.isPending && <p className="stats-empty">{t('stats.empty')}</p>}
         <ol>
           {works.map((work) => {
             const meta = STAT_KINDS.find((item) => item.kind === work.kind)!;
@@ -294,6 +296,7 @@ export function StatsPage() {
  * that day's month with the day picked, so its works are listed below.
  */
 function ReadingCalendar({ kind, onPick }: { kind: StatKind | ''; onPick(key: string): void }) {
+  const { t, locale } = useI18n();
   const runtime = useRuntime();
   const enabled = useMediaEnabled();
   const now = new Date();
@@ -309,14 +312,14 @@ function ReadingCalendar({ kind, onPick }: { kind: StatKind | ''; onPick(key: st
     enabled,
     retry: false,
   });
-  const periods = useMemo(() => buildPeriods('day', range), [range.from, range.to]);
+  const periods = useMemo(() => buildPeriods('day', range), [range.from, range.to, locale]);
   const points = mergeSeries(periods, reading.data, enabled ? media.data : undefined).map((point) => ({
     ...point,
     seconds: kind ? point.byKind[kind] : STAT_KINDS.reduce((sum, item) => sum + point.byKind[item.kind], 0),
   }));
   const weeks = heatWeeks(points, now);
   const summary = heatSummary(points, now);
-  const what = kind ? STAT_KINDS.find((item) => item.kind === kind)!.label : '阅读与影音';
+  const what = kind ? STAT_KINDS.find((item) => item.kind === kind)!.label : t('stats.calendar.all');
   const scroller = useRef<HTMLDivElement>(null);
   // The weeks that matter are the recent ones: on a narrow screen, start at the right.
   useEffect(() => {
@@ -324,27 +327,32 @@ function ReadingCalendar({ kind, onPick }: { kind: StatKind | ''; onPick(key: st
     if (el) el.scrollLeft = el.scrollWidth;
   }, [reading.isPending]);
   return (
-    <section className="stats-calendar" aria-label="阅读日历" data-kind={kind || 'all'}>
+    <section className="stats-calendar" aria-label={t('stats.calendar.title')} data-kind={kind || 'all'}>
       <h2>
-        {kind && kind !== 'reading' ? `${what}日历` : '阅读日历'}
-        <small>近一年</small>
+        {kind && kind !== 'reading' ? t('stats.calendar.kindTitle', { kind: what }) : t('stats.calendar.title')}
+        <small>{t('stats.range.pastYear')}</small>
       </h2>
       <p className="stats-calendar-summary" aria-live="polite">
         {reading.isPending
-          ? '正在读取…'
+          ? t('stats.loading')
           : summary.days
-            ? `${summary.days} 天有记录 · 合计 ${formatDuration(summary.total)} · 当前连续 ${summary.current} 天 · 最长连续 ${summary.longest} 天`
-            : '近一年还没有记录。'}
+            ? [
+                t('stats.calendar.days', { count: summary.days }),
+                t('stats.calendar.total', { total: formatDuration(summary.total) }),
+                t('stats.calendar.current', { count: summary.current }),
+                t('stats.calendar.longest', { count: summary.longest }),
+              ].join(' · ')
+            : t('stats.calendar.empty')}
       </p>
       <div className="stats-calendar-scroll" ref={scroller}>
-        <div className="stats-calendar-grid" role="grid" aria-label={`${what}，近一年每天的时长`}>
+        <div className="stats-calendar-grid" role="grid" aria-label={t('stats.calendar.grid', { what })}>
           <div className="stats-calendar-days" aria-hidden="true">
             <span />
-            <span>一</span>
+            <span>{weekdayName(0)}</span>
             <span />
-            <span>三</span>
+            <span>{weekdayName(2)}</span>
             <span />
-            <span>五</span>
+            <span>{weekdayName(4)}</span>
             <span />
           </div>
           {weeks.map((week, index) => (
@@ -360,8 +368,8 @@ function ReadingCalendar({ kind, onPick }: { kind: StatKind | ''; onPick(key: st
                   className="stats-calendar-day"
                   data-level={cell.level}
                   disabled={cell.future}
-                  aria-label={`${cell.label} ${cell.seconds ? formatDuration(cell.seconds) : '无记录'}`}
-                  title={`${cell.label} ${cell.seconds ? formatDuration(cell.seconds) : '无记录'}`}
+                  aria-label={`${cell.label} ${cell.seconds ? formatDuration(cell.seconds) : t('stats.noRecord')}`}
+                  title={`${cell.label} ${cell.seconds ? formatDuration(cell.seconds) : t('stats.noRecord')}`}
                   onClick={() => onPick(cell.key)}
                 />
               ))}
@@ -369,21 +377,22 @@ function ReadingCalendar({ kind, onPick }: { kind: StatKind | ''; onPick(key: st
           ))}
         </div>
       </div>
-      <div className="stats-calendar-legend" aria-label="图例">
-        <span>少</span>
-        <i className="stats-calendar-day" data-level={0} title="无记录" />
+      <div className="stats-calendar-legend" aria-label={t('stats.calendar.legend')}>
+        <span>{t('stats.calendar.less')}</span>
+        <i className="stats-calendar-day" data-level={0} title={t('stats.noRecord')} />
         {HEAT_STEPS.map((step, index) => (
           <i key={step.min} className="stats-calendar-day" data-level={index + 1} title={step.label} />
         ))}
-        <span>多（深色为 2 小时以上）</span>
+        <span>{t('stats.calendar.more')}</span>
       </div>
-      {enabled && !kind && media.error && <p className="stats-note">影音时长暂时无法读取，日历只包含阅读。</p>}
+      {enabled && !kind && media.error && <p className="stats-note">{t('stats.calendar.mediaUnavailable')}</p>}
     </section>
   );
 }
 
 /** Administrators: each account's time in the range shown, by kind. */
 function AdminOverview({ query, label }: { query: TimeStatsQuery; label: string }) {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const enabled = useMediaEnabled();
   const kinds = STAT_KINDS.filter((item) => enabled || item.kind === 'reading');
@@ -406,17 +415,17 @@ function AdminOverview({ query, label }: { query: TimeStatsQuery; label: string 
     })
     .sort((a, b) => b.total - a.total);
   return (
-    <section className="stats-admin" aria-label="全部用户">
-      <h2>全部用户 · {label}</h2>
+    <section className="stats-admin" aria-label={t('stats.users.title')}>
+      <h2>{t('stats.users.heading', { range: label })}</h2>
       {reading.isPending ? (
-        <p className="stats-empty">正在读取…</p>
+        <p className="stats-empty">{t('stats.loading')}</p>
       ) : (
         <div className="stats-admin-scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">用户</th>
-                <th scope="col">合计</th>
+                <th scope="col">{t('stats.users.user')}</th>
+                <th scope="col">{t('stats.users.total')}</th>
                 {kinds.map((item) => (
                   <th scope="col" key={item.kind}>
                     {item.label}
@@ -438,7 +447,7 @@ function AdminOverview({ query, label }: { query: TimeStatsQuery; label: string 
           </table>
         </div>
       )}
-      {enabled && media.error && <p className="stats-note">影音时长暂时无法读取，表中只有阅读时长。</p>}
+      {enabled && media.error && <p className="stats-note">{t('stats.users.mediaUnavailable')}</p>}
     </section>
   );
 }

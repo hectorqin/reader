@@ -1,5 +1,4 @@
 import { FolderPicker, loadFolderChoices } from '../components/FolderPicker.tsx';
-import { describeError } from '../../../api/errors.ts';
 import { ActionMenu } from '../../../ui/action-menu.tsx';
 import { Callout, Icon } from '../../../ui/toolkit.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,9 +9,46 @@ import type { BrowseEntry } from '../../../api/types.ts';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
 import { DialogView, type Dialog } from '../../../ui/dialog.tsx';
-import { formatBytes, formatDate } from '../../../lib/format.ts';
+import { formatBytes } from '../../../lib/format.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { Pager } from '../../../ui/pager.tsx';
+import { formatApiError, t, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
+import { zhCN } from '../../../shared/i18n/locales/zh-CN/index.ts';
+
+/** A relative time for recent moments, a calendar date (YYYY-MM-DD) after a week. */
+export function formatModified(ms: number): string {
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return t('library.files.justNow');
+  if (diff < 3_600_000) return t('library.files.minutesAgo', { count: Math.floor(diff / 60_000) });
+  if (diff < 86_400_000) return t('library.files.hoursAgo', { count: Math.floor(diff / 3_600_000) });
+  if (diff < 7 * 86_400_000) return t('library.files.daysAgo', { count: Math.floor(diff / 86_400_000) });
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+const SKIP_REASONS = [
+  'library.upload.reason.unsupported',
+  'library.upload.reason.exists',
+  'library.upload.reason.entryTooLarge',
+  'library.upload.reason.tooDeep',
+  'library.upload.reason.unzipFailed',
+] as const satisfies MessageKey[];
+
+/**
+ * An upload skip reason in the interface language. The server words them in Chinese
+ * (server/src/services/uploads.ts); the known ones are matched against the zh-CN
+ * dictionary, and anything else is shown as the server said it.
+ */
+export function localizeSkipReason(reason: string): string {
+  const known = SKIP_REASONS.find((key) => zhCN[key] === reason);
+  if (known) return t(known);
+  const [prefix, suffix] = zhCN['library.upload.reason.unzipFailedCode'].split('{code}') as [string, string];
+  if (reason.startsWith(prefix) && reason.endsWith(suffix) && reason.length > prefix.length + suffix.length)
+    return t('library.upload.reason.unzipFailedCode', {
+      code: reason.slice(prefix.length, -suffix.length || undefined),
+    });
+  return reason;
+}
 
 function CollectionHeader({
   title,
@@ -33,7 +69,12 @@ function CollectionHeader({
     <header className={'collection-header' + (className ? ` ${className}` : '')}>
       <div className="collection-heading">
         {backTo && (
-          <Link to={backTo} className="icon-button" aria-label="返回" title="返回">
+          <Link
+            to={backTo}
+            className="icon-button"
+            aria-label={t('common.action.back')}
+            title={t('common.action.back')}
+          >
             <Icon name="chevron-left" />
           </Link>
         )}
@@ -43,7 +84,7 @@ function CollectionHeader({
         </div>
       </div>
       {actions && (
-        <nav className="collection-links" aria-label="页面操作">
+        <nav className="collection-links" aria-label={t('library.files.pageActions')}>
           {actions}
         </nav>
       )}
@@ -56,24 +97,24 @@ function entryMeta(entry: BrowseEntry): React.ReactNode[] {
   const result: React.ReactNode[] = [];
   if (entry.type === 'file') {
     if (entry.size > 0) result.push(<span key="size">{formatBytes(entry.size)}</span>);
-    if (entry.mtime > 0) result.push(<span key="mtime">{formatDate(entry.mtime)}</span>);
+    if (entry.mtime > 0) result.push(<span key="mtime">{formatModified(entry.mtime)}</span>);
   }
   if (entry.scanned)
     result.push(
       <span className="manager-badge" key="book">
-        书籍
+        {t('library.files.badge.book')}
       </span>,
     );
   if (entry.hiddenByRule)
     result.push(
       <span className="manager-badge warn" key="hidden">
-        扫描忽略
+        {t('library.files.badge.ignored')}
       </span>,
     );
   if (entry.shelfState === 'off')
     result.push(
       <span className="manager-badge off" key="shelf">
-        不在书架
+        {t('library.files.badge.offShelf')}
       </span>,
     );
   if (entry.type === 'file' && entry.ext && !entry.scanned) result.push(<span key="ext">{entry.ext}</span>);
@@ -83,14 +124,22 @@ function entryMeta(entry: BrowseEntry): React.ReactNode[] {
 /** What an upload did, skips and their reason included (ui.md §3.4.4). */
 const describeUpload = (result: { uploaded: unknown[]; skipped: Array<{ reason: string }> }) => ({
   text:
-    `已上传 ${result.uploaded.length} 本` +
-    (result.skipped.length ? `，跳过 ${result.skipped.length} 个（${result.skipped[0]!.reason}）` : ''),
+    t('library.files.uploaded', { count: result.uploaded.length }) +
+    (result.skipped.length
+      ? t('library.files.uploadSkipped', {
+          count: result.skipped.length,
+          reason: localizeSkipReason(result.skipped[0]!.reason),
+        })
+      : ''),
   error: result.uploaded.length === 0,
 });
 
 const describePaths = (paths: string[]) => {
-  const names = paths.map((item) => `「${item.split('/').pop() || item}」`);
-  return names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')}等 ${names.length} 项`;
+  const names = paths.map((item) => t('library.files.quotedName', { name: item.split('/').pop() || item }));
+  const separator = t('library.files.nameSeparator');
+  return names.length <= 3
+    ? names.join(separator)
+    : t('library.files.namesMore', { names: names.slice(0, 3).join(separator), count: names.length });
 };
 
 export function LibraryFilesPage() {
@@ -98,13 +147,15 @@ export function LibraryFilesPage() {
   // offline), so an admin reloading the page is not shown a refusal first. The server
   // checks every write regardless. A member following a shared link lands on the library
   // in 发现 (ui.md §3.4.4) instead of an error.
+  const { t } = useI18n();
   const role = useAuthStore((state) => (state.verifiedUser ?? state.session?.user)?.role);
-  if (!role) return <FloatingNotice message="正在确认权限…" busy />;
+  if (!role) return <FloatingNotice message={t('library.files.checkingPermission')} busy />;
   if (role !== 'admin') return <Navigate to={LIBRARY_PATH} replace />;
   return <LibraryFilesAdminPage />;
 }
 
 function LibraryFilesAdminPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -136,7 +187,7 @@ function LibraryFilesAdminPage() {
       await refresh();
       setFeedback(describe(result));
     } catch (reason) {
-      setFeedback({ text: reason instanceof Error ? reason.message : '操作失败，请重试', error: true });
+      setFeedback({ text: formatApiError(reason), error: true });
     }
   };
   const prompt = (title: string, value = '') =>
@@ -144,19 +195,19 @@ function LibraryFilesAdminPage() {
   const confirm = (title: string, body: string) =>
     new Promise<boolean>((resolve) => setDialog({ kind: 'confirm', title, body, resolve }));
   const rename = async (entry: BrowseEntry) => {
-    const name = (await prompt('重命名', entry.name))?.trim();
+    const name = (await prompt(t('library.files.rename'), entry.name))?.trim();
     if (name && name !== entry.name)
       await mutate(
         () => runtime.api.browseRename(entry.path, name),
-        () => ({ text: `已重命名为「${name}」` }),
+        () => ({ text: t('library.files.renamed', { name }) }),
       );
   };
   const mkdir = async () => {
-    const name = (await prompt('新建文件夹'))?.trim();
+    const name = (await prompt(t('library.files.newFolder')))?.trim();
     if (name)
       await mutate(
         () => runtime.api.browseMkdir(path, name),
-        () => ({ text: `已新建文件夹「${name}」` }),
+        () => ({ text: t('library.files.created', { name }) }),
       );
   };
   // The destination is picked by walking the library (FolderPicker), not typed as a path.
@@ -168,7 +219,9 @@ function LibraryFilesAdminPage() {
     setMoving(null);
     void mutate(
       () => runtime.api.browseMove(paths, target),
-      (result) => ({ text: `已移动 ${result.moved} 项到「${result.target || '书库'}」` }),
+      (result) => ({
+        text: t('library.files.moved', { count: result.moved, target: result.target || t('library.title') }),
+      }),
     );
   };
   const loadFolders = useCallback(
@@ -180,13 +233,13 @@ function LibraryFilesAdminPage() {
     if (
       paths.length &&
       (await confirm(
-        paths.length === 1 ? '删除' : `删除 ${paths.length} 项`,
-        `${describePaths(paths)}将从磁盘上删除，无法撤销。`,
+        paths.length === 1 ? t('library.files.delete') : t('library.files.deleteMany', { count: paths.length }),
+        t('library.files.deleteBody', { names: describePaths(paths) }),
       ))
     )
       await mutate(
         () => runtime.api.browseDelete(paths),
-        (result) => ({ text: `已删除 ${result.removed} 项` }),
+        (result) => ({ text: t('library.files.deleted', { count: result.removed }) }),
       );
   };
   const pages = query.data ? Math.max(1, Math.ceil(query.data.total / 200)) : 1;
@@ -196,7 +249,7 @@ function LibraryFilesAdminPage() {
   });
   const crumbs = (
     <div className="manager-crumbs">
-      {(query.data?.crumbs ?? [{ name: '书库', path: '' }]).map((crumb, index, all) => (
+      {(query.data?.crumbs ?? [{ name: t('library.title'), path: '' }]).map((crumb, index, all) => (
         <span key={`${crumb.path}-${index}`}>
           {index > 0 && <span className="manager-crumb-sep">/</span>}
           <button
@@ -215,14 +268,14 @@ function LibraryFilesAdminPage() {
     <div className="library-screen library-files-screen">
       <CollectionHeader
         className="file-manager-header"
-        title="文件管理"
-        subtitle="管理书库中的文件与文件夹"
+        title={t('nav.title.files')}
+        subtitle={t('library.files.subtitle')}
         backTo={LIBRARY_PATH}
         actions={
           <>
             <label className={'button collection-link' + (!query.data?.writable ? ' is-disabled' : '')}>
               <Icon name="upload" size={18} />
-              <span>上传书籍</span>
+              <span>{t('library.files.upload')}</span>
               <input
                 hidden
                 type="file"
@@ -237,7 +290,7 @@ function LibraryFilesAdminPage() {
             </label>
             <button type="button" className="button collection-link" disabled={!query.data?.writable} onClick={mkdir}>
               <Icon name="plus" size={18} />
-              <span>新建文件夹</span>
+              <span>{t('library.files.newFolder')}</span>
             </button>
           </>
         }
@@ -246,27 +299,29 @@ function LibraryFilesAdminPage() {
       <main className="manager-body">
         {selected.length > 0 && (
           <div className="manager-actions">
-            <span className="manager-selected-count">已选 {selected.length} 项</span>
+            <span className="manager-selected-count">
+              {t('library.files.selectedCount', { count: selected.length })}
+            </span>
             <button type="button" className="button" onClick={() => void move()}>
-              移动
+              {t('library.files.move')}
             </button>
             <button type="button" className="button danger" onClick={() => void remove()}>
-              删除
+              {t('library.files.delete')}
             </button>
             <button type="button" className="button" onClick={() => setSelected([])}>
-              清除
+              {t('library.files.clearSelection')}
             </button>
           </div>
         )}
         <FloatingNotice message={feedback?.text ?? ''} error={!!feedback?.error} kind="success" />
-        {query.isPending && <FloatingNotice message="正在读取文件列表…" busy />}
+        {query.isPending && <FloatingNotice message={t('library.files.loading')} busy />}
         {query.error && (
           <Callout
             tone="error"
-            title="文件列表加载失败"
-            action={{ label: '重试', onClick: () => void query.refetch() }}
+            title={t('library.files.loadFailed')}
+            action={{ label: t('common.action.retry'), onClick: () => void query.refetch() }}
           >
-            {describeError(query.error)}
+            {formatApiError(query.error)}
           </Callout>
         )}
         {query.data && (
@@ -274,11 +329,9 @@ function LibraryFilesAdminPage() {
             {query.data.entries.length === 0 ? (
               <div className="empty-state collection-empty">
                 <Icon name="folder" className="empty-glyph" />
-                <p>这个文件夹是空的</p>
+                <p>{t('library.files.empty.title')}</p>
                 <p className="muted">
-                  {query.data.writable
-                    ? '使用上方的上传或新建文件夹，整理你的书库。'
-                    : '当前目录只读，可以浏览已有文件。'}
+                  {query.data.writable ? t('library.files.empty.writable') : t('library.files.empty.readOnly')}
                 </p>
               </div>
             ) : (
@@ -295,7 +348,7 @@ function LibraryFilesAdminPage() {
                       type="button"
                       className="manager-check"
                       role="checkbox"
-                      aria-label={`选择${entry.name}`}
+                      aria-label={t('library.files.selectEntry', { name: entry.name })}
                       aria-checked={checked}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -323,14 +376,22 @@ function LibraryFilesAdminPage() {
                     <div className="manager-meta muted">{entryMeta(entry)}</div>
                     <ActionMenu
                       className="manager-more"
-                      label={`${entry.name} 的操作`}
+                      label={t('library.files.entryActions', { name: entry.name })}
                       title={entry.name}
                       items={[
-                        { label: '重命名', disabled: !query.data.writable, onSelect: () => void rename(entry) },
-                        { label: '选择', onSelect: () => setSelected([entry.path]) },
-                        { label: '移动…', disabled: !query.data.writable, onSelect: () => void move([entry.path]) },
                         {
-                          label: '删除',
+                          label: t('library.files.rename'),
+                          disabled: !query.data.writable,
+                          onSelect: () => void rename(entry),
+                        },
+                        { label: t('library.files.select'), onSelect: () => setSelected([entry.path]) },
+                        {
+                          label: t('library.files.moveMenu'),
+                          disabled: !query.data.writable,
+                          onSelect: () => void move([entry.path]),
+                        },
+                        {
+                          label: t('library.files.delete'),
                           danger: true,
                           disabled: !query.data.writable,
                           onSelect: () => void remove([entry.path]),
@@ -345,7 +406,11 @@ function LibraryFilesAdminPage() {
         )}
         {query.data && (
           <div className="manager-status muted">
-            {query.data.dirs} 个文件夹 · {query.data.files} 个文件 · {formatBytes(query.data.size)}
+            {[
+              t('library.files.folderCount', { count: query.data.dirs }),
+              t('library.files.fileCount', { count: query.data.files }),
+              formatBytes(query.data.size),
+            ].join(' · ')}
           </div>
         )}
         {pages > 1 && (
@@ -370,7 +435,7 @@ function LibraryFilesAdminPage() {
       {dialog && (
         <DialogView
           dialog={dialog}
-          destructive="删除"
+          destructive={t('library.files.delete')}
           onClose={(answer) => {
             const current = dialog;
             setDialog(null);

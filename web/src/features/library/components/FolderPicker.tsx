@@ -1,9 +1,10 @@
 import { useEffect, useState, type JSX } from 'react';
-import { describeError } from '../../../api/errors.ts';
 import type { BrowseListing } from '../../../api/types.ts';
 import { Icon } from '../../../ui/icon.tsx';
 import { Sheet } from '../../../ui/sheet.tsx';
 import { Button } from '../../../ui/toolkit.tsx';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
+import { ApiError } from '../../../api/errors.ts';
 
 /** A folder's sub-folders, however many listing pages they were spread over. */
 export interface FolderChoices {
@@ -64,6 +65,7 @@ export function FolderPicker({
   onPick(target: string): void;
   onClose(): void;
 }): JSX.Element {
+  const { t } = useI18n();
   const [path, setPath] = useState(from);
   const [state, setState] = useState<{ path: string; choices?: FolderChoices; error?: unknown }>({ path: from });
   const [attempt, setAttempt] = useState(0);
@@ -83,30 +85,34 @@ export function FolderPicker({
 
   const choices = state.path === path ? state.choices : undefined;
   const error = state.path === path ? state.error : undefined;
-  const here = choices?.crumbs.at(-1)?.name ?? '书库';
+  const here = choices?.crumbs.at(-1)?.name ?? t('library.title');
   const reason = !choices
     ? ''
     : path === from
-      ? '要移动的内容已经在这个文件夹里'
+      ? t('library.picker.sameFolder')
       : !choices.writable
-        ? '这个文件夹只读，不能移入'
+        ? t('library.picker.readOnly')
         : '';
   return (
     <Sheet
-      title={moving.length === 1 ? `移动「${moving[0]!.split('/').pop()}」` : `移动 ${moving.length} 项`}
+      title={
+        moving.length === 1
+          ? t('library.picker.titleOne', { name: moving[0]!.split('/').pop()! })
+          : t('library.picker.titleMany', { count: moving.length })
+      }
       onClose={onClose}
       className="folder-picker"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{t('common.action.cancel')}</Button>
           <Button className="primary" disabled={!choices || !!reason} onClick={() => onPick(path)}>
-            移动到这里
+            {t('library.picker.moveHere')}
           </Button>
         </>
       }
     >
-      <nav className="manager-crumbs folder-picker-crumbs" aria-label="目标位置">
-        {(choices?.crumbs ?? [{ name: '书库', path: '' }]).map((crumb, index, all) => (
+      <nav className="manager-crumbs folder-picker-crumbs" aria-label={t('library.picker.destination')}>
+        {(choices?.crumbs ?? [{ name: t('library.title'), path: '' }]).map((crumb, index, all) => (
           <span key={`${crumb.path}-${index}`}>
             {index > 0 && <span className="manager-crumb-sep">/</span>}
             <button
@@ -122,20 +128,20 @@ export function FolderPicker({
       </nav>
       {!choices && !error && (
         <p className="folder-picker-note muted" role="status">
-          正在读取文件夹…
+          {t('library.picker.loading')}
         </p>
       )}
       {error !== undefined && (
         <p className="folder-picker-note notice error" role="alert">
-          {describeError(error, '文件夹读取失败')}{' '}
+          {error instanceof ApiError ? formatApiError(error) : t('library.picker.loadFailed')}{' '}
           <button type="button" className="button" onClick={() => setAttempt((value) => value + 1)}>
-            重试
+            {t('common.action.retry')}
           </button>
         </p>
       )}
       {choices &&
         (choices.dirs.length === 0 ? (
-          <p className="folder-picker-note muted">「{here}」里没有子文件夹</p>
+          <p className="folder-picker-note muted">{t('library.picker.noSubfolders', { name: here })}</p>
         ) : (
           <ul className="folder-picker-list">
             {choices.dirs.map((dir) => {
@@ -145,7 +151,7 @@ export function FolderPicker({
                   <button type="button" className="folder-picker-row" disabled={self} onClick={() => setPath(dir.path)}>
                     <Icon name="folder" size={20} />
                     <span>{dir.name}</span>
-                    {self ? <small>正在移动</small> : <Icon name="chevron-right" size={16} />}
+                    {self ? <small>{t('library.picker.moving')}</small> : <Icon name="chevron-right" size={16} />}
                   </button>
                 </li>
               );
