@@ -3,7 +3,8 @@ import type { ChapterQuality, CredentialStatus, McpCredential, McpScope, OpdsCre
 import type { ReadingOverrides } from './types.ts';
 import { eventStream } from './event-stream.ts';
 import type { ExtensionField, ExtensionPage } from './sources.ts';
-import { ApiError, errorForStatus, parseErrorBody } from './errors.ts';
+import { ApiError, errorForStatus, parseErrorBody, readerFacing } from './errors.ts';
+import { t } from '../shared/i18n/translate.ts';
 import type {
   BatchResult,
   Book,
@@ -523,21 +524,21 @@ export class ReaderApi {
     this.streams.add(controller);
     try {
       const response = await this.request(path, 'POST', query, { ...options, signal, stream: true });
-      if (!response.stream) throw new ApiError('server', '搜索结果流缺失', 'INVALID_STREAM');
+      if (!response.stream) throw new ApiError('server', t('error.stream.missing'), 'INVALID_STREAM');
       for await (const event of eventStream(response.stream, signal)) {
         this.assertSession(generation);
         let data: unknown;
         try {
           data = JSON.parse(event.data);
         } catch {
-          throw new ApiError('server', '搜索事件格式错误', 'INVALID_STREAM');
+          throw new ApiError('server', t('error.stream.malformed'), 'INVALID_STREAM');
         }
         if (event.event === 'done') return;
         if (event.event === 'error') {
           const error = data as { message?: string; code?: string; status?: number };
           throw new ApiError(
             errorForStatus(error.status ?? 500),
-            error.message ?? '搜索失败',
+            error.message ?? t('error.stream.failed'),
             error.code ?? 'SEARCH_FAILED',
             error.status ?? 500,
           );
@@ -548,11 +549,11 @@ export class ReaderApi {
           typeof data !== 'object' ||
           !Array.isArray((data as SourcePage).items)
         ) {
-          throw new ApiError('server', '无效的搜索事件', 'INVALID_STREAM');
+          throw new ApiError('server', t('error.stream.invalid'), 'INVALID_STREAM');
         }
         yield data as SourcePage;
       }
-      throw new ApiError('offline', '搜索连接中断，已保留收到的结果，可继续搜索。', 'STREAM_INTERRUPTED');
+      throw readerFacing(new ApiError('offline', t('error.stream.interrupted'), 'STREAM_INTERRUPTED'));
     } catch (error) {
       // An idle stream may abort before yielding another event. Preserve the
       // account-change contract on that path as well as between events.
@@ -944,7 +945,7 @@ export class ReaderApi {
     const metadata = await this.request(path, 'HEAD', undefined, options);
     const length = Number(metadata.headers['content-length']);
     if (!Number.isSafeInteger(length) || length <= 0 || metadata.headers['accept-ranges'] !== 'bytes') {
-      throw new Error('PDF 在线阅读需要服务器支持字节范围请求');
+      throw readerFacing(new Error(t('error.pdf.rangeUnsupported')));
     }
     return {
       length,
@@ -961,7 +962,7 @@ export class ReaderApi {
           response.headers['content-range'] !== `bytes ${begin}-${end - 1}/${length}` ||
           response.bytes?.byteLength !== end - begin
         ) {
-          throw new Error('服务器返回了无效的 PDF 字节范围');
+          throw readerFacing(new Error(t('error.pdf.badRange')));
         }
         return response.bytes;
       },

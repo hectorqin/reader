@@ -1,4 +1,5 @@
 import { ApiError } from './errors.ts';
+import { t } from '../shared/i18n/translate.ts';
 
 /** Decode SSE across arbitrary byte boundaries, including split UTF-8 and CRLF. */
 export async function* eventStream(
@@ -27,7 +28,7 @@ export async function* eventStream(
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + (buffer.slice(end, end + 2) === '\r\n' ? 2 : 1));
         size += line.length;
-        if (size > 2 * 1024 * 1024) throw new ApiError('server', '搜索事件过大', 'INVALID_STREAM');
+        if (size > 2 * 1024 * 1024) throw new ApiError('server', t('error.stream.tooLarge'), 'INVALID_STREAM');
         if (!line) {
           if (data.length) yield { event: event || 'message', data: data.join('\n') };
           event = '';
@@ -41,7 +42,8 @@ export async function* eventStream(
           if (field === 'data') data.push(value);
         }
       }
-      if (buffer.length + size > 2 * 1024 * 1024) throw new ApiError('server', '搜索事件过大', 'INVALID_STREAM');
+      if (buffer.length + size > 2 * 1024 * 1024)
+        throw new ApiError('server', t('error.stream.tooLarge'), 'INVALID_STREAM');
       if (chunk.done) break;
     }
   } finally {

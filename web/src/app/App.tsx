@@ -8,6 +8,7 @@ import { AppNav, navMode } from './AppNav.tsx';
 import { playerPath } from '../features/media/stores/playback.store.ts';
 import { rememberLoginTheme, ThemeController } from '../shared/theme/theme.ts';
 import { useMediaEnabled } from '../shared/stores/features.ts';
+import { useI18n } from '../shared/i18n/index.ts';
 
 export function AppShell() {
   return (
@@ -94,12 +95,13 @@ export function AuthBoundary({ children }: { children?: ReactNode }) {
 /** Media routes: the page itself. Theme and navigation belong to AuthenticatedShell. */
 export function MediaLayout() {
   const enabled = useMediaEnabled();
+  const { t } = useI18n();
   if (!enabled)
     return (
       <section className="media-screen media-page" role="status">
-        <h1>影音模块未启用</h1>
-        <p>请联系管理员检查全站开关及你的影音权限。</p>
-        <Link to="/">返回首页</Link>
+        <h1>{t('common.media.disabledTitle')}</h1>
+        <p>{t('common.media.disabledBody')}</p>
+        <Link to="/">{t('common.action.backHome')}</Link>
       </section>
     );
   return <Outlet />;

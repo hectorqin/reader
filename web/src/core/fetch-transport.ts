@@ -1,7 +1,7 @@
 import { ApiError, errorForStatus, parseErrorBody } from '../api/errors.ts';
 import type { HttpRequest, HttpResponse, Transport } from './platform.ts';
 import { abortFailure } from './abort.ts';
-import { getLocale } from '../shared/i18n/index.ts';
+import { getLocale, t } from '../shared/i18n/index.ts';
 
 /**
  * `fetch`-based transport used by the browser and by the Android shell for
@@ -69,7 +69,7 @@ export class FetchTransport implements Transport {
       if (!response.ok) throw await this.toError(response);
       if (!response.body || !/^text\/event-stream(?:;|$)/i.test(headers['content-type'] ?? '')) {
         await response.body?.cancel();
-        throw new ApiError('server', '服务器没有返回搜索结果流', 'INVALID_STREAM');
+        throw new ApiError('server', t('error.stream.notReturned'), 'INVALID_STREAM');
       }
       return { status: response.status, headers, stream: response.body };
     }

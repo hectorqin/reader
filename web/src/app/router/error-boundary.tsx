@@ -1,5 +1,6 @@
 import { isRouteErrorResponse, useRouteError, useNavigate } from 'react-router-dom';
 import { Button } from '../../ui/toolkit.tsx';
+import { useI18n } from '../../shared/i18n/index.ts';
 
 /**
  * A lazily loaded screen (lazy-pages.tsx) whose chunk is gone: the server was updated
@@ -15,13 +16,14 @@ const staleChunk = (error: unknown) =>
 export function RouteErrorBoundary() {
   const error = useRouteError();
   const navigate = useNavigate();
+  const { t } = useI18n();
   if (staleChunk(error))
     return (
       <div className="page-state" role="alert">
-        <h2>应用已更新</h2>
-        <p>重新加载后即可继续，书架和阅读进度不受影响。</p>
+        <h2>{t('common.routeError.updatedTitle')}</h2>
+        <p>{t('common.routeError.updatedBody')}</p>
         <Button className="primary" onClick={() => window.location.reload()}>
-          重新加载
+          {t('common.action.reload')}
         </Button>
       </div>
     );
@@ -29,13 +31,13 @@ export function RouteErrorBoundary() {
     ? `${error.status} ${error.statusText}`
     : error instanceof Error
       ? error.message
-      : '页面加载失败';
+      : t('common.routeError.loadFailed');
   return (
     <div className="page-state" role="alert">
-      <h2>页面暂时不可用</h2>
+      <h2>{t('common.routeError.unavailable')}</h2>
       <p>{message}</p>
       <Button className="primary" onClick={() => navigate('/')}>
-        返回首页
+        {t('common.action.backHome')}
       </Button>
     </div>
   );

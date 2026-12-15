@@ -14,8 +14,13 @@ import type { MediaChannel } from '../../media/api/media-api.ts';
 import '../../home/styles/home.css';
 import '../styles/search.css';
 import { useMediaEnabled } from '../../../shared/stores/features.ts';
+import { useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 
-const channelLabels: Record<MediaChannel, string> = { video: '影视', music: '音乐', audiobook: '有声书' };
+const channelLabels: Record<MediaChannel, Extract<MessageKey, `common.channel.${MediaChannel}`>> = {
+  video: 'common.channel.video',
+  music: 'common.channel.music',
+  audiobook: 'common.channel.audiobook',
+};
 const BOOK_LIMIT = 12,
   MEDIA_LIMIT = 8;
 /** Long enough to fold a word being typed into one request, short enough to feel live. */
@@ -28,6 +33,7 @@ const SEARCH_DELAY_MS = 350;
  */
 export function SearchPage() {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const mediaEnabled = useMediaEnabled();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -79,32 +85,35 @@ export function SearchPage() {
   };
   const mediaItems = (media.data?.items ?? []).slice(0, MEDIA_LIMIT);
   return (
-    <MediaPageFrame className="media-secondary-page search-page" title="搜索" backTo="/" backLabel="返回首页">
+    <MediaPageFrame
+      className="media-secondary-page search-page"
+      title={t('nav.title.search')}
+      backTo="/"
+      backLabel={t('common.action.backHome')}
+    >
       <form className="search-page-form" role="search" onSubmit={submit}>
         <Icon name="search" size={18} />
         <input
           ref={field}
           type="search"
           name="q"
-          aria-label="搜索全部内容"
-          placeholder={mediaEnabled ? '搜索书名、片名、歌曲、有声书' : '搜索书名、作者'}
+          aria-label={t('common.search.label')}
+          placeholder={t(mediaEnabled ? 'common.search.placeholderAll' : 'common.search.placeholderBooks')}
           value={input}
           maxLength={200}
           onInput={(event) => setInput(event.currentTarget.value)}
         />
         <button type="submit" className="media-primary" disabled={!input.trim()}>
-          搜索
+          {t('common.search.submit')}
         </button>
       </form>
       {!query ? (
         <>
-          <p className="search-page-hint">
-            {mediaEnabled ? '输入名称，同时搜索书库和有权访问的影音库。' : '输入名称搜索书库。'}
-          </p>
+          <p className="search-page-hint">{t(mediaEnabled ? 'common.search.hintAll' : 'common.search.hintBooks')}</p>
           {recent.length > 0 && (
-            <section className="search-page-recent" aria-label="最近搜索">
+            <section className="search-page-recent" aria-label={t('common.search.recent')}>
               <header>
-                <h2>最近搜索</h2>
+                <h2>{t('common.search.recent')}</h2>
                 <button
                   type="button"
                   onClick={() => {
@@ -112,7 +121,7 @@ export function SearchPage() {
                     setRecent([]);
                   }}
                 >
-                  清除
+                  {t('common.action.clear')}
                 </button>
               </header>
               <ul>
@@ -134,27 +143,30 @@ export function SearchPage() {
             if ((event.target as Element).closest('a, .media-search-result, .book-card')) remember();
           }}
         >
-          <section className="search-page-section" aria-label="书籍搜索结果">
+          <section className="search-page-section" aria-label={t('common.search.bookResults')}>
             <header>
-              <h2>书籍{books.data ? <small>{books.data.total}</small> : null}</h2>
+              <h2>
+                {t('common.search.books')}
+                {books.data ? <small>{books.data.total}</small> : null}
+              </h2>
               {books.data && books.data.total > BOOK_LIMIT && (
                 <Link to={librarySearchPath(query)}>
-                  在书库查看全部
+                  {t('common.search.allInLibrary')}
                   <Icon name="chevron-right" size={16} />
                 </Link>
               )}
             </header>
             {books.isPending ? (
-              <p role="status">正在搜索书籍…</p>
+              <p role="status">{t('common.search.searchingBooks')}</p>
             ) : books.error ? (
               <p className="media-error" role="alert">
-                书籍搜索失败：{describeError(books.error)}{' '}
+                {t('common.search.booksFailed', { error: describeError(books.error) })}{' '}
                 <button type="button" onClick={() => void books.refetch()}>
-                  重试
+                  {t('common.action.retry')}
                 </button>
               </p>
             ) : books.data.items.length === 0 ? (
-              <p className="search-page-empty">没有找到书籍</p>
+              <p className="search-page-empty">{t('common.search.noBooks')}</p>
             ) : (
               <div
                 className="book-grid"
@@ -168,27 +180,30 @@ export function SearchPage() {
             )}
           </section>
           {mediaEnabled && (
-            <section className="search-page-section" aria-label="影音搜索结果">
+            <section className="search-page-section" aria-label={t('common.search.mediaResults')}>
               <header>
-                <h2>影音{media.data ? <small>{media.data.total}</small> : null}</h2>
+                <h2>
+                  {t('nav.title.media')}
+                  {media.data ? <small>{media.data.total}</small> : null}
+                </h2>
                 {media.data && media.data.total > MEDIA_LIMIT && (
                   <Link to={`/media/search?q=${encodeURIComponent(query)}&scope=all`}>
-                    查看全部影音结果
+                    {t('common.search.allMedia')}
                     <Icon name="chevron-right" size={16} />
                   </Link>
                 )}
               </header>
               {media.isPending ? (
-                <p role="status">正在搜索影音…</p>
+                <p role="status">{t('common.search.searchingMedia')}</p>
               ) : media.error ? (
                 <p className="media-error" role="alert">
-                  影音搜索失败：{describeError(media.error)}{' '}
+                  {t('common.search.mediaFailed', { error: describeError(media.error) })}{' '}
                   <button type="button" onClick={() => void media.refetch()}>
-                    重试
+                    {t('common.action.retry')}
                   </button>
                 </p>
               ) : mediaItems.length === 0 ? (
-                <p className="search-page-empty">没有找到影音</p>
+                <p className="search-page-empty">{t('common.search.noMedia')}</p>
               ) : (
                 <div className="search-page-media">
                   {mediaItems.map((item) => (
@@ -202,7 +217,7 @@ export function SearchPage() {
                       <span className="media-search-copy">
                         <strong title={item.title}>{item.title}</strong>
                         <small>
-                          {channelLabels[item.channel]} · {item.libraryName}
+                          {t(channelLabels[item.channel])} · {item.libraryName}
                         </small>
                       </span>
                       <Icon name="chevron-right" size={18} />
