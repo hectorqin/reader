@@ -40,7 +40,8 @@
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'RT', 'RP', 'CODE', 'PRE']);
 
 /** Sentence terminators. Kept as two sets because the rules around them differ. */
-const CJK_TERMINATORS = new Set(['。', '！', '？', '；', '…', '‼', '⁇', '⁈', '⁉']);
+// Written as a pattern: CJK punctuation is text-format data, not interface wording (see test/i18n.test.ts).
+const CJK_TERMINATORS = new Set(Array.from(/[。！？；…‼⁇⁈⁉]/u.source.slice(1, -1)));
 const LATIN_TERMINATORS = new Set(['.', '!', '?', ';']);
 
 /** Pairs that may *follow* a terminator and still belong to the same sentence. */

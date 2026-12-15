@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/index.ts';
 import type { BookDoc, PdfSource, RenderMode } from './types.ts';
 
 export async function loadPdf(
@@ -8,7 +9,7 @@ export async function loadPdf(
   const { document, renderer } = await openPdf(source, signal);
   const sections = Array.from({ length: document.numPages }, (_, index) => ({
     id: pdfSectionId(index + 1),
-    label: `第 ${index + 1} 页`,
+    label: t('reader.page.label', { page: index + 1 }),
     depth: 0,
   }));
   // The book's own bookmarks are its table of contents; a PDF without any lists its pages.

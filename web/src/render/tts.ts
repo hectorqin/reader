@@ -33,6 +33,7 @@
  */
 
 import type { SpokenChunk } from './tts-text.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * The structural contract `speech.ts` uses to treat the three engines alike.
@@ -195,7 +196,7 @@ export class TtsEngine implements SpeechEngineShape {
     const synthesis = this.synthesis;
     if (!synthesis) {
       this.status = 'unsupported';
-      this.error = '当前浏览器不支持朗读';
+      this.error = t('reader.tts.unsupported');
       this.emit();
       return;
     }
@@ -208,7 +209,7 @@ export class TtsEngine implements SpeechEngineShape {
     const loaded = await this.loadQueue(from);
     if (loaded.chunks.length === 0) {
       this.status = 'idle';
-      this.error = '这一章没有可朗读的文字';
+      this.error = t('reader.tts.chapterEmpty');
       this.emit();
       return;
     }
@@ -362,7 +363,7 @@ export class TtsEngine implements SpeechEngineShape {
       // `canceled`/`interrupted` are our own cancel() calls coming back; they are
       // not failures and must not surface as an error message.
       if (reason === 'canceled' || reason === 'interrupted') return;
-      this.error = `朗读失败：${reason || '未知原因'}`;
+      this.error = t('reader.tts.failed', { reason: reason || t('reader.tts.unknownReason') });
       this.status = 'idle';
       this.emit();
     };
@@ -374,7 +375,7 @@ export class TtsEngine implements SpeechEngineShape {
       synthesis.speak(utterance);
     } catch (err) {
       this.speaking = false;
-      this.error = err instanceof Error ? err.message : '朗读启动失败';
+      this.error = err instanceof Error ? err.message : t('reader.tts.startFailed');
       this.status = 'idle';
       this.emit();
       return;

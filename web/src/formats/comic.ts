@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/index.ts';
 import { BookArchive, extensionOf } from './zip.ts';
 import { sortByName } from './natural-sort.ts';
 import type { BookDoc, LoadContext, RenderMode, Section } from './types.ts';
@@ -95,8 +96,8 @@ function pageLabel(index: number, path: string): string {
   const base = path.split('/').pop() ?? path;
   const stem = base.replace(/\.[^.]+$/, '');
   // Only show the file name when it carries information the index does not.
-  if (/^[\d\s_-]+$/.test(stem) || stem.length === 0) return `第 ${index} 页`;
-  return `第 ${index} 页 · ${stem}`;
+  if (/^[\d\s_-]+$/.test(stem) || stem.length === 0) return t('reader.page.label', { page: index });
+  return t('reader.page.labelNamed', { page: index, name: stem });
 }
 
 export function mediaTypeForImage(path: string): string {

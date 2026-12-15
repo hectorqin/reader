@@ -12,17 +12,36 @@
  */
 import type { IconName } from './icon.tsx';
 import type { TapZone } from './reader-view.ts';
+import { t, type MessageKey } from '../shared/i18n/index.ts';
 
 export type TapAction = 'previous' | 'next' | 'menu' | 'previous-chapter' | 'next-chapter' | 'none';
 export type TapZoneGrid = TapAction[];
 
-export const TAP_ACTIONS: ReadonlyArray<{ value: TapAction; label: string; icon: IconName }> = [
-  { value: 'previous', label: '上一页', icon: 'chevron-left' },
-  { value: 'next', label: '下一页', icon: 'chevron-right' },
-  { value: 'menu', label: '菜单', icon: 'menu' },
-  { value: 'previous-chapter', label: '上一章', icon: 'step-backward' },
-  { value: 'next-chapter', label: '下一章', icon: 'step-forward' },
-  { value: 'none', label: '无操作', icon: 'close' },
+const TAP_ACTION_KEYS = {
+  previous: 'reader.tap.previous',
+  next: 'reader.tap.next',
+  menu: 'reader.tap.menu',
+  'previous-chapter': 'reader.tap.previousChapter',
+  'next-chapter': 'reader.tap.nextChapter',
+  none: 'reader.tap.none',
+} as const satisfies Record<TapAction, MessageKey>;
+
+const tapAction = (value: TapAction, icon: IconName) => ({
+  value,
+  icon,
+  /** In the current interface language. */
+  get label() {
+    return t(TAP_ACTION_KEYS[value]);
+  },
+});
+
+export const TAP_ACTIONS: ReadonlyArray<{ value: TapAction; readonly label: string; icon: IconName }> = [
+  tapAction('previous', 'chevron-left'),
+  tapAction('next', 'chevron-right'),
+  tapAction('menu', 'menu'),
+  tapAction('previous-chapter', 'step-backward'),
+  tapAction('next-chapter', 'step-forward'),
+  tapAction('none', 'close'),
 ];
 
 const VALID = new Set<string>(TAP_ACTIONS.map((action) => action.value));
@@ -63,5 +82,5 @@ export function isLastMenuCell(grid: TapZoneGrid, index: number): boolean {
 }
 
 export function tapActionLabel(action: TapAction): string {
-  return TAP_ACTIONS.find((item) => item.value === action)?.label ?? '无操作';
+  return t(Object.hasOwn(TAP_ACTION_KEYS, action) ? TAP_ACTION_KEYS[action] : 'reader.tap.none');
 }

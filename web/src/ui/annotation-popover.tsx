@@ -4,6 +4,7 @@ import type { Note } from '../api/types.ts';
 import type { TextAnchor } from './text-anchor.ts';
 import { ConfirmSheet, Sheet } from './sheet.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
+import { formatApiError, useI18n } from '../shared/i18n/index.ts';
 
 export interface AnnotationTarget {
   anchor: TextAnchor;
@@ -24,6 +25,7 @@ export function AnnotationPopover({
   remove(): Promise<void>;
   close(): void;
 }) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -65,7 +67,7 @@ export function AnnotationPopover({
       await action();
       close();
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败');
+      setError(e instanceof Error ? formatApiError(e) : t('reader.actionFailed'));
       setBusy(false);
     }
   }
@@ -113,7 +115,11 @@ export function AnnotationPopover({
   }, [editing]);
   if (editing)
     return (
-      <Sheet title={target.note ? '编辑批注' : '添加批注'} busy={busy} onClose={close}>
+      <Sheet
+        title={target.note ? t('reader.note.editAnnotation') : t('reader.note.addAnnotation')}
+        busy={busy}
+        onClose={close}
+      >
         <form
           className="annotation-editor"
           onSubmit={(event) => {
@@ -123,22 +129,22 @@ export function AnnotationPopover({
         >
           <blockquote>{target.anchor.quote}</blockquote>
           <label>
-            批注
+            {t('reader.note.annotation')}
             <textarea
               ref={input}
-              aria-label="批注"
+              aria-label={t('reader.note.annotation')}
               maxLength={4000}
               value={comment}
               onInput={(event) => setComment(event.currentTarget.value)}
-              placeholder="写下此刻的想法"
+              placeholder={t('reader.note.placeholder')}
               disabled={busy}
             />
           </label>
-          <div className="reading-note-colors" role="group" aria-label="高亮颜色">
+          <div className="reading-note-colors" role="group" aria-label={t('reader.note.color')}>
             {[
-              ['#ffd54f', '黄色'],
-              ['#80cbc4', '绿色'],
-              ['#ce93d8', '紫色'],
+              ['#ffd54f', t('reader.note.yellow')],
+              ['#80cbc4', t('reader.note.green')],
+              ['#ce93d8', t('reader.note.purple')],
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -156,10 +162,10 @@ export function AnnotationPopover({
           <FloatingNotice message={error} error />
           <div className="reading-tool-actions">
             <button type="button" className="button" disabled={busy} onClick={close}>
-              取消
+              {t('common.action.cancel')}
             </button>
             <button className="button primary" disabled={busy}>
-              保存批注
+              {t('reader.note.saveAnnotation')}
             </button>
           </div>
         </form>
@@ -172,13 +178,13 @@ export function AnnotationPopover({
         className="annotation-popover"
         style={{ left, top, width }}
         role={target.note ? 'dialog' : 'toolbar'}
-        aria-label={target.note ? '批注详情' : '选中文字操作'}
+        aria-label={target.note ? t('reader.note.details') : t('reader.note.selectionActions')}
         onPointerDown={(event) => event.preventDefault()}
       >
         {target.note && (
           <>
             <blockquote>{target.anchor.quote}</blockquote>
-            <p className="annotation-comment">{target.note.comment || '这段文字已高亮，尚未添加批注。'}</p>
+            <p className="annotation-comment">{target.note.comment || t('reader.note.highlightOnly')}</p>
           </>
         )}
         <FloatingNotice message={error} error />
@@ -189,39 +195,39 @@ export function AnnotationPopover({
               onClick={() =>
                 void work(async () => {
                   if (typeof navigator.clipboard?.writeText !== 'function')
-                    throw new Error('当前环境不支持剪贴板，请使用系统复制或通过 HTTPS 访问');
+                    throw new Error(t('reader.note.noClipboard'));
                   await navigator.clipboard.writeText(target.anchor.quote);
                 })
               }
             >
-              复制
+              {t('reader.note.copy')}
             </button>
           )}
           {!target.note && (
             <button disabled={busy} onClick={() => void work(() => save('highlight', '', color))}>
-              高亮
+              {t('reader.note.highlight')}
             </button>
           )}
           <button disabled={busy} onClick={() => setEditing(true)}>
-            {target.note ? '编辑批注' : '批注'}
+            {target.note ? t('reader.note.editAnnotation') : t('reader.note.annotation')}
           </button>
           {!target.note && (
             <button disabled={busy} onClick={() => void work(() => save('bookmark', '', ''))}>
-              书签
+              {t('reader.note.bookmark')}
             </button>
           )}
           {!target.note && askAi && (
             <button disabled={busy} onClick={askAi}>
-              问AI
+              {t('reader.note.askAi')}
             </button>
           )}
           {target.note && (
             <button disabled={busy} onClick={() => setConfirmDelete(true)}>
-              删除
+              {t('reader.note.delete')}
             </button>
           )}
-          <button disabled={busy} aria-label="关闭选区工具" onClick={close}>
-            关闭
+          <button disabled={busy} aria-label={t('reader.note.closeTools')} onClick={close}>
+            {t('common.action.close')}
           </button>
         </div>
       </div>
@@ -229,9 +235,9 @@ export function AnnotationPopover({
       {confirmDelete && (
         <ConfirmSheet
           danger
-          title="删除批注"
-          text="确定删除这段高亮及其批注？"
-          confirmText="确认删除"
+          title={t('reader.note.deleteTitle')}
+          text={t('reader.note.deleteText')}
+          confirmText={t('reader.confirmDelete')}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);

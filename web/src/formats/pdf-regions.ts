@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/index.ts';
 import type { PdfRenderer } from './types.ts';
 
 /**
@@ -65,7 +66,7 @@ export class PdfRegionPainter {
       if (this.controller.signal.aborted) return;
       figure.dataset.state = 'unavailable';
       // A figure says so under it; an inline formula keeps its text as the image's alt.
-      if (figure !== img) figure.dataset.unavailable = '这里有一幅图，联网或下载整本 PDF 后显示';
+      if (figure !== img) figure.dataset.unavailable = t('reader.pdf.figureUnavailable');
     }
   }
 

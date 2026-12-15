@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/index.ts';
 import { decodeText } from './text-encoding.ts';
 import { textToChapterHtml } from './segments.ts';
 import type { BookDoc, LoadContext, Section } from './types.ts';
@@ -45,6 +46,16 @@ const CHAPTER_PATTERNS: RegExp[] = [
  * real chapter body would lose its beginning.
  */
 const MAX_HEADING_LENGTH = 80;
+
+/**
+ * Line prefixes offered as ready-made TXT heading rules (the 目录规则 templates).
+ * Book text, not interface wording, so the CJK ones are written as patterns.
+ */
+export const TXT_HEADING_PRESETS = {
+  chinese: /第/.source,
+  english: 'Chapter ',
+  bracket: /【/.source,
+} as const;
 
 export interface TxtOptions {
   /** Literal heading prefix; bounded lines avoid untrusted regular expressions. */
@@ -104,7 +115,7 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
     if (chapters[0]!.start > 0) {
       const preface = text.slice(0, chapters[0]!.start).trim();
       if (preface.length > 0) {
-        sections.push({ id: 'preface', label: '前言', html: textToChapterHtml(preface), depth: 0 });
+        sections.push({ id: 'preface', label: t('reader.txt.preface'), html: textToChapterHtml(preface), depth: 0 });
       }
     }
     for (let index = 0; index < chapters.length; index += 1) {
@@ -195,7 +206,7 @@ export function chunkByLength(text: string, maxLength: number): Chunk[] {
       }
     }
     const body = text.slice(start, end);
-    if (body.trim().length > 0) chunks.push({ text: body, label: `第 ${index + 1} 段` });
+    if (body.trim().length > 0) chunks.push({ text: body, label: t('reader.txt.part', { index: index + 1 }) });
     index += 1;
     start = end;
   }

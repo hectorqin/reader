@@ -15,17 +15,27 @@
 import { type JSX, useRef, useState } from 'react';
 import { Sheet } from './sheet.tsx';
 import { Button } from './toolkit.tsx';
+import { formatApiError, t, useI18n, type MessageKey } from '../shared/i18n/index.ts';
 
 export type AssistAction = 'translate' | 'explain' | 'ask';
 
-const WORKING: Record<AssistAction, string> = { translate: '正在翻译…', explain: '正在解释…', ask: '正在思考…' };
+const WORKING = {
+  translate: 'reader.assist.translating',
+  explain: 'reader.assist.explaining',
+  ask: 'reader.assist.thinking',
+} as const satisfies Record<AssistAction, MessageKey>;
 const MAX_QUESTION = 500;
 /** The annotation editor's own limit: a kept answer must stay editable there. */
 export const MAX_KEPT_ANSWER = 4000;
 
 /** The annotation an answer is kept as: what was asked, then the answer, cut to what an annotation holds. */
 export function keptAnswer(action: AssistAction, question: string, answer: string): string {
-  const heading = action === 'translate' ? 'AI 翻译' : action === 'explain' ? 'AI 解释' : `问：${question}`;
+  const heading =
+    action === 'translate'
+      ? t('reader.assist.keptTranslate')
+      : action === 'explain'
+        ? t('reader.assist.keptExplain')
+        : t('reader.assist.keptAsk', { question });
   const text = `${heading}\n${answer.trim()}`;
   return text.length > MAX_KEPT_ANSWER ? `${text.slice(0, MAX_KEPT_ANSWER - 1)}…` : text;
 }
@@ -42,6 +52,7 @@ export function AiAssistSheet({
   keep?(comment: string): Promise<void>;
   onClose(): void;
 }): JSX.Element {
+  const { t } = useI18n();
   const [asked, setAsked] = useState<{ action: AssistAction; question: string } | null>(null);
   const [kept, setKept] = useState<'' | 'saving' | 'saved'>('');
   const [busy, setBusy] = useState<AssistAction | null>(null);
@@ -64,22 +75,23 @@ export function AiAssistSheet({
         setAsked({ action, question: text });
       }
     } catch (failure) {
-      if (id === latest.current) setError(failure instanceof Error ? failure.message : 'AI 请求失败');
+      if (id === latest.current)
+        setError(failure instanceof Error ? formatApiError(failure) : t('reader.assist.failed'));
     } finally {
       if (id === latest.current) setBusy(null);
     }
   }
 
   return (
-    <Sheet title="AI 助手" className="ai-assist-sheet" onClose={onClose}>
+    <Sheet title={t('reader.assist.title')} className="ai-assist-sheet" onClose={onClose}>
       <div className="ai-assist">
         <blockquote>{quote}</blockquote>
         <div className="ai-assist-actions">
           <Button aria-pressed={busy === 'translate'} onClick={() => void run('translate')}>
-            翻译
+            {t('reader.assist.translate')}
           </Button>
           <Button aria-pressed={busy === 'explain'} onClick={() => void run('explain')}>
-            解释
+            {t('reader.assist.explain')}
           </Button>
         </div>
         <form
@@ -91,22 +103,22 @@ export function AiAssistSheet({
           }}
         >
           <label className="sheet-field">
-            <span>就这段话提问</span>
+            <span>{t('reader.assist.askLabel')}</span>
             <input
               value={question}
               maxLength={MAX_QUESTION}
               enterKeyHint="send"
-              placeholder="例如：这里指的是谁？"
+              placeholder={t('reader.assist.askPlaceholder')}
               onInput={(event) => setQuestion(event.currentTarget.value)}
             />
           </label>
           <Button type="submit" className="primary" disabled={!question.trim()}>
-            提问
+            {t('reader.assist.ask')}
           </Button>
         </form>
         {busy && (
           <p className="ai-assist-status" role="status">
-            {WORKING[busy]}
+            {t(WORKING[busy])}
           </p>
         )}
         {error && (
@@ -130,16 +142,20 @@ export function AiAssistSheet({
                   () => setKept('saved'),
                   (failure: unknown) => {
                     setKept('');
-                    setError(failure instanceof Error ? failure.message : '保存失败，请重试');
+                    setError(failure instanceof Error ? formatApiError(failure) : t('reader.saveFailed'));
                   },
                 );
               }}
             >
-              {kept === 'saved' ? '已存为批注' : kept === 'saving' ? '正在保存…' : '存为批注'}
+              {kept === 'saved'
+                ? t('reader.assist.kept')
+                : kept === 'saving'
+                  ? t('reader.saving')
+                  : t('reader.assist.keep')}
             </Button>
           </div>
         )}
-        <p className="ai-assist-hint">选中的文字和它的前后文会发送给管理员配置的 AI 服务；回答可能有误。</p>
+        <p className="ai-assist-hint">{t('reader.assist.hint')}</p>
       </div>
     </Sheet>
   );
