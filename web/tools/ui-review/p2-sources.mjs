@@ -11,6 +11,7 @@ import { ShelfService } from '../../../server/src/services/shelf.ts';
 import { SyncService } from '../../../server/src/services/sync.ts';
 import { TtsService } from '../../../server/src/services/tts.ts';
 import { BrowseService } from '../../../server/src/services/browse.ts';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..'),
   root = await mkdtemp(join(tmpdir(), 'reader-p2-'));
@@ -123,6 +124,7 @@ try {
   assert.equal(acquired.kind, 'ready');
   browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   page = await browser.newPage({ viewport: { width: 390, height: 844 } });

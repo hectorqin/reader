@@ -17,6 +17,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 /**
  * Where to look for a Chromium, in order.
@@ -65,6 +66,7 @@ export class CDP {
         '--no-sandbox',
         '--disable-dev-shm-usage',
         '--hide-scrollbars',
+        ...REVIEW_BROWSER_ARGS,
         // Fixed device metrics rather than `--window-size`: the screenshot has to
         // be the *viewport* at the size a phone would have, and a window includes
         // browser chrome that would make the measurement meaningless.

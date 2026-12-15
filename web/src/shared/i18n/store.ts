@@ -8,10 +8,20 @@ import type { Locale, LocalePreference, MessageKey, MessageValue } from './types
 export const LOCALE_STORAGE_KEY = 'reader.locale';
 export const LOCALES: readonly Locale[] = ['zh-CN', 'en'];
 /**
- * With nothing stored the interface stays Chinese, as it always was; following the
- * device's languages is a choice the user makes (`auto`).
+ * With nothing stored the interface follows the device (docs/i18n.md §2.3), so a
+ * first visit from an English browser is English before anyone finds the switch.
  */
-export const DEFAULT_LOCALE_PREFERENCE: LocalePreference = 'zh-CN';
+export const DEFAULT_LOCALE_PREFERENCE: LocalePreference = 'auto';
+
+/**
+ * Where `auto` looks. Left empty it reads the real device; tests pass a browser's
+ * languages to check the first-visit resolution under Node.
+ */
+export interface LocaleEnvironment {
+  languages?: readonly string[];
+  node?: boolean;
+}
+let environment: LocaleEnvironment = {};
 
 type Dictionary = Record<MessageKey, MessageValue>;
 
@@ -50,8 +60,8 @@ function deviceLanguages(): readonly string[] {
  */
 export function resolveLocale(
   value: LocalePreference,
-  languages: readonly string[] = deviceLanguages(),
-  node: boolean = isNodeRuntime(),
+  languages: readonly string[] = environment.languages ?? deviceLanguages(),
+  node: boolean = environment.node ?? isNodeRuntime(),
 ): Locale {
   if (value !== 'auto') return value;
   if (node) return 'zh-CN';
@@ -111,7 +121,8 @@ async function apply(next: LocalePreference): Promise<void> {
 }
 
 /** Reads the stored preference and loads its dictionary. Await it before the first render. */
-export async function initI18n(): Promise<Locale> {
+export async function initI18n(env: LocaleEnvironment = {}): Promise<Locale> {
+  environment = env;
   await apply(readStoredPreference());
   return locale;
 }

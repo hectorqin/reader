@@ -10,6 +10,7 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { ILLUSTRATED_ID, createReviewServer } from './server.mjs';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const shots = process.env.UI_REVIEW_DIR
   ? resolve(process.env.UI_REVIEW_DIR)
@@ -27,6 +28,7 @@ for (const [name, width, height] of [
   const base = 'http://127.0.0.1:' + server.server.address().port;
   const browser = await chromium.launch({
     headless: true,
+    args: REVIEW_BROWSER_ARGS,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   try {

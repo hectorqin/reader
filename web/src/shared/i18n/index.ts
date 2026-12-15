@@ -14,4 +14,5 @@ export {
 export { formatDate, formatDateTime, formatNumber, formatPercent, formatRelativeTime } from './format.ts';
 export { ERROR_MESSAGE_KEYS, errorMessageKey, formatApiError } from './error-messages.ts';
 export { useI18n } from './use-i18n.ts';
+export type { LocaleEnvironment } from './store.ts';
 export type { Locale, LocalePreference, MessageKey, MessageValue, ParamsOf, PluralForms } from './types.ts';

@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { REVIEW_BROWSER_ARGS } from './locale.mjs';
 
 const repo = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const root = await mkdtemp(join(tmpdir(), 'reader-media-features-'));
@@ -87,7 +88,7 @@ try {
     throw new Error('media state did not become ' + state);
   };
   await waitState('ready');
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ headless: true, args: ['--no-sandbox', ...REVIEW_BROWSER_ARGS] });
   const admin = await browser.newPage({ viewport: { width: 1120, height: 900 } });
   const errors = [];
   admin.on('pageerror', (error) => errors.push(error.message));

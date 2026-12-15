@@ -30,8 +30,9 @@ import { zhCN } from '../src/shared/i18n/locales/zh-CN/index.ts';
 import { CJK, scanFile, sourceFiles } from './helpers/cjk-scan.ts';
 
 afterEach(async () => {
-  await setLocalePreference('zh-CN');
   localStorage.clear();
+  // Back to the real (Node) environment with nothing stored: `auto`, resolved to zh-CN.
+  await initI18n();
   vi.unstubAllGlobals();
 });
 
@@ -102,12 +103,27 @@ describe('t()', () => {
 });
 
 describe('the locale store', () => {
-  it('defaults to Chinese with nothing stored, and `auto` stays Chinese under the test runner', async () => {
-    expect(DEFAULT_LOCALE_PREFERENCE).toBe('zh-CN');
-    expect(await initI18n()).toBe('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'auto');
+  it('follows the device with nothing stored, and stays Chinese under the test runner', async () => {
+    expect(DEFAULT_LOCALE_PREFERENCE).toBe('auto');
     expect(await initI18n()).toBe('zh-CN');
     expect(getLocalePreference()).toBe('auto');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('resolves a first visit (nothing stored) from the browser languages', async () => {
+    expect(await initI18n({ languages: ['en-US', 'en'], node: false })).toBe('en');
+    expect(getLocalePreference()).toBe('auto');
+    expect(document.documentElement.lang).toBe('en');
+    expect(t('auth.submit.login')).toBe('Sign in');
+    expect(await initI18n({ languages: ['zh-CN', 'en'], node: false })).toBe('zh-CN');
+    expect(document.documentElement.lang).toBe('zh-CN');
+    expect(t('auth.submit.login')).toBe('登录');
+  });
+
+  it('keeps a stored choice over the browser languages', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    expect(await initI18n({ languages: ['en-US'], node: false })).toBe('zh-CN');
+    expect(getLocalePreference()).toBe('zh-CN');
   });
 
   it('resolves `auto` from the device languages in a browser', () => {
@@ -195,26 +211,48 @@ describe('wiring', () => {
 });
 
 describe('the sign-in page', () => {
-  it('switches the interface language in place and remembers it for the device', async () => {
-    const host = document.createElement('div');
+  const host = document.createElement('div');
+  const paint = () => {
     document.body.append(host);
     const runtime = {
       api: { baseUrl: 'https://reader.example.com', setBaseUrl: vi.fn(), instance: vi.fn(() => new Promise(() => {})) },
     };
     act(() => render(createElement(RuntimeContext, { value: runtime as never }, createElement(LoginPage)), host));
-    const submit = () => host.querySelector('button[type=submit]')?.textContent;
-    const choice = (label: string) =>
-      [...host.querySelectorAll<HTMLButtonElement>('.login-locale button')].find((b) => b.textContent === label)!;
-    expect(submit()).toBe('登录');
-    expect(choice('简体中文').getAttribute('aria-pressed')).toBe('true');
-    await act(async () => choice('English').click());
-    await vi.waitFor(() => expect(submit()).toBe('Sign in'));
-    expect(choice('English').getAttribute('aria-pressed')).toBe('true');
-    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
-    await act(async () => choice('System').click());
-    await vi.waitFor(() => expect(submit()).toBe('登录'));
+  };
+  const submit = () => host.querySelector('button[type=submit]')?.textContent;
+  const choice = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('.login-locale button')].find((b) => b.textContent === label)!;
+  afterEach(() => {
     act(() => render(null, host));
     host.remove();
+  });
+
+  it('is Chinese by default under the test runner, following the system', () => {
+    paint();
+    expect(submit()).toBe('登录');
+    expect(choice('跟随系统').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('greets a first visit from an English browser in English', async () => {
+    await initI18n({ languages: ['en-US'], node: false });
+    paint();
+    expect(submit()).toBe('Sign in');
+    expect(choice('System').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('switches the interface language in place and remembers it for the device', async () => {
+    await initI18n({ languages: ['en-US'], node: false });
+    paint();
+    await act(async () => choice('简体中文').click());
+    await vi.waitFor(() => expect(submit()).toBe('登录'));
+    expect(choice('简体中文').getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
+    await act(async () => choice('English').click());
+    await vi.waitFor(() => expect(submit()).toBe('Sign in'));
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
+    await act(async () => choice('System').click());
+    await vi.waitFor(() => expect(choice('System').getAttribute('aria-pressed')).toBe('true'));
+    expect(submit()).toBe('Sign in');
   });
 });
 
