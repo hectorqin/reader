@@ -12,6 +12,7 @@ import { useSources } from '../hooks/sourceQueries.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { newId } from '../../../core/id.ts';
 import { describeShelfAction, SHELF_ACTION_LABELS } from '../../../ui/shelf-membership.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 export function mergePages(current: SourcePage | undefined, page: SourcePage): SourcePage {
   const items = new Map((current?.items ?? []).map((item) => [item.ref, item]));
@@ -25,6 +26,7 @@ export function mergePages(current: SourcePage | undefined, page: SourcePage): S
 
 export function SourceCatalogPage() {
   const { api } = useRuntime();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { sourceId = '' } = useParams();
@@ -54,7 +56,8 @@ export function SourceCatalogPage() {
   });
   const acquire = useMutation({
     mutationFn: ({ ref, option }: { ref: string; option?: string }) => api.acquireSource(sourceId, ref, option),
-    onError: (reason) => notify(reason instanceof Error ? reason.message : '加入书架失败', { kind: 'error' }),
+    onError: (reason) =>
+      notify(reason instanceof Error ? formatApiError(reason) : t('sources.acquire.failed'), { kind: 'error' }),
   });
   useEffect(() => {
     if (detail && detailQuery.data) setDetail({ ...detail, ...detailQuery.data });
@@ -70,7 +73,8 @@ export function SourceCatalogPage() {
   const acquireEntry = (entry: SourceEntry, option?: string) =>
     acquire.mutate(option === undefined ? { ref: entry.ref } : { ref: entry.ref, option }, {
       onSuccess: (result) => {
-        if (result.kind === 'action-required') notify(result.action?.label ?? '请先完成授权', { kind: 'error' });
+        if (result.kind === 'action-required')
+          notify(result.action?.label ?? t('sources.acquire.authorize'), { kind: 'error' });
         else if (result.publicationId) {
           setAcquiredByRef((previous) => ({ ...previous, [entry.ref]: result.publicationId! }));
           setRemovedRefs((previous) => {
@@ -82,7 +86,7 @@ export function SourceCatalogPage() {
           void queryClient.invalidateQueries({ queryKey: ['shelf'] });
           void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
           void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
-          notify(`已加入书架：《${entry.title}》`, { kind: 'success' });
+          notify(t('sources.acquire.done', { title: entry.title }), { kind: 'success' });
           navigate(`/book/${encodeURIComponent(result.publicationId)}`);
         }
       },
@@ -105,9 +109,14 @@ export function SourceCatalogPage() {
       void queryClient.invalidateQueries({ queryKey: ['source-acquired'] });
       void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : `${SHELF_ACTION_LABELS.remove}失败，请稍后重试。`, {
-        kind: 'error',
-      });
+      notify(
+        reason instanceof Error
+          ? formatApiError(reason)
+          : t('sources.shelf.removeFailed', { action: SHELF_ACTION_LABELS.remove }),
+        {
+          kind: 'error',
+        },
+      );
     } finally {
       setRemovingBookId(null);
     }
@@ -144,7 +153,7 @@ export function SourceCatalogPage() {
         if (chunk.limitReached) break;
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '搜索失败');
+      setError(reason instanceof Error ? formatApiError(reason) : t('sources.catalog.searchFailed'));
     } finally {
       setBusy(false);
     }
@@ -165,7 +174,7 @@ export function SourceCatalogPage() {
         return value;
       });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '目录加载失败');
+      setError(reason instanceof Error ? formatApiError(reason) : t('sources.catalog.loadFailed'));
     } finally {
       setBusy(false);
     }
@@ -173,20 +182,20 @@ export function SourceCatalogPage() {
   if (sources.isPending)
     return (
       <div className="sources-screen">
-        <FloatingNotice message="正在加载书源…" busy />
+        <FloatingNotice message={t('sources.loadingSources')} busy />
         <main className="sources-body" />
       </div>
     );
   if (!source)
     return (
       <div className="sources-screen source-catalog-screen">
-        <SourcesHeader title="选择书源" />
+        <SourcesHeader title={t('sources.catalog.pickTitle')} />
         <main className="sources-body">
           <section className="sources-card source-picker">
-            <h2>选择来源</h2>
-            <p className="muted">选择一个已启用的书源开始搜索或浏览</p>
+            <h2>{t('sources.pickSource')}</h2>
+            <p className="muted">{t('sources.catalog.pickHint')}</p>
             <label>
-              书源
+              {t('sources.catalog.sourceLabel')}
               <Select
                 defaultValue=""
                 onChange={(event) => {
@@ -195,7 +204,7 @@ export function SourceCatalogPage() {
                 }}
               >
                 <option value="" disabled>
-                  选择来源
+                  {t('sources.pickSource')}
                 </option>
                 {sources.data
                   ?.filter((item) => item.enabled && item.descriptor)
@@ -214,7 +223,7 @@ export function SourceCatalogPage() {
   const supportsBrowse = source.descriptor?.capabilities.includes('browse');
   return (
     <div className="sources-screen source-catalog-screen">
-      <SourcesHeader title={source.name} subtitle={source.descriptor?.label ?? '书源目录'} />
+      <SourcesHeader title={source.name} subtitle={source.descriptor?.label ?? t('sources.catalog.subtitle')} />
       <main className="sources-body">
         {error && (
           <Callout tone="error" onDismiss={() => setError('')}>
@@ -231,10 +240,10 @@ export function SourceCatalogPage() {
               }}
             >
               <label className="source-keyword">
-                搜索书籍
+                {t('sources.search.label')}
                 <input
                   type="search"
-                  placeholder="输入书名或作者"
+                  placeholder={t('sources.search.placeholder')}
                   value={query}
                   onChange={(event) => setQuery(event.currentTarget.value)}
                   required
@@ -251,7 +260,7 @@ export function SourceCatalogPage() {
                         setFilters((previous) => ({ ...previous, [field.key]: value }));
                       }}
                     >
-                      <option value="">不限</option>
+                      <option value="">{t('sources.catalog.anyFilter')}</option>
                       {field.options?.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -262,11 +271,11 @@ export function SourceCatalogPage() {
                 ) : null,
               )}
               <Button type="submit" className="primary" disabled={busy}>
-                搜索
+                {t('sources.search.submit')}
               </Button>
               {page?.nextCursor && (
                 <Button type="button" disabled={busy} onClick={() => void search(true)}>
-                  继续搜索
+                  {t('sources.search.resume')}
                 </Button>
               )}
             </form>
@@ -275,17 +284,17 @@ export function SourceCatalogPage() {
         <div className="source-catalog-actions">
           {supportsBrowse && (
             <Button disabled={busy} onClick={() => void browse()}>
-              浏览目录首页
+              {t('sources.catalog.browseHome')}
             </Button>
           )}
         </div>
         {page?.batch && (
           <p className="muted">
-            已检查 {page.batch.completed} / {page.batch.total} 个来源
+            {t('sources.search.checked', { completed: page.batch.completed, total: page.batch.total })}
           </p>
         )}
         {page?.navigation && (
-          <nav className="source-navigation sources-actions" aria-label="目录">
+          <nav className="source-navigation sources-actions" aria-label={t('sources.catalog.navLabel')}>
             {page.navigation.map((item) => (
               <Button key={item.ref} onClick={() => void browse(item.ref)}>
                 {item.title}
@@ -298,8 +307,8 @@ export function SourceCatalogPage() {
             {item.source}: {item.message}
           </Callout>
         ))}
-        {!page && !busy && <Callout>输入关键词搜索，或浏览书源目录</Callout>}
-        {busy && !page && <FloatingNotice message="正在搜索…" busy />}
+        {!page && !busy && <Callout>{t('sources.catalog.intro')}</Callout>}
+        {busy && !page && <FloatingNotice message={t('sources.catalog.searching')} busy />}
         <section className="sources-card">
           <div className="source-results">
             {page?.items.map((item) => {
@@ -310,14 +319,14 @@ export function SourceCatalogPage() {
                   <div>
                     <strong>{item.title}</strong>
                     {item.latestChapter && <small>{item.latestChapter}</small>}
-                    {item.authors?.length ? <small>{item.authors.join('、')}</small> : null}
+                    {item.authors?.length ? <small>{item.authors.join(t('sources.author.separator'))}</small> : null}
                     {item.description && <p className="source-description">{item.description}</p>}
                   </div>
                   <div className="sources-actions">
-                    <Button onClick={() => setDetail(item)}>详情</Button>
+                    <Button onClick={() => setDetail(item)}>{t('sources.action.details')}</Button>
                     {shelfBookId ? (
                       <Button className="primary" onClick={() => navigate(`/book/${encodeURIComponent(shelfBookId)}`)}>
-                        阅读
+                        {t('sources.action.read')}
                       </Button>
                     ) : (
                       <Button
@@ -325,7 +334,7 @@ export function SourceCatalogPage() {
                         disabled={option?.available === false || acquire.isPending}
                         onClick={() => acquireEntry(item, option?.id)}
                       >
-                        {option?.label ?? '加入书架'}
+                        {option?.label ?? t('sources.action.addToShelf')}
                       </Button>
                     )}
                   </div>
@@ -334,7 +343,7 @@ export function SourceCatalogPage() {
             })}
           </div>
         </section>
-        {page && !busy && page.items.length === 0 && <Callout>没有找到匹配的书籍</Callout>}
+        {page && !busy && page.items.length === 0 && <Callout>{t('sources.catalog.noMatch')}</Callout>}
         {detail && (
           <SourceBookDetailSheet
             detail={detail}

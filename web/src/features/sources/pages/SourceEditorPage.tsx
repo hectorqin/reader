@@ -8,9 +8,11 @@ import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import { Button, Callout } from '../../../ui/toolkit.tsx';
 import { SourcesHeader } from '../components/SourcesHeader.tsx';
 import { notify } from '../../../ui/notifications.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 export function SourceEditorPage() {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const { sourceId } = useParams();
   const sources = useSources();
   const types = useSourceTypes();
@@ -34,7 +36,7 @@ export function SourceEditorPage() {
     (source
       ? types.data?.find((item) => item.pluginId === source.pluginId && item.id === source.sourceType)
       : undefined);
-  if (sources.isPending || types.isPending) return <FloatingNotice message="正在加载书源配置…" busy />;
+  if (sources.isPending || types.isPending) return <FloatingNotice message={t('sources.editor.loading')} busy />;
   const save = async (event: FormEvent) => {
     event.preventDefault();
     let value = config;
@@ -43,7 +45,7 @@ export function SourceEditorPage() {
         value = JSON.parse(raw) as Record<string, unknown>;
         setJsonError('');
       } catch {
-        setJsonError('配置 JSON 格式不正确');
+        setJsonError(t('sources.editor.jsonInvalid'));
         return;
       }
     }
@@ -56,23 +58,23 @@ export function SourceEditorPage() {
           ...(sourceId ? {} : { pluginId: type?.pluginId, sourceType: type?.id }),
         },
       });
-      notify(sourceId ? '书源已保存' : '书源已添加', { kind: 'success' });
+      notify(sourceId ? t('sources.editor.saved') : t('sources.editor.added'), { kind: 'success' });
       navigate('/sources');
     } catch (reason) {
-      setJsonError(reason instanceof Error ? reason.message : '保存书源失败，请重试');
+      setJsonError(reason instanceof Error ? formatApiError(reason) : t('sources.editor.saveFailed'));
     }
   };
   const setField = (key: string, value: unknown) => setConfig((previous) => ({ ...previous, [key]: value }));
   return (
     <div className="sources-screen">
-      <SourcesHeader title={sourceId ? '编辑书源' : '添加书源'} />
+      <SourcesHeader title={sourceId ? t('sources.editor.editTitle') : t('sources.editor.addTitle')} />
       <main className="sources-body">
         {sourceId && !source ? (
-          <Callout tone="error">来源不存在</Callout>
+          <Callout tone="error">{t('sources.notFound')}</Callout>
         ) : (
           <form className="sources-card" onSubmit={save}>
             <label>
-              来源类型
+              {t('sources.editor.type')}
               <Select
                 required
                 disabled={!!sourceId}
@@ -84,7 +86,7 @@ export function SourceEditorPage() {
                 }}
               >
                 <option value="" disabled>
-                  选择来源类型
+                  {t('sources.editor.typePlaceholder')}
                 </option>
                 {types.data?.map((item) => (
                   <option key={`${item.pluginId}/${item.id}`} value={`${item.pluginId}/${item.id}`}>
@@ -94,7 +96,7 @@ export function SourceEditorPage() {
               </Select>
             </label>
             <label>
-              名称
+              {t('sources.editor.name')}
               <input required value={name} onChange={(event) => setName(event.currentTarget.value)} />
             </label>
             {type?.configSchema?.properties ? (
@@ -142,22 +144,22 @@ export function SourceEditorPage() {
               )
             ) : (
               <label>
-                配置 JSON
+                {t('sources.editor.json')}
                 <textarea rows={8} value={raw} onChange={(event) => setRaw(event.currentTarget.value)} />
               </label>
             )}
             {jsonError && <Callout tone="error">{jsonError}</Callout>}
             {source?.descriptor?.credentialKeys?.length ? (
-              <p className="muted">凭据不会保存到配置中，请保存后单独设置</p>
+              <p className="muted">{t('sources.editor.credentialsHint')}</p>
             ) : null}
             <div className="sources-actions">
               <Button type="submit" className="primary" disabled={mutations.save.isPending}>
-                {mutations.save.isPending ? '正在保存…' : '保存'}
+                {mutations.save.isPending ? t('sources.saving') : t('common.action.save')}
               </Button>
-              <Button onClick={() => navigate('/sources')}>取消</Button>
+              <Button onClick={() => navigate('/sources')}>{t('common.action.cancel')}</Button>
               {sourceId && (
                 <Button className="danger" disabled={mutations.remove.isPending} onClick={() => setRemoving(true)}>
-                  删除来源
+                  {t('sources.editor.remove')}
                 </Button>
               )}
             </div>
@@ -167,18 +169,21 @@ export function SourceEditorPage() {
       {removing && sourceId && (
         <ConfirmSheet
           danger
-          title="删除来源"
-          text={`确定删除书源「${source?.name ?? sourceId}」？`}
-          confirmText="删除"
+          title={t('sources.editor.remove')}
+          text={t('sources.editor.removeText', { name: source?.name ?? sourceId })}
+          confirmText={t('sources.action.delete')}
           onCancel={() => setRemoving(false)}
           onConfirm={() => {
             setRemoving(false);
             void mutations.remove.mutateAsync(sourceId).then(
               () => {
-                notify('书源已删除', { kind: 'success' });
+                notify(t('sources.editor.removed'), { kind: 'success' });
                 navigate('/sources');
               },
-              (reason) => notify(reason instanceof Error ? reason.message : '删除书源失败，请重试', { kind: 'error' }),
+              (reason) =>
+                notify(reason instanceof Error ? formatApiError(reason) : t('sources.editor.removeFailed'), {
+                  kind: 'error',
+                }),
             );
           }}
         />

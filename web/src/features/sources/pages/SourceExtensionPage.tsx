@@ -11,6 +11,7 @@ import { ConfirmSheet, Sheet } from '../../../ui/sheet.tsx';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { Button } from '../../../ui/toolkit.tsx';
 import { SourcesHeader } from '../components/SourcesHeader.tsx';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 type FormValues = Record<string, unknown>;
 
@@ -189,6 +190,7 @@ function ContentView({
   onEdit(form: ExtensionForm, formKey: string, title: string): void;
   onToggleSelected(key: string): void;
 }) {
+  const { t } = useI18n();
   const editor = (
     <>
       {content.links
@@ -251,7 +253,7 @@ function ContentView({
                     {item.selectable && item.key && (
                       <input
                         type="checkbox"
-                        aria-label={`选择 ${item.title}`}
+                        aria-label={t('sources.extension.select', { title: item.title })}
                         checked={selected.has(item.key)}
                         onChange={() => onToggleSelected(item.key!)}
                       />
@@ -259,7 +261,13 @@ function ContentView({
                     <h3>{item.title}</h3>
                     {item.description && <p className="source-description">{item.description}</p>}
                   </div>
-                  {item.collapsible && <ActionMenu label="管理" title={`${item.title}管理`} items={menu} />}
+                  {item.collapsible && (
+                    <ActionMenu
+                      label={t('sources.manage')}
+                      title={t('sources.manageTitle', { name: item.title })}
+                      items={menu}
+                    />
+                  )}
                 </div>
                 {!item.collapsible && !!item.forms?.length && (
                   <div className="extension-actions">
@@ -308,6 +316,7 @@ function ContentView({
 
 export function SourceExtensionPage() {
   const runtime = useRuntime();
+  const { t } = useI18n();
   const { api } = runtime;
   const { sourceId, pluginId, pageId = '' } = useParams();
   const admin = useAuthStore((state) => state.verifiedUser?.role === 'admin');
@@ -400,7 +409,7 @@ export function SourceExtensionPage() {
       return true;
     } catch (reason) {
       if (reason instanceof ApiError && reason.isAuthFailure) void api.signOut();
-      else setError(reason instanceof Error ? reason.message : '操作失败');
+      else setError(reason instanceof Error ? formatApiError(reason) : t('sources.extension.actionFailed'));
       if (submittedKey)
         setValues((previous) => {
           const current = { ...(previous[submittedKey] ?? {}) };
@@ -425,13 +434,13 @@ export function SourceExtensionPage() {
   if (!sourceId && !admin)
     return (
       <div className="sources-screen extension-screen">
-        <FloatingNotice message="只有管理员可以访问插件配置。" error />
+        <FloatingNotice message={t('sources.extension.adminOnly')} error />
       </div>
     );
   if (pageQuery.isPending)
     return (
       <div className="sources-screen extension-screen">
-        <FloatingNotice message="正在加载扩展页面…" busy />
+        <FloatingNotice message={t('sources.extension.loading')} busy />
         <main className="sources-body" />
       </div>
     );
@@ -439,12 +448,16 @@ export function SourceExtensionPage() {
     return (
       <div className="sources-screen extension-screen">
         <main className="sources-body">
-          <p className="notice error">{pageQuery.error instanceof Error ? pageQuery.error.message : '加载失败'}</p>
+          <p className="notice error">
+            {pageQuery.error instanceof Error ? formatApiError(pageQuery.error) : t('sources.extension.loadFailed')}
+          </p>
         </main>
       </div>
     );
   if (!page) return null;
-  const status = busy ? '正在处理…' : error || (noticeTab === activeTab ? (page.notice ?? '') : '');
+  const status = busy
+    ? t('sources.extension.processing')
+    : error || (noticeTab === activeTab ? (page.notice ?? '') : '');
   const statusError = Boolean(error || (!busy && page.noticeKind === 'error'));
   return (
     <div className="sources-screen extension-screen">
@@ -452,13 +465,13 @@ export function SourceExtensionPage() {
         title={page.title}
         actions={
           <Button disabled={busy} onClick={() => void execute()}>
-            刷新
+            {t('sources.action.refresh')}
           </Button>
         }
       />
       {tabs.length > 0 && (
         <div className="extension-toolbar">
-          <div className="extension-tabs" role="tablist" aria-label="配置分类">
+          <div className="extension-tabs" role="tablist" aria-label={t('sources.extension.tabsLabel')}>
             {tabs.map((tab, index) => (
               <button
                 type="button"
@@ -554,10 +567,10 @@ export function SourceExtensionPage() {
       )}
       {confirmation && (
         <ConfirmSheet
-          title="确认操作"
+          title={t('sources.extension.confirmTitle')}
           text={confirmation.form.confirm ?? ''}
-          confirmText={`确认${confirmation.form.submit}`}
-          cancelText="取消"
+          confirmText={t('sources.extension.confirmAction', { action: confirmation.form.submit })}
+          cancelText={t('common.action.cancel')}
           onCancel={() => setConfirmation(null)}
           onConfirm={() => void execute(confirmation.form.id, confirmation.values, confirmation.key, confirmation.form)}
         />
