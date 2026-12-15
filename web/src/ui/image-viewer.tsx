@@ -24,6 +24,7 @@
  */
 import { type JSX, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconButton } from './toolkit.tsx';
+import { useI18n } from '../shared/i18n/index.ts';
 
 export interface ViewerImage {
   src: string;
@@ -96,6 +97,7 @@ export function ImageViewer({
   start: number;
   onClose(): void;
 }): JSX.Element {
+  const { t } = useI18n();
   const [index, setIndex] = useState(() => Math.max(0, Math.min(images.length - 1, start)));
   const [zoomed, setZoomed] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -350,7 +352,7 @@ export function ImageViewer({
     <dialog
       ref={dialog}
       className="image-viewer"
-      aria-label="图片查看"
+      aria-label={t('reader.image.viewer')}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -393,14 +395,14 @@ export function ImageViewer({
         ) : (
           <span />
         )}
-        <IconButton className="image-viewer-close" icon="close" label="关闭" onClick={onClose} />
+        <IconButton className="image-viewer-close" icon="close" label={t('common.action.close')} onClick={onClose} />
       </header>
       {images.length > 1 ? (
         <>
           <IconButton
             className="image-viewer-step"
             icon="chevron-left"
-            label="上一张"
+            label={t('reader.image.previous')}
             disabled={index === 0}
             onClick={() => {
               go(-1);
@@ -409,7 +411,7 @@ export function ImageViewer({
           <IconButton
             className="image-viewer-step image-viewer-next"
             icon="chevron-right"
-            label="下一张"
+            label={t('reader.image.next')}
             disabled={index === images.length - 1}
             onClick={() => {
               go(1);

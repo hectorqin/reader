@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import type { CompanionEntity, CompanionRelation } from './ai-companion.tsx';
+import { useI18n } from '../shared/i18n/index.ts';
 
 interface NodePos {
   id: string;
@@ -242,6 +243,7 @@ export function CharacterRelationshipGraph({
   relations: CompanionRelation[];
 }): JSX.Element | null {
   const initialNodes = useMemo(() => computeForceLayout(entities, relations), [entities, relations]);
+  const { t } = useI18n();
   const [nodes, setNodes] = useState<NodePos[]>(initialNodes);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -306,11 +308,11 @@ export function CharacterRelationshipGraph({
   return (
     <div className="ai-graph-shell">
       <div className="ai-graph-canvas-wrap">
-        <div className="ai-graph-controls" aria-label="图谱缩放控制">
+        <div className="ai-graph-controls" aria-label={t('reader.graph.controls')}>
           <button
             type="button"
             className="ai-graph-ctrl"
-            aria-label="放大图谱"
+            aria-label={t('reader.graph.zoomIn')}
             onClick={() => setZoom((z) => Math.min(2, Number((z + 0.2).toFixed(2))))}
           >
             +
@@ -318,7 +320,7 @@ export function CharacterRelationshipGraph({
           <button
             type="button"
             className="ai-graph-ctrl"
-            aria-label="缩小图谱"
+            aria-label={t('reader.graph.zoomOut')}
             onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.2).toFixed(2))))}
           >
             −
@@ -326,14 +328,14 @@ export function CharacterRelationshipGraph({
           <button
             type="button"
             className="ai-graph-ctrl"
-            aria-label="重置视图"
+            aria-label={t('reader.graph.resetView')}
             onClick={() => {
               setNodes(initialNodes);
               setSelectedId(null);
               setZoom(1);
             }}
           >
-            重置
+            {t('reader.graph.reset')}
           </button>
         </div>
 
@@ -342,7 +344,7 @@ export function CharacterRelationshipGraph({
           className="ai-graph-svg"
           viewBox={viewBox}
           role="img"
-          aria-label="人物关系图谱"
+          aria-label={t('reader.graph.label')}
           onPointerMove={(event) => {
             if (!dragging.current) return;
             const pt = clientToSvg(event.clientX, event.clientY);
@@ -518,31 +520,36 @@ export function CharacterRelationshipGraph({
             );
           })}
         </svg>
-        <p className="ai-graph-tip">点击人物聚焦关系 · 拖拽节点调整布局</p>
+        <p className="ai-graph-tip">{t('reader.graph.tip')}</p>
       </div>
 
       {selectedNode && (
         <div
           className="ai-companion-card is-focused"
           role="region"
-          aria-label={`人物详情：${selectedNode.entity.name}`}
+          aria-label={t('reader.graph.details', { name: selectedNode.entity.name })}
         >
           <div className="ai-companion-card-head">
             <strong>{selectedNode.entity.name}</strong>
             {selectedNode.entity.role && <span className="ai-companion-badge">{selectedNode.entity.role}</span>}
             <span className="ai-companion-meta">
-              首见第 {selectedNode.entity.firstSeenSeq + 1} 章 · 出现 {selectedNode.entity.mentions} 章
+              {t('reader.graph.seen', {
+                first: selectedNode.entity.firstSeenSeq + 1,
+                mentions: selectedNode.entity.mentions,
+              })}
             </span>
           </div>
           {selectedNode.entity.aliases.length > 0 && (
-            <p className="ai-companion-sub">别名：{selectedNode.entity.aliases.join(' / ')}</p>
+            <p className="ai-companion-sub">
+              {t('reader.companion.aliases', { aliases: selectedNode.entity.aliases.join(' / ') })}
+            </p>
           )}
-          <p className="ai-companion-body">{selectedNode.entity.note || '已出场'}</p>
+          <p className="ai-companion-body">{selectedNode.entity.note || t('reader.companion.appeared')}</p>
           {selectedRelations.length > 0 && (
             <div className="ai-companion-rel-list">
               {selectedRelations.map((rel, idx) => (
                 <span className="ai-companion-rel-chip" key={idx}>
-                  {rel.from} → {rel.to}：{rel.label}
+                  {t('reader.graph.relation', { from: rel.from, to: rel.to, label: rel.label })}
                 </span>
               ))}
             </div>

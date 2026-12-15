@@ -33,6 +33,7 @@ import { TtsEngine } from './tts.ts';
 import { HttpTtsEngine } from './tts-http.ts';
 import type { SpokenChunk } from './tts-text.ts';
 import type { NativeSpeechBridge } from '../android-bridge.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * The one interface the reader screen uses.
@@ -107,11 +108,17 @@ export function speechAvailability(input: {
   return available;
 }
 
-/** Human labels, so the settings panel does not inline a switch. */
+/** Human labels, so the settings panel does not inline a switch (read in the current interface language). */
 export const SPEECH_ENGINE_LABELS: Record<Exclude<SpeechEngineKind, 'auto'>, string> = {
-  native: '系统语音（原生）',
-  system: '系统语音（浏览器）',
-  http: 'HTTP 朗读',
+  get native() {
+    return t('reader.tts.engine.native');
+  },
+  get system() {
+    return t('reader.tts.engine.system');
+  },
+  get http() {
+    return t('reader.tts.engine.http');
+  },
 };
 
 export interface SpeechFactoryOptions {
@@ -392,7 +399,7 @@ class NativeTtsEngine implements SpeechEngine {
     const loaded = await this.loadQueue(from);
     if (loaded.chunks.length === 0) {
       this.state = 'idle';
-      this.error = '这一章没有可朗读的文字';
+      this.error = t('reader.tts.chapterEmpty');
       this.emit();
       return;
     }
@@ -523,7 +530,7 @@ class NativeTtsEngine implements SpeechEngine {
         this.watchdog = null;
         if (generation !== this.generation || !this.awaitingReady || this.state !== 'playing') return;
         this.awaitingReady = false;
-        this.fail('系统语音引擎初始化超时，请稍后重试');
+        this.fail(t('reader.tts.nativeInitTimeout'));
       }, 15000);
       this.bridge.init();
       return;
@@ -542,7 +549,7 @@ class NativeTtsEngine implements SpeechEngine {
       this.bridge.speak(chunk.text, this.utteranceId);
     } catch (err) {
       this.speaking = false;
-      this.fail(err instanceof Error ? err.message : '原生朗读失败');
+      this.fail(err instanceof Error ? err.message : t('reader.tts.nativeFailed'));
       return;
     }
 
@@ -597,7 +604,7 @@ class NativeTtsEngine implements SpeechEngine {
       case 'error':
         this.speaking = false;
         this.clearWatchdog();
-        this.fail(event.message || '原生朗读失败');
+        this.fail(event.message || t('reader.tts.nativeFailed'));
         break;
       default:
         break;

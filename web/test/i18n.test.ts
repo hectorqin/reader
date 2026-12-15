@@ -348,7 +348,6 @@ const PENDING_I18N_FILES = [
   'features/media/services/preferences.ts',
   'features/media/services/restore-playback.ts',
   'features/media/services/subtitle-format.ts',
-  'features/reader/pages/ReaderPage.tsx',
   'features/sources/components/PluginManager.tsx',
   'features/sources/components/SourceBookDetailSheet.tsx',
   'features/sources/components/SourceExplore.tsx',
@@ -358,47 +357,19 @@ const PENDING_I18N_FILES = [
   'features/sources/pages/SourceEditorPage.tsx',
   'features/sources/pages/SourceExtensionPage.tsx',
   'features/sources/pages/SourcesPage.tsx',
-  'formats/comic.ts',
-  'formats/epub.ts',
-  'formats/index.ts',
-  'formats/pdf-regions.ts',
-  'formats/pdf-renderer.ts',
-  'formats/pdf.ts',
-  'formats/text-encoding.ts',
-  'formats/txt.ts',
-  'render/speech.ts',
-  'render/tts-http.ts',
-  'render/tts-text.ts',
-  'render/tts.ts',
-  'ui/ai-assist.tsx',
-  'ui/ai-companion.tsx',
   'ui/ai-usage-panel.tsx',
-  'ui/annotation-popover.tsx',
-  'ui/book-metadata-sheet.tsx',
   'ui/business-settings.tsx',
   'ui/catalog-feedback.tsx',
-  'ui/change-cover-sheet.tsx',
-  'ui/character-graph.tsx',
   'ui/dialog.tsx',
-  'ui/image-viewer.tsx',
-  'ui/lazy-cover.tsx',
   'ui/mcp-access.tsx',
   'ui/notifications.ts',
   'ui/opds-access.tsx',
   'ui/pager.tsx',
-  'ui/reader-chrome.tsx',
-  'ui/reader-indicators.tsx',
-  'ui/reader-screen.tsx',
-  'ui/reader-view.ts',
-  'ui/reading-tools.tsx',
   'ui/searchable-select.tsx',
   'ui/select.tsx',
-  'ui/shadow.ts',
   'ui/sheet.tsx',
-  'ui/shelf-membership.ts',
   'ui/shelf-settings.tsx',
   'ui/system-settings.tsx',
-  'ui/tap-zones.ts',
   'ui/toolkit.tsx',
 ];
 
@@ -407,7 +378,21 @@ const PENDING_I18N_FILES = [
  * (volume and chapter headings, CJK punctuation), not interface wording. Chinese in
  * their strings is still refused.
  */
-const TEXT_PATTERN_FILES = ['formats/segments.ts', 'ui/footnote.ts'];
+const TEXT_PATTERN_FILES = [
+  'formats/segments.ts',
+  'formats/txt.ts',
+  'render/tts-text.ts',
+  'ui/book-metadata-sheet.tsx',
+  'ui/footnote.ts',
+];
+
+/**
+ * Files whose Chinese strings are data, not wording: the character-frequency tables
+ * encoding detection scores a decode against. `formats/text-encoding.ts` must stay
+ * byte-identical to the server's copy (checked by server/test/text-encoding.test.ts),
+ * so it keeps its tables as they are.
+ */
+const TEXT_DATA_FILES = ['formats/text-encoding.ts'];
 
 describe('no bare Chinese in web/src', () => {
   const root = join(process.cwd(), 'src');
@@ -418,7 +403,7 @@ describe('no bare Chinese in web/src', () => {
     const offenders = files.flatMap((file) => {
       const hits = scans.get(file)!;
       const lines = [
-        ...(PENDING_I18N_FILES.includes(file) ? [] : hits.text),
+        ...(PENDING_I18N_FILES.includes(file) || TEXT_DATA_FILES.includes(file) ? [] : hits.text),
         ...(PENDING_I18N_FILES.includes(file) || TEXT_PATTERN_FILES.includes(file) ? [] : hits.pattern),
       ];
       return lines.length ? [`${file}:${lines.sort((a, b) => a - b).join(',')}`] : [];
@@ -431,6 +416,8 @@ describe('no bare Chinese in web/src', () => {
     expect(done, 'remove these from PENDING_I18N_FILES').toEqual([]);
     const plain = TEXT_PATTERN_FILES.filter((file) => !scans.has(file) || scans.get(file)!.pattern.length === 0);
     expect(plain, 'remove these from TEXT_PATTERN_FILES').toEqual([]);
+    const data = TEXT_DATA_FILES.filter((file) => !scans.has(file) || scans.get(file)!.text.length === 0);
+    expect(data, 'remove these from TEXT_DATA_FILES').toEqual([]);
     expect(new Set(PENDING_I18N_FILES).size).toBe(PENDING_I18N_FILES.length);
   });
 });

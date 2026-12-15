@@ -1,3 +1,5 @@
+import { t } from '../shared/i18n/index.ts';
+import { LocalizedError } from './localized-error.ts';
 import { detectFormat } from './detect.ts';
 import { loadEpub } from './epub.ts';
 import { loadTxt, type TxtOptions } from './txt.ts';
@@ -47,10 +49,10 @@ export async function loadBook(ctx: LoadContext, options: LoadOptions = {}): Pro
       const result = loadTxt(ctx, options);
       const notes: string[] = [];
       if (result.encodingGuessed) {
-        notes.push(`按 ${result.encoding} 解码（文件未声明编码，若显示乱码可在设置中切换）`);
+        notes.push(t('reader.format.txtEncodingGuessed', { encoding: result.encoding }));
       }
       if (result.chapterCount === 0) {
-        notes.push('未识别到章节标记，已按长度分段');
+        notes.push(t('reader.format.txtNoChapters'));
       }
       return { doc: result.doc, notes };
     }
@@ -58,7 +60,7 @@ export async function loadBook(ctx: LoadContext, options: LoadOptions = {}): Pro
       return { doc: await loadCbz(ctx), notes: [] };
     case 'comic-dir': {
       if (!options.comicPages || options.comicPages.length === 0) {
-        throw new Error('漫画目录中没有可用图片');
+        throw new LocalizedError(() => t('reader.format.comicNoImages'));
       }
       const resolve = options.resolvePage ?? (async () => new Uint8Array());
       return { doc: await loadComicDirectory(options.comicPages, resolve), notes: [] };
@@ -66,7 +68,9 @@ export async function loadBook(ctx: LoadContext, options: LoadOptions = {}): Pro
     case 'pdf':
       return { doc: await loadPdf(ctx.bytes), notes: [] };
     default:
-      throw new Error(`不支持的格式：${ctx.fileName || '未知文件'}`);
+      throw new LocalizedError(() =>
+        t('reader.format.unsupported', { name: ctx.fileName || t('reader.format.unknownFile') }),
+      );
   }
 }
 

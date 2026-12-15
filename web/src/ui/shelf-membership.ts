@@ -23,6 +23,7 @@
  */
 
 import type { ShelfAction } from '../api/types.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /**
  * The two directions, as the reader's words.
@@ -33,10 +34,18 @@ import type { ShelfAction } from '../api/types.ts';
  * shelf's card menu cannot call one action two things.
  */
 export const SHELF_ACTION_LABELS: Record<ShelfAction, string> = {
-  add: '加入书架',
-  remove: '从书架拿掉',
-  hide: '从书架拿掉',
-  unhide: '加入书架',
+  get add() {
+    return t('reader.shelf.add');
+  },
+  get remove() {
+    return t('reader.shelf.remove');
+  },
+  get hide() {
+    return t('reader.shelf.remove');
+  },
+  get unhide() {
+    return t('reader.shelf.add');
+  },
 };
 
 /**
@@ -56,8 +65,8 @@ export function describeShelfAction(
   const applied = result.applied ?? 0;
   const failed = result.failed ?? [];
   if (applied === 0 && failed.length > 0) {
-    return `${label}失败：${failed.length} 项不是书库里的书`;
+    return t('reader.shelf.failedNotBooks', { action: label, count: failed.length });
   }
-  const skipped = failed.length > 0 ? `，跳过 ${failed.length} 项` : '';
-  return `${label} ${applied} 本${skipped}`;
+  const done = t('reader.shelf.applied', { action: label, count: applied });
+  return failed.length > 0 ? t('reader.shelf.appliedSkipped', { done, count: failed.length }) : done;
 }

@@ -2,16 +2,17 @@ import { type JSX, useEffect, useRef, useState } from 'react';
 import { Sheet } from './sheet.tsx';
 import { Button } from './toolkit.tsx';
 import { CharacterRelationshipGraph } from './character-graph.tsx';
+import { formatApiError, useI18n, type MessageKey } from '../shared/i18n/index.ts';
 
 export type CompanionEntityCategory = 'character' | 'item' | 'place' | 'organization' | 'term';
 
-const CATEGORY_LABELS: Record<CompanionEntityCategory, string> = {
-  character: '人物',
-  item: '物品',
-  place: '地点',
-  organization: '势力',
-  term: '术语',
-};
+const CATEGORY_LABELS = {
+  character: 'reader.companion.category.character',
+  item: 'reader.companion.category.item',
+  place: 'reader.companion.category.place',
+  organization: 'reader.companion.category.organization',
+  term: 'reader.companion.category.term',
+} as const satisfies Record<CompanionEntityCategory, MessageKey>;
 
 const CATEGORY_ORDER: readonly CompanionEntityCategory[] = ['character', 'item', 'place', 'organization', 'term'];
 
@@ -64,39 +65,42 @@ export function GlossaryEntrySheet({
   onOpenCompanion?(): void;
   onClose(): void;
 }): JSX.Element {
+  const { t } = useI18n();
   return (
     <Sheet
-      title={`${CATEGORY_LABELS[entity.category]} · ${entity.name}`}
+      title={t('reader.companion.entryTitle', { category: t(CATEGORY_LABELS[entity.category]), name: entity.name })}
       size="compact"
       className="ai-assist-sheet"
       onClose={onClose}
-      footer={onOpenCompanion ? <Button onClick={onOpenCompanion}>查看完整 AI 伴读</Button> : undefined}
+      footer={onOpenCompanion ? <Button onClick={onOpenCompanion}>{t('reader.companion.openFull')}</Button> : undefined}
     >
       <div className="ai-assist">
         <p className="ai-assist-hint">
-          防剧透词典（截至第 {uptoSeq + 1} 章） · 首见第 {entity.firstSeenSeq + 1} 章 · 共出现 {entity.mentions} 章
+          {t('reader.companion.entryMeta', {
+            upto: uptoSeq + 1,
+            first: entity.firstSeenSeq + 1,
+            mentions: entity.mentions,
+          })}
         </p>
         {entity.aliases.length > 0 && (
           <p>
-            <strong>别名 / 简称：</strong>
-            {entity.aliases.join('、')}
+            <strong>{t('reader.companion.aliasesLabel')}</strong>
+            {entity.aliases.join(t('reader.companion.listSeparator'))}
           </p>
         )}
         {entity.role && (
           <p>
-            <strong>定位 / 属性：</strong>
+            <strong>{t('reader.companion.roleLabel')}</strong>
             {entity.role}
           </p>
         )}
-        <p>{entity.note || '已出场'}</p>
+        <p>{entity.note || t('reader.companion.appeared')}</p>
         {entity.timeline.length > 1 && (
           <div>
-            <strong>已读章节轨迹</strong>
+            <strong>{t('reader.companion.timelineTitle')}</strong>
             <ul>
               {entity.timeline.map((item, idx) => (
-                <li key={idx}>
-                  第 {item.seq + 1} 章：{item.note}
-                </li>
+                <li key={idx}>{t('reader.companion.timelineItem', { chapter: item.seq + 1, note: item.note })}</li>
               ))}
             </ul>
           </div>
@@ -123,6 +127,7 @@ export function AiCompanionSheet({
   onLoaded?(data: CompanionData): void;
   onClose(): void;
 }): JSX.Element {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'recap' | 'graph' | 'glossary'>('recap');
   const [category, setCategory] = useState<'all' | CompanionEntityCategory>('all');
   const [query, setQuery] = useState('');
@@ -147,7 +152,7 @@ export function AiCompanionSheet({
         }
       })
       .catch((failure: unknown) => {
-        if (live) setError(failure instanceof Error ? failure.message : 'AI 伴读加载失败');
+        if (live) setError(failure instanceof Error ? formatApiError(failure) : t('reader.companion.loadFailed'));
       })
       .finally(() => {
         if (live) setBusy(false);
@@ -183,7 +188,7 @@ export function AiCompanionSheet({
       }
     } catch (failure: unknown) {
       if (mountedRef.current) {
-        setError(failure instanceof Error ? failure.message : '补提更早章节失败');
+        setError(failure instanceof Error ? formatApiError(failure) : t('reader.companion.backfillFailed'));
       }
     } finally {
       if (mountedRef.current) setBackfillMode('idle');
@@ -221,15 +226,18 @@ export function AiCompanionSheet({
   });
 
   return (
-    <Sheet title="防剧透 AI 伴读" className="ai-assist-sheet" onClose={onClose}>
+    <Sheet title={t('reader.companion.title')} className="ai-assist-sheet" onClose={onClose}>
       <div className="ai-assist">
         {data && (
           <p className="ai-assist-hint">
-            防剧透边界：截至第 {data.uptoSeq + 1} 章{data.chapterTitle ? `（${data.chapterTitle}）` : ''} · 已缓存{' '}
-            {data.coveredChapters}/{data.uptoSeq + 1} 章记忆（自动复用缓存，绝不剧透未读章节）。
+            {t('reader.companion.boundary', {
+              upto: data.uptoSeq + 1,
+              chapter: data.chapterTitle ? t('reader.companion.boundaryChapter', { title: data.chapterTitle }) : '',
+              covered: data.coveredChapters,
+            })}
           </p>
         )}
-        <div className="ai-companion-tabs" role="tablist" aria-label="AI 伴读视图">
+        <div className="ai-companion-tabs" role="tablist" aria-label={t('reader.companion.views')}>
           <button
             type="button"
             role="tab"
@@ -237,7 +245,7 @@ export function AiCompanionSheet({
             aria-selected={tab === 'recap'}
             onClick={() => setTab('recap')}
           >
-            前情提要
+            {t('reader.companion.tab.recap')}
           </button>
           <button
             type="button"
@@ -246,7 +254,7 @@ export function AiCompanionSheet({
             aria-selected={tab === 'graph'}
             onClick={() => setTab('graph')}
           >
-            人物图谱
+            {t('reader.companion.tab.graph')}
           </button>
           <button
             type="button"
@@ -255,25 +263,28 @@ export function AiCompanionSheet({
             aria-selected={tab === 'glossary'}
             onClick={() => setTab('glossary')}
           >
-            书内词典{data ? ` (${data.entities.length})` : ''}
+            {t('reader.companion.tab.glossary')}
+            {data ? ` (${data.entities.length})` : ''}
           </button>
         </div>
         {(canBackfill || backfillMode === 'all') && (
           <div className="ai-companion-toolbar">
             {backfillMode === 'all' ? (
-              <Button onClick={stopBackfill}>停止补全（已缓存 {data?.coveredChapters ?? 0} 章）</Button>
+              <Button onClick={stopBackfill}>
+                {t('reader.companion.stopBackfill', { count: data?.coveredChapters ?? 0 })}
+              </Button>
             ) : (
               <>
                 <Button disabled={busy || backfilling} onClick={() => void runBackfill('single')}>
                   {backfilling
-                    ? '正在按批补提…'
+                    ? t('reader.companion.backfilling')
                     : remainingUncached <= BACKFILL_BATCH
-                      ? `补提剩余 ${remainingUncached} 章`
-                      : `补提 ${BACKFILL_BATCH} 章`}
+                      ? t('reader.companion.backfillRest', { count: remainingUncached })
+                      : t('reader.companion.backfillBatch', { count: BACKFILL_BATCH })}
                 </Button>
                 {remainingUncached > BACKFILL_BATCH && (
                   <Button disabled={busy || backfilling} onClick={() => void runBackfill('all')}>
-                    一键补全（剩余 {remainingUncached} 章）
+                    {t('reader.companion.backfillAll', { count: remainingUncached })}
                   </Button>
                 )}
               </>
@@ -283,10 +294,14 @@ export function AiCompanionSheet({
         {(busy || backfilling) && (
           <p className="ai-assist-status" role="status">
             {backfillMode === 'all' && data
-              ? `正在一键分批补全更早未缓存章节（已缓存 ${data.coveredChapters}/${data.uptoSeq + 1} 章，剩余 ${remainingUncached} 章）…`
+              ? t('reader.companion.backfillingAll', {
+                  covered: data.coveredChapters,
+                  upto: data.uptoSeq + 1,
+                  count: remainingUncached,
+                })
               : backfilling
-                ? '正在按批补提更早未缓存章节，已缓存章节自动复用…'
-                : '正在按已读进度提取与汇总（绝不读取未读章节）…'}
+                ? t('reader.companion.backfillingBatch')
+                : t('reader.companion.extracting')}
           </p>
         )}
         {error && (
@@ -296,11 +311,11 @@ export function AiCompanionSheet({
         )}
         {data && tab === 'recap' && (
           <article className="ai-assist-answer" aria-live="polite">
-            <p>{data.recap || '当前进度范围内暂无可汇总的章节文本。'}</p>
+            <p>{data.recap || t('reader.companion.recapEmpty')}</p>
             {data.openThreads.length > 0 && (
               <div className="ai-companion-card">
                 <div className="ai-companion-card-head">
-                  <strong>当前未解伏笔</strong>
+                  <strong>{t('reader.companion.openThreads')}</strong>
                 </div>
                 <ul className="ai-companion-threads">
                   {data.openThreads.map((thread, index) => (
@@ -326,24 +341,28 @@ export function AiCompanionSheet({
                     </div>
                     <p className="ai-companion-meta">
                       {rel.history.length > 1
-                        ? `关系演变：${rel.history.map((h) => `第 ${h.seq + 1} 章 ${h.label}`).join(' → ')}`
-                        : `首次揭示于第 ${rel.firstSeenSeq + 1} 章`}
+                        ? t('reader.companion.relationHistory', {
+                            history: rel.history
+                              .map((h) => t('reader.companion.chapterStep', { chapter: h.seq + 1, text: h.label }))
+                              .join(' → '),
+                          })
+                        : t('reader.companion.relationFirst', { chapter: rel.firstSeenSeq + 1 })}
                     </p>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="ai-assist-hint">截至当前进度暂未提取到人物关系连线。</p>
+              <p className="ai-assist-hint">{t('reader.companion.noRelations')}</p>
             )}
           </div>
         )}
         {data && tab === 'glossary' && (
           <div className="ai-assist">
             <label className="sheet-field">
-              <span>搜索人物、物品、地点、势力或术语</span>
+              <span>{t('reader.companion.searchLabel')}</span>
               <input
                 value={query}
-                placeholder="输入名称、别名或关键词…"
+                placeholder={t('reader.companion.searchPlaceholder')}
                 onInput={(event) => setQuery(event.currentTarget.value)}
               />
             </label>
@@ -353,7 +372,7 @@ export function AiCompanionSheet({
                 className={category === 'all' ? 'ai-glossary-pill is-active' : 'ai-glossary-pill'}
                 onClick={() => setCategory('all')}
               >
-                全部 ({data.entities.length})
+                {t('reader.companion.all')} ({data.entities.length})
               </button>
               {CATEGORY_ORDER.map((cat) => (
                 <button
@@ -362,7 +381,7 @@ export function AiCompanionSheet({
                   className={category === cat ? 'ai-glossary-pill is-active' : 'ai-glossary-pill'}
                   onClick={() => setCategory(cat)}
                 >
-                  {CATEGORY_LABELS[cat]} ({counts[cat]})
+                  {t(CATEGORY_LABELS[cat])} ({counts[cat]})
                 </button>
               ))}
             </div>
@@ -372,28 +391,36 @@ export function AiCompanionSheet({
                   <div className="ai-companion-card" key={`${entity.category}:${entity.name}`}>
                     <div className="ai-companion-card-head">
                       <span className="ai-companion-badge" data-category={entity.category}>
-                        {CATEGORY_LABELS[entity.category]}
+                        {t(CATEGORY_LABELS[entity.category])}
                       </span>
                       <strong>{entity.name}</strong>
                       {entity.role && <span className="ai-companion-meta">{entity.role}</span>}
                     </div>
                     {entity.aliases.length > 0 && (
-                      <p className="ai-companion-sub">别名：{entity.aliases.join(' / ')}</p>
+                      <p className="ai-companion-sub">
+                        {t('reader.companion.aliases', { aliases: entity.aliases.join(' / ') })}
+                      </p>
                     )}
-                    <p className="ai-companion-body">{entity.note || '已出场'}</p>
+                    <p className="ai-companion-body">{entity.note || t('reader.companion.appeared')}</p>
                     <p className="ai-companion-meta">
-                      首见第 {entity.firstSeenSeq + 1} 章 · 共出现 {entity.mentions} 章
+                      {t('reader.companion.seen', { first: entity.firstSeenSeq + 1, mentions: entity.mentions })}
                     </p>
                     {entity.timeline.length > 1 && (
                       <p className="ai-companion-timeline">
-                        轨迹：{entity.timeline.map((t) => `第 ${t.seq + 1} 章 ${t.note}`).join(' → ')}
+                        {t('reader.companion.track', {
+                          track: entity.timeline
+                            .map((step) =>
+                              t('reader.companion.chapterStep', { chapter: step.seq + 1, text: step.note }),
+                            )
+                            .join(' → '),
+                        })}
                       </p>
                     )}
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="ai-assist-hint">当前筛选条件下暂无词条。</p>
+              <p className="ai-assist-hint">{t('reader.companion.noEntries')}</p>
             )}
           </div>
         )}

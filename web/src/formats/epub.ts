@@ -1,3 +1,5 @@
+import { t } from '../shared/i18n/index.ts';
+import { LocalizedError } from './localized-error.ts';
 import { parseNavigation } from './navigation.ts';
 import { BookArchive, dirnameOf, extensionOf, resolveHref } from './zip.ts';
 import type { BookDoc, LoadContext, Resource, Section, TocEntry } from './types.ts';
@@ -260,9 +262,9 @@ async function readPackage(archive: BookArchive): Promise<Package> {
     const candidates = archive.names().filter((name) => name.toLowerCase().endsWith('.opf'));
     opfPath = candidates.sort((a, b) => a.length - b.length)[0] ?? '';
   }
-  if (!opfPath) throw new Error('EPUB 缺少 OPF 包文档');
+  if (!opfPath) throw new LocalizedError(() => t('reader.format.epubNoOpf'));
   const opf = await archive.text(opfPath);
-  if (!opf) throw new Error(`EPUB 找不到 ${opfPath}`);
+  if (!opf) throw new LocalizedError(() => t('reader.format.epubMissingFile', { path: opfPath }));
 
   const baseDir = dirnameOf(opfPath);
   const version = /version\s*=\s*"([^"]+)"/i.exec(opf)?.[1] ?? '2.0';

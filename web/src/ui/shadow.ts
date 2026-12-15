@@ -224,7 +224,7 @@ const FLOW_STYLESHEET = `
  * padding on each side: a 438px box inside a 390px scroller, so the column is 48px
  * wider than the page it is paginated into and the next column bleeds into the page
  * margin. The reader sees the first characters of the next page down the right edge
- * of the current one, which is the reported "左右翻页的样式不对" as much as the
+ * of the current one, which is the reported "the page-turn style is wrong" as much as the
  * animation is.
  *
  * Declared on the host as well as on its descendants, because the book's own markup
@@ -279,7 +279,7 @@ const FLOW_STYLESHEET = `
  * distance is clientWidth - 2M, so the page the reader is looking at is
  * clientWidth wide while a page *step* is clientWidth - 2M — and the M px at the
  * right edge of every page are the first characters of the next one. That is the
- * bleed the reader photographed down the right edge ("左右翻页的样式不对"), and it is
+ * bleed the reader photographed down the right edge ("the page-turn style is wrong"), and it is
  * a geometry bug rather than an animation one.
  *
  * Setting the gap to *both* margins makes the two agree: a step is
@@ -384,7 +384,7 @@ const FLOW_STYLESHEET = `
  * A page turn moves a page's worth of text, not a few pixels of wobble.
  *
  * The old keyframes translated by 8px and dropped the opacity to 0.4, and that is
- * what the report — "左右翻页的样式不对" — is looking at. Eight pixels on a 390px
+ * what the report — "the page-turn style is wrong" — is looking at. Eight pixels on a 390px
  * screen is 2% of a page: it reads as the text twitching rather than as a page
  * being turned, and the 0.4 opacity makes the *whole* page flash grey on every
  * turn, which is worse in a night theme than no animation at all.
@@ -421,7 +421,7 @@ const FLOW_STYLESHEET = `
 }
 /*
  * The fade stays subtle on purpose: it is the *no-motion* alternative, and a deep
- * fade on a settings choice called "淡入" is a second, louder animation. The pair
+ * fade on a settings choice called "Fade" is a second, louder animation. The pair
  * is asymmetric with the slide for that reason, not by oversight.
  */
 @keyframes fade-next {

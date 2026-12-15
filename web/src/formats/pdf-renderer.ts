@@ -3,6 +3,8 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import textLayerStyles from 'pdfjs-dist/web/pdf_viewer.css?inline';
 import type { PdfRenderer, PdfSource } from './types.ts';
+import { t } from '../shared/i18n/index.ts';
+import { LocalizedError } from './localized-error.ts';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -128,7 +130,7 @@ export async function openPdf(
           canvas.height = 0;
         }
         canvas = document.createElement('canvas');
-        canvas.setAttribute('aria-label', `第 ${pageNumber} 页`);
+        canvas.setAttribute('aria-label', t('reader.page.label', { page: pageNumber }));
         canvas.width = Math.ceil(viewport.width * outputScale);
         canvas.height = Math.ceil(viewport.height * outputScale);
         canvas.style.width = `${viewport.width}px`;
@@ -158,7 +160,7 @@ export async function openPdf(
         frame = requestAnimationFrame(() => {
           void draw().catch((error) => {
             if (active === generation && error?.name !== 'RenderingCancelledException')
-              container.textContent = 'PDF 页面渲染失败，请重新打开';
+              container.textContent = t('reader.pdf.renderFailed');
           });
         });
       });
@@ -201,7 +203,7 @@ export async function openPdf(
       }
       const blob = await new Promise<Blob | null>((resolve) => area.toBlob(resolve, 'image/png'));
       area.width = area.height = 0;
-      if (!blob) throw new Error('无法生成图片');
+      if (!blob) throw new LocalizedError(() => t('reader.pdf.imageFailed'));
       return blob;
     },
     async outline() {

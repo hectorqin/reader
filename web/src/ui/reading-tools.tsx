@@ -20,6 +20,9 @@ import {
 import { ApiError } from '../api/errors.ts';
 import { newId } from '../core/id.ts';
 import { FloatingNotice } from './floating-notice.tsx';
+import { formatApiError, useI18n, type MessageKey } from '../shared/i18n/index.ts';
+import { LocalizedError } from '../formats/localized-error.ts';
+import { TXT_HEADING_PRESETS } from '../formats/txt.ts';
 
 export interface SearchSection {
   id: string;
@@ -52,7 +55,16 @@ export interface ReadingToolsProps {
   stopPreview(): void;
 }
 
+type SearchMode = 'server' | 'layout' | 'pdf' | 'offline';
+const SEARCH_MODE_LABELS = {
+  server: 'reader.tools.search.mode.server',
+  layout: 'reader.tools.search.mode.layout',
+  pdf: 'reader.tools.search.mode.pdf',
+  offline: 'reader.tools.search.mode.offline',
+} as const satisfies Record<SearchMode, MessageKey>;
+
 export function ReadingTools(props: ReadingToolsProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'search' | 'notes' | 'offline' | 'speech' | 'edit'>(
     props.selection ? 'notes' : 'search',
   );
@@ -60,7 +72,7 @@ export function ReadingTools(props: ReadingToolsProps) {
     [hits, setHits] = useState<SearchHit[]>([]);
   const [scanned, setScanned] = useState(0),
     [searching, setSearching] = useState(false);
-  const [searchMode, setSearchMode] = useState('服务端搜索'),
+  const [searchMode, setSearchMode] = useState<SearchMode>('server'),
     [searchTotal, setSearchTotal] = useState(0);
   const [searchFailures, setSearchFailures] = useState<Array<{ title: string; code: string }>>([]);
   const [message, setMessage] = useState('');
@@ -127,7 +139,7 @@ export function ReadingTools(props: ReadingToolsProps) {
     } catch (error) {
       if (alive.current) {
         setMessageError(true);
-        setMessage(error instanceof Error ? error.message : '操作失败');
+        setMessage(error instanceof Error ? formatApiError(error) : t('reader.actionFailed'));
       }
     }
   }
@@ -159,7 +171,7 @@ export function ReadingTools(props: ReadingToolsProps) {
     setMessageError(false);
     setSearchFailures([]);
     setSearchTotal(0);
-    setSearchMode('服务端搜索');
+    setSearchMode('server');
     const found: SearchHit[] = [];
     let count = 0;
     try {
@@ -178,7 +190,7 @@ export function ReadingTools(props: ReadingToolsProps) {
             setSearchFailures([...failed]);
           }
           if (page.limited || found.length >= 200) {
-            setMessage('已显示前 200 个命中，请缩小关键词范围');
+            setMessage(t('reader.tools.search.limited', { count: 200 }));
             break;
           }
           cursor = page.nextCursor;
@@ -196,11 +208,7 @@ export function ReadingTools(props: ReadingToolsProps) {
         setSearchFailures([]);
         setSearchTotal(0);
         setSearchMode(
-          error.code === 'SEARCH_LOCAL_LAYOUT'
-            ? '本地搜索（自定义目录）'
-            : error.code === 'SEARCH_LOCAL_PDF'
-              ? '逐页搜索（PDF 原版页面）'
-              : '离线搜索（仅已缓存内容）',
+          error.code === 'SEARCH_LOCAL_LAYOUT' ? 'layout' : error.code === 'SEARCH_LOCAL_PDF' ? 'pdf' : 'offline',
         );
       }
       for await (const section of props.sections(run.signal)) {
@@ -211,14 +219,14 @@ export function ReadingTools(props: ReadingToolsProps) {
           setScanned(++count);
         }
         if (found.length >= 200) {
-          setMessage('已显示前 200 个命中，请缩小关键词范围');
+          setMessage(t('reader.tools.search.limited', { count: 200 }));
           break;
         }
       }
     } catch (error) {
       if (!run.signal.aborted && alive.current) {
         setMessageError(true);
-        setMessage(error instanceof Error ? error.message : '搜索失败，已有结果保留');
+        setMessage(error instanceof Error ? formatApiError(error) : t('reader.tools.search.failed'));
       }
     } finally {
       if (searchRun.current === run && alive.current) setSearching(false);
@@ -226,7 +234,7 @@ export function ReadingTools(props: ReadingToolsProps) {
   }
   async function saveNote(bookmark = false) {
     const selected = props.selection;
-    if (!bookmark && !editing && !selected) throw new Error('先在正文选择文字，再打开阅读工具');
+    if (!bookmark && !editing && !selected) throw new LocalizedError(() => t('reader.tools.notes.selectFirst'));
     const note: Note =
       editing && !bookmark
         ? {
@@ -257,19 +265,19 @@ export function ReadingTools(props: ReadingToolsProps) {
     }
     setNoteFilter(bookmark ? 'bookmark' : 'all');
     props.onNotes();
-    setMessage(bookmark ? '已添加当前位置书签' : '笔记已保存');
+    setMessage(bookmark ? t('reader.tools.notes.bookmarked') : t('reader.tools.notes.saved'));
   }
   return (
-    <Sheet title="阅读工具" busy={saving} onClose={props.onClose}>
+    <Sheet title={t('reader.tools.title')} busy={saving} onClose={props.onClose}>
       <div className="reading-tools">
-        <nav className="reading-tool-tabs" aria-label="阅读工具分类">
+        <nav className="reading-tool-tabs" aria-label={t('reader.tools.tabs')}>
           {(
             [
-              ['search', '搜索', '书内搜索'],
-              ['notes', '笔记', '笔记'],
-              ['offline', '缓存', '离线缓存'],
-              ['speech', '朗读', '朗读检测'],
-              ['edit', '整理', '内容整理'],
+              ['search', t('reader.tools.tab.search'), t('reader.tools.search.title')],
+              ['notes', t('reader.tools.tab.notes'), t('reader.tools.tab.notes')],
+              ['offline', t('reader.tools.tab.offline'), t('reader.tools.offline.title')],
+              ['speech', t('reader.tools.tab.speech'), t('reader.tools.speech.title')],
+              ['edit', t('reader.tools.tab.edit'), t('reader.tools.edit.title')],
             ] as const
           ).map(([id, label, accessible]) => (
             <button
@@ -293,9 +301,9 @@ export function ReadingTools(props: ReadingToolsProps) {
           {deleteId && (
             <ConfirmSheet
               danger
-              title="删除笔记"
-              text="确定删除这条笔记或书签？"
-              confirmText="确认删除"
+              title={t('reader.tools.notes.deleteTitle')}
+              text={t('reader.tools.notes.deleteText')}
+              confirmText={t('reader.confirmDelete')}
               onCancel={() => setDeleteId('')}
               onConfirm={() => {
                 const id = deleteId;
@@ -312,10 +320,10 @@ export function ReadingTools(props: ReadingToolsProps) {
           {removeId && (
             <ConfirmSheet
               danger
-              title="清理缓存"
-              text="只删除此设备的书籍缓存，保留原书、进度和笔记。"
-              confirmText="确认清理"
-              cancelText="保留缓存"
+              title={t('reader.tools.offline.clear')}
+              text={t('reader.tools.offline.clearText')}
+              confirmText={t('reader.tools.offline.clearConfirm')}
+              cancelText={t('reader.tools.offline.keep')}
               onCancel={() => setRemoveId('')}
               onConfirm={() => {
                 const id = removeId;
@@ -329,8 +337,8 @@ export function ReadingTools(props: ReadingToolsProps) {
             />
           )}
           {tab === 'search' && (
-            <section aria-label="书内搜索">
-              <h3>书内搜索</h3>
+            <section aria-label={t('reader.tools.search.title')}>
+              <h3>{t('reader.tools.search.title')}</h3>
               <form
                 className="reading-tool-search"
                 onSubmit={(event) => {
@@ -339,16 +347,16 @@ export function ReadingTools(props: ReadingToolsProps) {
                 }}
               >
                 <label>
-                  关键词
+                  {t('reader.tools.search.keyword')}
                   <input
-                    placeholder="输入要查找的文字"
+                    placeholder={t('reader.tools.search.placeholder')}
                     value={query}
                     maxLength={200}
                     onInput={(event) => setQuery(event.currentTarget.value)}
                   />
                 </label>
                 <button className="button primary" disabled={searching || !query.trim()}>
-                  搜索全文
+                  {t('reader.tools.search.submit')}
                 </button>
               </form>
               {searching && (
@@ -359,16 +367,21 @@ export function ReadingTools(props: ReadingToolsProps) {
                     setSearching(false);
                   }}
                 >
-                  停止搜索
+                  {t('reader.tools.search.stop')}
                 </button>
               )}
               <p role="status">
-                {searchMode} · 已扫描 {scanned}
-                {searchTotal ? ` / ${searchTotal}` : ''} 章，找到 {hits.length} 处
+                {t('reader.tools.search.status', {
+                  mode: t(SEARCH_MODE_LABELS[searchMode]),
+                  scanned: searchTotal
+                    ? t('reader.tools.search.scannedOf', { scanned, count: searchTotal })
+                    : t('reader.tools.search.scanned', { count: scanned }),
+                  found: t('reader.tools.search.found', { count: hits.length }),
+                })}
               </p>
               {!!searchFailures.length && (
                 <details className="reading-tool-advanced">
-                  <summary>{searchFailures.length} 章读取失败，搜索结果可能不完整</summary>
+                  <summary>{t('reader.tools.search.failures', { count: searchFailures.length })}</summary>
                   <ul>
                     {searchFailures.map((failure, index) => (
                       <li key={index}>
@@ -388,7 +401,7 @@ export function ReadingTools(props: ReadingToolsProps) {
                   })
                 }
               >
-                返回原阅读位置
+                {t('reader.tools.search.back')}
               </button>
               <ol className="reading-tool-results">
                 {hits.map((hit, index) => (
@@ -411,51 +424,61 @@ export function ReadingTools(props: ReadingToolsProps) {
             </section>
           )}
           {tab === 'notes' && (
-            <section aria-label="笔记管理">
+            <section aria-label={t('reader.tools.notes.label')}>
               <div className="reading-tool-heading">
                 <h3>
-                  笔记与书签 <small>{notes.length}</small>
+                  {t('reader.tools.notes.title')} <small>{notes.length}</small>
                 </h3>
                 <button
                   className="button"
-                  aria-label={bookmarked ? '已添加当前位置书签' : '添加当前位置书签'}
+                  aria-label={bookmarked ? t('reader.tools.notes.bookmarked') : t('reader.tools.notes.bookmarkHere')}
                   disabled={saving || !props.locator || bookmarked}
                   onClick={() => void edit(() => saveNote(true))}
                 >
                   {bookmarked ? (
-                    '已加书签'
+                    t('reader.tools.notes.hasBookmark')
                   ) : (
                     <>
                       <Icon name="bookmark" size={16} />
-                      加书签
+                      {t('reader.tools.notes.addBookmark')}
                     </>
                   )}
                 </button>
               </div>
               {(editing || composing) && (
                 <div className="reading-note-editor" ref={editorRef}>
-                  <h4>{editing ? '编辑' + (editing.type === 'bookmark' ? '书签' : '笔记') : '记录所选文字'}</h4>
+                  <h4>
+                    {editing
+                      ? editing.type === 'bookmark'
+                        ? t('reader.tools.notes.editBookmark')
+                        : t('reader.tools.notes.editNote')
+                      : t('reader.tools.notes.recordSelection')}
+                  </h4>
                   <blockquote>{editing?.text ?? props.selection?.quote}</blockquote>
                   <label>
                     <span>
-                      批注 <small>可选</small>
+                      {t('reader.note.annotation')} <small>{t('reader.tools.notes.optional')}</small>
                     </span>
                     <textarea
-                      aria-label="批注"
+                      aria-label={t('reader.note.annotation')}
                       disabled={saving}
-                      placeholder={editing?.type === 'bookmark' ? '为这个位置添加备注' : '写下想法，或留空仅保存高亮'}
+                      placeholder={
+                        editing?.type === 'bookmark'
+                          ? t('reader.tools.notes.bookmarkPlaceholder')
+                          : t('reader.tools.notes.notePlaceholder')
+                      }
                       value={comment}
                       maxLength={4000}
                       onInput={(event) => setComment(event.currentTarget.value)}
                     />
                   </label>
                   {editing?.type !== 'bookmark' && (
-                    <div className="reading-note-colors" role="group" aria-label="高亮颜色">
-                      <span>高亮颜色</span>
+                    <div className="reading-note-colors" role="group" aria-label={t('reader.note.color')}>
+                      <span>{t('reader.note.color')}</span>
                       {[
-                        ['#ffd54f', '黄色'],
-                        ['#80cbc4', '绿色'],
-                        ['#ce93d8', '紫色'],
+                        ['#ffd54f', t('reader.note.yellow')],
+                        ['#80cbc4', t('reader.note.green')],
+                        ['#ce93d8', t('reader.note.purple')],
                       ].map(([value, label]) => (
                         <button
                           key={value}
@@ -481,27 +504,31 @@ export function ReadingTools(props: ReadingToolsProps) {
                         setComment('');
                       }}
                     >
-                      取消编辑
+                      {t('reader.tools.notes.cancelEdit')}
                     </button>
                     <button className="button primary" disabled={saving} onClick={() => void edit(() => saveNote())}>
-                      {editing ? '保存修改' : comment.trim() ? '保存批注' : '保存高亮'}
+                      {editing
+                        ? t('reader.tools.notes.saveChanges')
+                        : comment.trim()
+                          ? t('reader.note.saveAnnotation')
+                          : t('reader.tools.notes.saveHighlight')}
                     </button>
                   </div>
                 </div>
               )}
               {!editing && !composing && props.selection && (
                 <button className="button" onClick={() => setComposing(true)}>
-                  为所选文字添加笔记
+                  {t('reader.tools.notes.addForSelection')}
                 </button>
               )}
               {!editing && !composing && (
                 <>
-                  <div className="reading-note-filters" role="group" aria-label="笔记筛选">
+                  <div className="reading-note-filters" role="group" aria-label={t('reader.tools.notes.filter')}>
                     {(
                       [
-                        ['all', '全部'],
-                        ['bookmark', '书签'],
-                        ['annotation', '高亮与批注'],
+                        ['all', t('reader.companion.all')],
+                        ['bookmark', t('reader.note.bookmark')],
+                        ['annotation', t('reader.tools.notes.annotations')],
                       ] as const
                     ).map(([value, label]) => (
                       <button
@@ -531,10 +558,14 @@ export function ReadingTools(props: ReadingToolsProps) {
                           }
                         >
                           <span className="reading-note-kind">
-                            {note.type === 'bookmark' ? '书签' : note.type === 'highlight' ? '高亮' : '批注'}
-                            <span>跳转阅读 ›</span>
+                            {note.type === 'bookmark'
+                              ? t('reader.note.bookmark')
+                              : note.type === 'highlight'
+                                ? t('reader.note.highlight')
+                                : t('reader.note.annotation')}
+                            <span>{t('reader.tools.notes.jump')}</span>
                           </span>
-                          <strong>{note.text || '书签'}</strong>
+                          <strong>{note.text || t('reader.note.bookmark')}</strong>
                           {note.comment && <span className="reading-note-comment">{note.comment}</span>}
                         </button>
                         <div className="reading-note-actions">
@@ -547,10 +578,10 @@ export function ReadingTools(props: ReadingToolsProps) {
                               setColor(note.color || '#ffd54f');
                             }}
                           >
-                            编辑
+                            {t('reader.tools.notes.edit')}
                           </button>
                           <button type="button" disabled={saving} onClick={() => setDeleteId(note.id)}>
-                            删除笔记
+                            {t('reader.tools.notes.deleteTitle')}
                           </button>
                         </div>
                       </li>
@@ -560,19 +591,19 @@ export function ReadingTools(props: ReadingToolsProps) {
                     <div className="reading-tool-empty">
                       <strong>
                         {noteFilter === 'bookmark'
-                          ? '还没有书签'
+                          ? t('reader.tools.notes.emptyBookmarks')
                           : noteFilter === 'annotation'
-                            ? '还没有高亮或批注'
-                            : '还没有阅读记录'}
+                            ? t('reader.tools.notes.emptyAnnotations')
+                            : t('reader.tools.notes.empty')}
                       </strong>
                       <p>
-                        加书签，记住当前读到的位置。
+                        {t('reader.tools.notes.emptyHintBookmark')}
                         <br />
-                        在正文选中文字后，可添加高亮或批注。
+                        {t('reader.tools.notes.emptyHintSelect')}
                       </p>
                       {!props.selection && (
                         <button className="button" onClick={props.onClose}>
-                          返回正文
+                          {t('reader.tools.notes.backToText')}
                         </button>
                       )}
                     </div>
@@ -582,12 +613,12 @@ export function ReadingTools(props: ReadingToolsProps) {
             </section>
           )}
           {tab === 'offline' && (
-            <section aria-label="离线缓存管理">
-              <p>缓存保存在当前设备、当前账号。关闭此面板会暂停任务，已下载内容保留。</p>
+            <section aria-label={t('reader.tools.offline.label')}>
+              <p>{t('reader.tools.offline.intro')}</p>
               {rangedDownload && (
                 <div className="reading-tool-range">
                   <label>
-                    起始章
+                    {t('reader.tools.offline.from')}
                     <input
                       type="number"
                       min={1}
@@ -597,7 +628,7 @@ export function ReadingTools(props: ReadingToolsProps) {
                     />
                   </label>
                   <label>
-                    结束章
+                    {t('reader.tools.offline.to')}
                     <input
                       type="number"
                       min={from}
@@ -612,10 +643,10 @@ export function ReadingTools(props: ReadingToolsProps) {
                 {download?.status === 'running' ? (
                   <>
                     <button className="button" onClick={() => void action(() => task.pause())}>
-                      暂停
+                      {t('reader.tools.offline.pause')}
                     </button>
                     <button className="button" onClick={() => void action(() => task.pause(true))}>
-                      取消任务
+                      {t('reader.tools.offline.cancel')}
                     </button>
                   </>
                 ) : (
@@ -629,7 +660,7 @@ export function ReadingTools(props: ReadingToolsProps) {
                       })
                     }
                   >
-                    下载 / 继续
+                    {t('reader.tools.offline.start')}
                   </button>
                 )}
               </div>
@@ -638,12 +669,12 @@ export function ReadingTools(props: ReadingToolsProps) {
                   {download.message} · {download.completed}/{download.total}
                 </p>
               )}
-              <p>当前账号缓存占用 {(usage / 1024 / 1024).toFixed(1)} MiB</p>
+              <p>{t('reader.tools.offline.usage', { size: (usage / 1024 / 1024).toFixed(1) })}</p>
               <details className="reading-tool-advanced">
-                <summary>存储管理与配额</summary>
+                <summary>{t('reader.tools.offline.storage')}</summary>
                 <div>
                   <label>
-                    设备账号配额（MiB）
+                    {t('reader.tools.offline.quota')}
                     <input
                       type="number"
                       min={1}
@@ -657,11 +688,11 @@ export function ReadingTools(props: ReadingToolsProps) {
                     onClick={() =>
                       void action(async () => {
                         await props.cache.setQuota(quota * 1024 * 1024);
-                        setMessage('配额已保存');
+                        setMessage(t('reader.tools.offline.quotaSaved'));
                       })
                     }
                   >
-                    保存配额
+                    {t('reader.tools.offline.saveQuota')}
                   </button>
                   <ul>
                     {books.map((book) => (
@@ -674,7 +705,7 @@ export function ReadingTools(props: ReadingToolsProps) {
                           disabled={download?.status === 'running'}
                           onClick={() => setRemoveId(book.id)}
                         >
-                          清理缓存
+                          {t('reader.tools.offline.clear')}
                         </button>
                       </li>
                     ))}
@@ -684,11 +715,11 @@ export function ReadingTools(props: ReadingToolsProps) {
             </section>
           )}
           {tab === 'edit' && (
-            <section aria-label="内容整理">
-              <p>个人整理规则保存在服务器，联网时保存；原书保持不变。清空替换内容可过滤选中的文字。</p>
-              <blockquote>{props.selection?.quote ?? '请先在正文选择需要纠正的文字'}</blockquote>
+            <section aria-label={t('reader.tools.edit.title')}>
+              <p>{t('reader.tools.edit.intro')}</p>
+              <blockquote>{props.selection?.quote ?? t('reader.tools.edit.selectFirst')}</blockquote>
               <label>
-                替换为
+                {t('reader.tools.edit.replaceWith')}
                 <textarea maxLength={4000} value={replacement} onInput={(e) => setReplacement(e.currentTarget.value)} />
               </label>
               <button
@@ -703,16 +734,16 @@ export function ReadingTools(props: ReadingToolsProps) {
                         { id: newId(), anchor: props.selection!, replacement },
                       ],
                     });
-                    setMessage('纠错已保存，正文已更新');
+                    setMessage(t('reader.tools.edit.saved'));
                   })
                 }
               >
-                保存纠错 / 过滤
+                {t('reader.tools.edit.save')}
               </button>
               <ul>
                 {props.overrides.corrections.map((c) => (
                   <li key={c.id}>
-                    {c.anchor.quote.slice(0, 60)} → {c.replacement.slice(0, 60) || '（过滤）'}{' '}
+                    {c.anchor.quote.slice(0, 60)} → {c.replacement.slice(0, 60) || t('reader.tools.edit.filtered')}{' '}
                     <button
                       className="button"
                       disabled={saving}
@@ -725,7 +756,7 @@ export function ReadingTools(props: ReadingToolsProps) {
                         )
                       }
                     >
-                      移除此项
+                      {t('reader.tools.edit.remove')}
                     </button>
                   </li>
                 ))}
@@ -736,21 +767,18 @@ export function ReadingTools(props: ReadingToolsProps) {
                 onClick={() =>
                   void edit(async () => {
                     await props.undoOverrides();
-                    setMessage('已撤销上一次整理修改');
+                    setMessage(t('reader.tools.edit.undone'));
                   })
                 }
               >
-                撤销上一次整理修改
+                {t('reader.tools.edit.undo')}
               </button>
               {props.manifest.book.format === 'txt' && (
                 <>
-                  <h3>TXT 目录规则</h3>
-                  <p>
-                    匹配以指定文字开头、长度不超过 80
-                    字的行；留空恢复自动识别。应用会重新划分章节并从首章打开，旧笔记仍保留。
-                  </p>
+                  <h3>{t('reader.tools.toc.title')}</h3>
+                  <p>{t('reader.tools.toc.intro', { max: 80 })}</p>
                   <label>
-                    常用模板
+                    {t('reader.tools.toc.presets')}
                     <Select
                       value=""
                       onChange={(e) => {
@@ -758,14 +786,14 @@ export function ReadingTools(props: ReadingToolsProps) {
                         setHeadingPreview(null);
                       }}
                     >
-                      <option value="">自动识别</option>
-                      <option value="第">中文章回</option>
-                      <option value="Chapter ">英文 Chapter</option>
-                      <option value="【">方括号标题</option>
+                      <option value="">{t('reader.settings.autoDetect')}</option>
+                      <option value={TXT_HEADING_PRESETS.chinese}>{t('reader.tools.toc.presetChinese')}</option>
+                      <option value={TXT_HEADING_PRESETS.english}>{t('reader.tools.toc.presetEnglish')}</option>
+                      <option value={TXT_HEADING_PRESETS.bracket}>{t('reader.tools.toc.presetBracket')}</option>
                     </Select>
                   </label>
                   <label>
-                    标题开头
+                    {t('reader.tools.toc.prefix')}
                     <input
                       maxLength={60}
                       value={prefix}
@@ -780,11 +808,11 @@ export function ReadingTools(props: ReadingToolsProps) {
                     disabled={saving}
                     onClick={() => void edit(async () => setHeadingPreview(await props.previewHeadings(prefix)))}
                   >
-                    预览目录
+                    {t('reader.tools.toc.preview')}
                   </button>
                   {headingPreview && (
                     <>
-                      <p>识别 {headingPreview.length} 个章节，展示前 100 项</p>
+                      <p>{t('reader.tools.toc.previewCount', { count: headingPreview.length, shown: 100 })}</p>
                       <ol>
                         {headingPreview.slice(0, 100).map((title, i) => (
                           <li key={i}>{title}</li>
@@ -796,11 +824,11 @@ export function ReadingTools(props: ReadingToolsProps) {
                         onClick={() =>
                           void edit(async () => {
                             await props.saveOverrides({ ...props.overrides, headingPrefix: prefix });
-                            setMessage('目录规则已保存');
+                            setMessage(t('reader.tools.toc.saved'));
                           })
                         }
                       >
-                        应用预览规则
+                        {t('reader.tools.toc.apply')}
                       </button>
                     </>
                   )}
@@ -809,18 +837,18 @@ export function ReadingTools(props: ReadingToolsProps) {
             </section>
           )}
           {tab === 'speech' && (
-            <section aria-label="朗读检测">
-              <p>使用当前朗读设置试听。HTTP 引擎会请求服务端合成试听音频。</p>
+            <section aria-label={t('reader.tools.speech.title')}>
+              <p>{t('reader.tools.speech.intro')}</p>
               <button
                 className="button"
                 onClick={() => void action(async () => setMessage(await props.previewSpeech()))}
               >
-                检测并试听
+                {t('reader.tools.speech.test')}
               </button>
               <button className="button" onClick={props.stopPreview}>
-                停止试听
+                {t('reader.tools.speech.stop')}
               </button>
-              <p>若浏览器限制播放，请点击试听后允许音频；可在朗读设置切换系统或 HTTP 引擎。</p>
+              <p>{t('reader.tools.speech.hint')}</p>
             </section>
           )}
         </div>

@@ -15,6 +15,7 @@ import { LazyCover } from './lazy-cover.tsx';
 import { notify } from './notifications.ts';
 import { Select } from './select.tsx';
 import { Sheet } from './sheet.tsx';
+import { formatApiError, useI18n } from '../shared/i18n/index.ts';
 
 export interface CoverBook {
   id: string;
@@ -42,6 +43,7 @@ export function ChangeCoverSheet({
   onChanged(): void;
 }): JSX.Element {
   const { api } = useRuntime();
+  const { t } = useI18n();
   const fromSource = book.format === 'chapters';
   const [sources, setSources] = useState<SourceInstance[] | null>(fromSource ? [] : null);
   const [sourceId, setSourceId] = useState('');
@@ -66,7 +68,7 @@ export function ChangeCoverSheet({
         if (live) {
           setSources([]);
           setSearching(false);
-          setError(reason instanceof Error ? reason.message : '读取书源失败');
+          setError(reason instanceof Error ? formatApiError(reason) : t('reader.cover.sourcesFailed'));
         }
       });
     return () => {
@@ -100,7 +102,8 @@ export function ChangeCoverSheet({
           if (page.batch) setProgress(page.batch);
         }
       } catch (reason) {
-        if (!run.signal.aborted) setError(reason instanceof Error ? reason.message : '搜索封面失败');
+        if (!run.signal.aborted)
+          setError(reason instanceof Error ? formatApiError(reason) : t('reader.cover.searchFailed'));
       } finally {
         if (!run.signal.aborted) setSearching(false);
       }
@@ -118,9 +121,9 @@ export function ChangeCoverSheet({
     setError('');
     try {
       await api.changeCover(book.id, entry.ref, entry.coverRef, fromSource ? undefined : sourceId);
-      done(`已更换《${book.title}》的封面`);
+      done(t('reader.cover.changed', { title: book.title }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '更换封面失败');
+      setError(reason instanceof Error ? formatApiError(reason) : t('reader.cover.changeFailed'));
       setSaving('');
     }
   };
@@ -130,9 +133,9 @@ export function ChangeCoverSheet({
     setError('');
     try {
       await api.restoreCover(book.id);
-      done(`已恢复《${book.title}》原来的封面`);
+      done(t('reader.cover.restored', { title: book.title }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '恢复封面失败');
+      setError(reason instanceof Error ? formatApiError(reason) : t('reader.cover.restoreFailed'));
       setSaving('');
     }
   };
@@ -142,22 +145,23 @@ export function ChangeCoverSheet({
       : `/api/v1/sources/${encodeURIComponent(sourceId)}/cover?entryRef=${encodeURIComponent(entry.ref)}&coverRef=${encodeURIComponent(entry.coverRef ?? '')}`;
   const status =
     sources === null
-      ? '正在读取书源…'
+      ? t('reader.cover.loadingSources')
       : !fromSource && !sources.length
-        ? '还没有可以搜索封面的书源。请先在“书源”里添加并启用一个书源库。'
+        ? t('reader.cover.noSources')
         : searching
-          ? `正在书源中查找《${book.title}》的封面${progress ? ` · ${progress.completed} / ${progress.total}` : ''}`
+          ? t('reader.cover.searching', { title: book.title }) +
+            (progress ? ` · ${progress.completed} / ${progress.total}` : '')
           : entries.length
-            ? `找到 ${entries.length} 个封面，点选一个使用`
-            : '没有找到这本书的封面';
+            ? t('reader.cover.found', { count: entries.length })
+            : t('reader.cover.none');
   return (
-    <Sheet title="更换封面" subtitle={book.title} busy={!!saving} onClose={onClose}>
+    <Sheet title={t('reader.cover.title')} subtitle={book.title} busy={!!saving} onClose={onClose}>
       <div className="cover-picker">
         {!fromSource && (sources?.length ?? 0) > 1 && (
           <label className="cover-picker-source">
-            搜索封面的书源
+            {t('reader.cover.sourceLabel')}
             <Select
-              aria-label="搜索封面的书源"
+              aria-label={t('reader.cover.sourceLabel')}
               value={sourceId}
               disabled={!!saving}
               onChange={(event) => setSourceId(event.currentTarget.value)}
@@ -181,11 +185,13 @@ export function ChangeCoverSheet({
               key={entry.ref}
               className="cover-picker-item"
               disabled={!!saving}
-              aria-label={`使用${entry.sourceName ?? '此书源'}的封面`}
+              aria-label={t('reader.cover.use', { source: entry.sourceName ?? t('reader.cover.thisSource') })}
               onClick={() => void choose(entry)}
             >
               <LazyCover url={coverUrl(entry)} title={entry.title} />
-              <small>{saving === entry.ref ? '正在保存…' : (entry.sourceName ?? '书源')}</small>
+              <small>
+                {saving === entry.ref ? t('reader.saving') : (entry.sourceName ?? t('reader.cover.source'))}
+              </small>
             </button>
           ))}
         </div>
@@ -196,7 +202,7 @@ export function ChangeCoverSheet({
             disabled={!!saving}
             onClick={() => void restore()}
           >
-            {saving === 'restore' ? '正在恢复…' : '恢复文件自带的封面'}
+            {saving === 'restore' ? t('reader.cover.restoring') : t('reader.cover.restore')}
           </button>
         )}
       </div>

@@ -42,6 +42,7 @@
  */
 
 import type { TtsSnapshot, TtsState, TtsVoice } from './tts.ts';
+import { t } from '../shared/i18n/index.ts';
 
 /** What the reader's server says it can do. */
 export interface HttpTtsCapabilities {
@@ -183,7 +184,7 @@ export class HttpTtsEngine {
     const loaded = await this.loadQueue(from);
     if (!loaded || loaded.chunks.length === 0) {
       this.state = 'idle';
-      this.error = '这一章没有可朗读的文字';
+      this.error = t('reader.tts.chapterEmpty');
       this.emit();
       return;
     }
@@ -294,7 +295,7 @@ export class HttpTtsEngine {
       void preparation.then(
         () => this.playNext(generation),
         () => {
-          if (generation === this.generation && this.state === 'playing') this.fail('朗读凭据续期失败，请重试');
+          if (generation === this.generation && this.state === 'playing') this.fail(t('reader.tts.http.renewFailed'));
         },
       );
       return;
@@ -319,7 +320,7 @@ export class HttpTtsEngine {
       speed: String(this.rate),
     });
     if (!url) {
-      this.fail('HTTP 朗读未配置');
+      this.fail(t('reader.tts.http.notConfigured'));
       return;
     }
 
@@ -339,7 +340,7 @@ export class HttpTtsEngine {
       () => {
         if (generation !== this.generation) return;
         this.clearTimeout();
-        this.fail('朗读音频加载失败');
+        this.fail(t('reader.tts.http.audioFailed'));
       },
       { once: true },
     );
@@ -352,7 +353,7 @@ export class HttpTtsEngine {
       // transient decode/permission failure rather than a policy one; reporting
       // it is better than a bar that says "playing" while nothing is heard.
       if (generation !== this.generation) return;
-      this.fail('浏览器阻止了朗读播放，请再按一次播放');
+      this.fail(t('reader.tts.http.blocked'));
     });
 
     // The watchdog is what makes a stalled request visible instead of silence.

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/index.ts';
 import { BookArchive, extensionOf } from './zip.ts';
 import { sortByName } from './natural-sort.ts';
 import type { BookDoc, LoadContext, RenderMode, Section } from './types.ts';
@@ -61,11 +62,15 @@ export async function buildComicDoc(
   for (const path of pages) {
     const mediaType = mediaTypeForImage(path);
     const bytes = await resolve(path);
+    const page = sections.length + 1;
     sections.push({
       id: path,
       // Prefer the page number as the label: a comic page's file name is
       // usually a hash or a scan-tool artefact and means nothing to a reader.
-      label: pageLabel(sections.length + 1, path),
+      // Read on every access, so the label follows the interface language.
+      get label() {
+        return pageLabel(page, path);
+      },
       image: { mediaType, bytes },
       depth: 0,
       render: 'image',
@@ -84,7 +89,13 @@ export async function buildComicDoc(
     // toggle; the reader can fix it in one tap, and the setting persists.
     direction: 'ltr',
     sections,
-    toc: sections.map((section) => ({ id: section.id, label: section.label, depth: 0 })),
+    toc: sections.map((section) => ({
+      id: section.id,
+      get label() {
+        return section.label;
+      },
+      depth: 0,
+    })),
     styles: [],
     resources: new Map(),
     orderedByBook: true,
@@ -95,8 +106,8 @@ function pageLabel(index: number, path: string): string {
   const base = path.split('/').pop() ?? path;
   const stem = base.replace(/\.[^.]+$/, '');
   // Only show the file name when it carries information the index does not.
-  if (/^[\d\s_-]+$/.test(stem) || stem.length === 0) return `第 ${index} 页`;
-  return `第 ${index} 页 · ${stem}`;
+  if (/^[\d\s_-]+$/.test(stem) || stem.length === 0) return t('reader.page.label', { page: index });
+  return t('reader.page.labelNamed', { page: index, name: stem });
 }
 
 export function mediaTypeForImage(path: string): string {

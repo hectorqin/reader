@@ -13,6 +13,7 @@ import { anchorRange, readingText, selectedAnchor, type TextAnchor } from './tex
 import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 import { chapterSpan, locateSpanPage, pagesPerByte, spanPageCounts, type MeasuredPages } from './chapter-span.ts';
+import { t } from '../shared/i18n/index.ts';
 
 export interface ReaderViewOptions {
   onSelection?(anchor: TextAnchor | null, rect: DOMRect | null): void;
@@ -639,7 +640,7 @@ export class ReaderView {
       const section = this.doc.sections[this.sectionIndex];
       if (section)
         void this.renderFixed(section).catch(() => {
-          this.host.flow.textContent = 'PDF 页面渲染失败，请重新打开';
+          this.host.flow.textContent = t('reader.pdf.renderFailed');
         });
     }
   }
@@ -959,7 +960,7 @@ export class ReaderView {
         mark.dataset['readerMark'] = 'glossary';
         mark.dataset['glossaryKey'] = term.key;
         mark.setAttribute('type', 'button');
-        mark.setAttribute('aria-label', `查看词条：${term.label}`);
+        mark.setAttribute('aria-label', t('reader.mark.glossary', { label: term.label }));
         mark.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -1124,7 +1125,7 @@ export class ReaderView {
       mark.dataset['readerMark'] = kind;
       if (id) {
         mark.dataset['noteId'] = id;
-        mark.setAttribute('aria-label', '查看高亮或批注');
+        mark.setAttribute('aria-label', t('reader.mark.note'));
         mark.setAttribute('type', 'button');
         mark.addEventListener('click', (event) => {
           event.preventDefault();

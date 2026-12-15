@@ -8,6 +8,7 @@
  */
 import { type JSX, useEffect, useRef, useState } from 'react';
 import { useRuntime } from '../app/providers/runtime-context.tsx';
+import { useI18n } from '../shared/i18n/index.ts';
 
 const loaded = new Map<string, string>();
 
@@ -21,6 +22,7 @@ export function LazyCover({
   className?: string;
 }): JSX.Element {
   const { api } = useRuntime();
+  const { t } = useI18n();
   const frame = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [src, setSrc] = useState<string | null>(url ? (loaded.get(url) ?? null) : null);
@@ -72,7 +74,7 @@ export function LazyCover({
       {src ? (
         <img src={src} alt="" />
       ) : (
-        <span className="lazy-cover-placeholder">{title.trim().slice(0, 1) || '书'}</span>
+        <span className="lazy-cover-placeholder">{title.trim().slice(0, 1) || t('reader.cover.placeholder')}</span>
       )}
     </span>
   );
