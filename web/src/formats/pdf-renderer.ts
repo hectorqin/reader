@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import textLayerStyles from 'pdfjs-dist/web/pdf_viewer.css?inline';
 import type { PdfRenderer, PdfSource } from './types.ts';
 import { t } from '../shared/i18n/index.ts';
+import { LocalizedError } from './localized-error.ts';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -202,7 +203,7 @@ export async function openPdf(
       }
       const blob = await new Promise<Blob | null>((resolve) => area.toBlob(resolve, 'image/png'));
       area.width = area.height = 0;
-      if (!blob) throw new Error(t('reader.pdf.imageFailed'));
+      if (!blob) throw new LocalizedError(() => t('reader.pdf.imageFailed'));
       return blob;
     },
     async outline() {

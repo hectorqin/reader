@@ -21,6 +21,7 @@ import { ApiError } from '../api/errors.ts';
 import { newId } from '../core/id.ts';
 import { FloatingNotice } from './floating-notice.tsx';
 import { formatApiError, useI18n, type MessageKey } from '../shared/i18n/index.ts';
+import { LocalizedError } from '../formats/localized-error.ts';
 import { TXT_HEADING_PRESETS } from '../formats/txt.ts';
 
 export interface SearchSection {
@@ -233,7 +234,7 @@ export function ReadingTools(props: ReadingToolsProps) {
   }
   async function saveNote(bookmark = false) {
     const selected = props.selection;
-    if (!bookmark && !editing && !selected) throw new Error(t('reader.tools.notes.selectFirst'));
+    if (!bookmark && !editing && !selected) throw new LocalizedError(() => t('reader.tools.notes.selectFirst'));
     const note: Note =
       editing && !bookmark
         ? {

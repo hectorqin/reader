@@ -1,4 +1,5 @@
 import { t } from '../shared/i18n/index.ts';
+import { LocalizedError } from './localized-error.ts';
 import { detectFormat } from './detect.ts';
 import { loadEpub } from './epub.ts';
 import { loadTxt, type TxtOptions } from './txt.ts';
@@ -59,7 +60,7 @@ export async function loadBook(ctx: LoadContext, options: LoadOptions = {}): Pro
       return { doc: await loadCbz(ctx), notes: [] };
     case 'comic-dir': {
       if (!options.comicPages || options.comicPages.length === 0) {
-        throw new Error(t('reader.format.comicNoImages'));
+        throw new LocalizedError(() => t('reader.format.comicNoImages'));
       }
       const resolve = options.resolvePage ?? (async () => new Uint8Array());
       return { doc: await loadComicDirectory(options.comicPages, resolve), notes: [] };
@@ -67,7 +68,9 @@ export async function loadBook(ctx: LoadContext, options: LoadOptions = {}): Pro
     case 'pdf':
       return { doc: await loadPdf(ctx.bytes), notes: [] };
     default:
-      throw new Error(t('reader.format.unsupported', { name: ctx.fileName || t('reader.format.unknownFile') }));
+      throw new LocalizedError(() =>
+        t('reader.format.unsupported', { name: ctx.fileName || t('reader.format.unknownFile') }),
+      );
   }
 }
 

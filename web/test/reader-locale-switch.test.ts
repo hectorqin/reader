@@ -7,6 +7,7 @@
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { act } from 'react';
+import JSZip from 'jszip';
 import { ReaderApi } from '../src/api/client.ts';
 import type { Book, Manifest, Session } from '../src/api/types.ts';
 import { initI18n, setLocalePreference } from '../src/shared/i18n/index.ts';
@@ -151,4 +152,29 @@ it('rewords why a book did not open on a language switch', async () => {
   await act(async () => setLocalePreference('en'));
   expect(failure()).toContain("This book isn't downloaded. It can be read once connected");
   expect(failure()).toContain("Can't open this book");
+});
+
+it('rewords a failure the client found in the file itself, such as an EPUB without its package', async () => {
+  const { screen, transport } = await setup();
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const epub: Book = { ...book, id: 'epub-1', format: 'epub' };
+  const manifest: Manifest = {
+    book: epub,
+    contentUrl: '',
+    coverUrl: null,
+    files: [{ rel_path: 'books/broken.epub', size: bytes.byteLength, missing: 0 }],
+  };
+  transport.respondWith((request) => {
+    if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest };
+    if (request.url.endsWith('/content')) return { status: 200, headers: {}, bytes };
+    return { status: 200, headers: {}, json: {} };
+  });
+  await screen.open(epub);
+  const failure = () => screen.element.querySelector('.reader-open-failure')?.textContent ?? '';
+  await vi.waitFor(() => expect(failure()).toContain('EPUB 缺少 OPF 包文档'));
+  await act(async () => setLocalePreference('en'));
+  expect(failure()).toContain('This EPUB has no OPF package document');
+  expect(failure()).not.toContain('缺少');
 });

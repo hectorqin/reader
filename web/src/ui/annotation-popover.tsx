@@ -5,6 +5,7 @@ import type { TextAnchor } from './text-anchor.ts';
 import { ConfirmSheet, Sheet } from './sheet.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
 import { formatApiError, useI18n } from '../shared/i18n/index.ts';
+import { LocalizedError } from '../formats/localized-error.ts';
 
 export interface AnnotationTarget {
   anchor: TextAnchor;
@@ -195,7 +196,7 @@ export function AnnotationPopover({
               onClick={() =>
                 void work(async () => {
                   if (typeof navigator.clipboard?.writeText !== 'function')
-                    throw new Error(t('reader.note.noClipboard'));
+                    throw new LocalizedError(() => t('reader.note.noClipboard'));
                   await navigator.clipboard.writeText(target.anchor.quote);
                 })
               }

@@ -11,6 +11,7 @@ import { applyCorrections, emptyOverrides, type ReadingOverrides } from './readi
 import { loadTxt } from '../formats/txt.ts';
 import { ApiError } from '../api/errors.ts';
 import { formatApiError, subscribeLocale, t, type MessageKey } from '../shared/i18n/index.ts';
+import { LocalizedError } from '../formats/localized-error.ts';
 import { dismissNotice, notify } from './notifications.ts';
 import { cachedChapterLacksStyles, renditionRef } from './rendition.ts';
 import type { ReaderApi } from '../api/client.ts';
@@ -644,7 +645,7 @@ export class ReaderScreen {
   private async askAi(action: AssistAction, question: string): Promise<string> {
     const book = this.book,
       assist = this.assist;
-    if (!book || !assist) throw new Error(t('reader.screen.closed'));
+    if (!book || !assist) throw new LocalizedError(() => t('reader.screen.closed'));
     const { quote, context } = assist;
     const result = await this.options.api.aiAssist(book.id, {
       action,
@@ -660,7 +661,7 @@ export class ReaderScreen {
   private async keepAnswer(comment: string): Promise<void> {
     const book = this.book,
       assist = this.assist;
-    if (!book || !assist) throw new Error(t('reader.screen.closed'));
+    if (!book || !assist) throw new LocalizedError(() => t('reader.screen.closed'));
     const chapterTitle = this.view?.position()?.chapterTitle;
     await this.options.offline.upsertNotes([
       {
@@ -1099,7 +1100,7 @@ export class ReaderScreen {
   }
 
   private async previewHeadings(prefix: string): Promise<string[]> {
-    if (!this.book || !this.manifest) throw new Error(t('reader.screen.closed'));
+    if (!this.book || !this.manifest) throw new LocalizedError(() => t('reader.screen.closed'));
     const bytes = await this.fetchBookBytes(this.book, this.manifest);
     const result = loadTxt(
       { bytes, bookId: this.book.id, fileName: 'preview.txt' },
@@ -1258,17 +1259,18 @@ export class ReaderScreen {
       }
       return;
     }
-    if (!doc || !book || doc.layout === 'fixed') throw new Error(t('reader.screen.searchUnsupported'));
+    if (!doc || !book || doc.layout === 'fixed') throw new LocalizedError(() => t('reader.screen.searchUnsupported'));
     if (this.content && content) {
       for (let group = 0; group < Math.max(1, content.groups.length); group++) {
         signal.throwIfAborted();
         const window = group === 0 ? content : await this.publicationCache.window(book.id, group);
-        if (!window || window.revision !== content.revision) throw new Error(t('reader.screen.searchTocUncached'));
+        if (!window || window.revision !== content.revision)
+          throw new LocalizedError(() => t('reader.screen.searchTocUncached'));
         for (const item of window.items) {
           signal.throwIfAborted();
           const ref = renditionRef(item);
           const bytes = await this.publicationCache.resource(book.id, ref);
-          if (!bytes) throw new Error(t('reader.screen.searchChapterUncached'));
+          if (!bytes) throw new LocalizedError(() => t('reader.screen.searchChapterUncached'));
           const html = new TextDecoder().decode(bytes);
           yield {
             id: item.href,
@@ -1333,7 +1335,7 @@ export class ReaderScreen {
   }
 
   private async navigateTool(target: TextAnchor | string): Promise<void> {
-    if (!this.view) throw new Error(t('reader.screen.closed'));
+    if (!this.view) throw new LocalizedError(() => t('reader.screen.closed'));
     // A hit in a PDF's pages lands on its page; the page is drawn, not text the anchor could mark.
     if (this.doc?.pdf && typeof target !== 'string') {
       await this.goToChapterRef(target.sectionId);
@@ -1344,10 +1346,10 @@ export class ReaderScreen {
     await this.goToChapterRef(section);
     if (typeof target === 'string') {
       if (!(await this.view.openLocator(this.compatibleLocator(target))))
-        throw new Error(t('reader.screen.restoreFailed'));
+        throw new LocalizedError(() => t('reader.screen.restoreFailed'));
       if (target === this.toolsReturn) this.toolsReturn = '';
     } else if (!this.view.showTextAnchor({ ...target, sectionId: this.localSectionId(target.sectionId) }))
-      throw new Error(t('reader.screen.anchorMoved'));
+      throw new LocalizedError(() => t('reader.screen.anchorMoved'));
     this.paintNotes();
   }
 
@@ -1365,7 +1367,7 @@ export class ReaderScreen {
     const requested = this.settings.ttsEngine;
     const available = this.speechAvailability();
     const kind = requested === 'auto' ? available.preferred : requested;
-    if (!kind) throw new Error(t('reader.speech.noVoice'));
+    if (!kind) throw new LocalizedError(() => t('reader.speech.noVoice'));
     if (kind === 'http') {
       try {
         await this.options.api.testSpeech(this.settings.ttsVoice, this.settings.ttsRate, { signal: run.signal });
@@ -1396,7 +1398,7 @@ export class ReaderScreen {
         this.flashStatus(message, 6000);
       },
     });
-    if (!engine) throw new Error(t('reader.speech.engineUnavailable'));
+    if (!engine) throw new LocalizedError(() => t('reader.speech.engineUnavailable'));
     this.preview = engine;
     engine.setRate(this.settings.ttsRate);
     engine.setPitch(this.settings.ttsPitch);
@@ -1648,7 +1650,7 @@ export class ReaderScreen {
       });
       (doc as BookDoc & { staged?: unknown }).staged = doc;
       const index = doc.sections.findIndex((section) => section.id === result.href);
-      if (index < 0) throw new Error(t('reader.screen.chapterMissingInToc'));
+      if (index < 0) throw new LocalizedError(() => t('reader.screen.chapterMissingInToc'));
       await doc.loadSection(index);
       if (token !== this.loadingToken) return;
       this.stopSpeech();
@@ -3263,6 +3265,8 @@ export class ReaderScreen {
           : t('reader.screen.bookNotDownloaded');
       return formatApiError(err);
     }
+    // A failure the client worded itself (a broken EPUB, an unsupported file) is worded again now.
+    if (err instanceof LocalizedError) return err.localized();
     return err instanceof Error ? err.message : t('reader.open.failed');
   }
 
