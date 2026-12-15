@@ -152,7 +152,7 @@ export const sources = {
   'sources.explore.nothingHere': '这里还没有内容',
   'sources.explore.uploadHint': '用上方的“上传书籍”添加，或把文件放进书库目录后等待扫描。',
   'sources.explore.scanHint': '把文件放进书库目录后，扫描完成就会出现在这里。',
-  'sources.explore.acquiredHint': '你已从该来源获取了 {count} 本书，可在“已获取”视图中阅读或管理。',
+  'sources.explore.acquiredHint': { other: '你已从该来源获取了 {count} 本书，可在“已获取”视图中阅读或管理。' },
   'sources.explore.remoteHint': '远端目录暂无可浏览条目，可切换到“搜书”按书名检索，或换一个分类试试。',
   'sources.explore.viewAcquired': '查看已获取 ({count})',
   'sources.explore.goSearch': '去搜书',

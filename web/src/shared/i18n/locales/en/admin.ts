@@ -74,7 +74,7 @@ export const admin = {
   'admin.business.models': 'Available models: {models}',
   'admin.business.mediaOffTitle': 'Turn off media',
   'admin.business.mediaOffText':
-    'Everyone will switch to reading only, and running playback, scans and scraping stop. Libraries, favourites and play history are kept; reading and read-aloud are not affected.',
+    'Everyone will switch to reading only, and running playback, scans and scraping stop. Libraries, favorites and play history are kept; reading and read-aloud are not affected.',
   'admin.business.ttsVoice': 'Preview voice',
   'admin.business.ttsGenerate': 'Generate preview audio',
   'admin.business.ttsReady': 'Preview audio is ready',

@@ -59,10 +59,10 @@ export const settings = {
   'settings.access.expires': 'Expires {date}',
   'settings.access.revoke': 'Revoke {name}',
   'settings.opds.intro':
-    "A read-only OPDS 1.2 catalogue of the file books on this account's shelf. Chapter books and folder comics are not published yet",
-  'settings.opds.url': 'Catalogue URL',
+    "A read-only OPDS 1.2 catalog of the file books on this account's shelf. Chapter books and folder comics are not published yet",
+  'settings.opds.url': 'Catalog URL',
   'settings.opds.setup':
-    'Enter the catalogue URL and a dedicated username/password in the external reader. Use HTTPS; credentials are valid for one year and can be revoked at any time',
+    'Enter the catalog URL and a dedicated username/password in the external reader. Use HTTPS; credentials are valid for one year and can be revoked at any time',
   'settings.opds.passwordOnce':
     'The password is shown only once. Save it now; it cannot be shown again after you leave',
   'settings.opds.username': 'OPDS username',

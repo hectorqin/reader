@@ -12,7 +12,7 @@ import { BusinessSettings } from '../src/ui/business-settings.tsx';
 import { Pager } from '../src/ui/pager.tsx';
 import { CatalogFeedback } from '../src/ui/catalog-feedback.tsx';
 import { UserManagement } from '../src/ui/system-settings.tsx';
-import { dismissAllNotices } from '../src/ui/notifications.ts';
+import { dismissAllNotices, notify } from '../src/ui/notifications.ts';
 import { DEFAULT_APP_SETTINGS } from '../src/store/settings.ts';
 
 const root = document.createElement('div');
@@ -90,6 +90,17 @@ describe('shared sheets and dialogs', () => {
     await switchTo('zh-CN');
     expect(root.querySelector('.catalog-summary strong')?.textContent).toBe('本页 3 本书');
   });
+
+  it('re-words notification region and dismiss labels on a language switch', async () => {
+    notify('Saved', { kind: 'info', duration: 0 });
+    const region = document.querySelector<HTMLElement>('.notyf');
+    const dismiss = region?.querySelector<HTMLButtonElement>('button');
+    expect(region?.getAttribute('aria-label')).toBe('Notifications');
+    expect(dismiss?.getAttribute('aria-label')).toBe('Dismiss');
+    await switchTo('zh-CN');
+    expect(region?.getAttribute('aria-label')).toBe('全局消息提示');
+    expect(dismiss?.getAttribute('aria-label')).toBe('关闭提示');
+  });
 });
 
 describe('shelf settings', () => {
@@ -131,7 +142,7 @@ describe('external connections', () => {
       })),
     };
     await paint(<OpdsAccess api={api as never} onSignedOut={() => {}} />);
-    expect(root.textContent).toContain('Catalogue URL');
+    expect(root.textContent).toContain('Catalog URL');
     expect(root.querySelector('small')?.textContent).toMatch(/^Expires Jan 15, 2027$/);
     expect(buttons()).toEqual(expect.arrayContaining(['Create OPDS credential', 'Revoke Kobo']));
     await switchTo('zh-CN');

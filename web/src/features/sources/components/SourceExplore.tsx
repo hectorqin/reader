@@ -133,10 +133,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       const next = await runtime.api.sourceCatalog(selectedId, ref ? { ref } : {});
       if (epoch.current !== run) return;
       setPage(next);
-      setTrail([
-        ...crumbs,
-        { ...(ref ? { ref } : {}), title: next.title || (crumbs.length ? '…' : t('sources.explore.title')) },
-      ]);
+      setTrail([...crumbs, { ...(ref ? { ref } : {}), title: next.title || '' }]);
     } catch (reason) {
       if (epoch.current === run)
         setError(reason instanceof Error ? formatApiError(reason) : t('sources.explore.loadFailed'));
@@ -500,20 +497,21 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
         {view === 'remote' ? (
           <>
             <nav className="explore-trail" aria-label={t('sources.explore.trail')}>
-              {trail.map((crumb, index) =>
-                index === trail.length - 1 ? (
+              {trail.map((crumb, index) => {
+                const label = crumb.title || (index ? '…' : t('sources.explore.title'));
+                return index === trail.length - 1 ? (
                   <strong key={index} aria-current="page">
-                    {crumb.title}
+                    {label}
                   </strong>
                 ) : (
                   <span key={index}>
                     <button type="button" disabled={busy} onClick={() => void open(trail.slice(0, index), crumb.ref)}>
-                      {crumb.title}
+                      {label}
                     </button>
                     <Icon name="chevron-right" size={14} />
                   </span>
-                ),
-              )}
+                );
+              })}
               {!trail.length && <strong>{t('sources.explore.title')}</strong>}
             </nav>
             {error && (

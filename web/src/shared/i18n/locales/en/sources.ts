@@ -155,8 +155,10 @@ export const sources = {
   'sources.explore.uploadHint':
     'Add books with “Upload books” above, or put files in the library folder and wait for a scan.',
   'sources.explore.scanHint': 'Put files in the library folder; they appear here once a scan finishes.',
-  'sources.explore.acquiredHint':
-    'You’ve acquired {count} books from this source. Read or manage them in the “Acquired” view.',
+  'sources.explore.acquiredHint': {
+    one: 'You’ve acquired {count} book from this source. Read or manage it in the “Acquired” view.',
+    other: 'You’ve acquired {count} books from this source. Read or manage them in the “Acquired” view.',
+  },
   'sources.explore.remoteHint':
     'Nothing to browse in the remote catalog. Switch to “Search” to look up a title, or try another category.',
   'sources.explore.viewAcquired': 'View acquired ({count})',

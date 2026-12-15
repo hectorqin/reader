@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '../src/shared/ui/render-root.ts';
 import { RuntimeContext } from '../src/app/providers/runtime-context.tsx';
-import { initI18n, setLocalePreference } from '../src/shared/i18n/index.ts';
+import { initI18n, setLocalePreference, t } from '../src/shared/i18n/index.ts';
 import { useAuthStore } from '../src/shared/stores/auth.store.ts';
 import { useSettingsStore } from '../src/shared/stores/settings.store.ts';
 import { DEFAULT_APP_SETTINGS } from '../src/store/settings.ts';
@@ -95,6 +95,19 @@ describe('sources in English', () => {
     expect(texts('.explore-layout button')).toEqual(['List', 'Grid']);
     expect(texts('.explore-book small')).toEqual(['Unknown author', 'Lem']);
     expect(texts('.explore-book-actions button')).toEqual(['Details', 'Read', 'Details', 'Add to shelf']);
+    await act(async () => {
+      await setLocalePreference('zh-CN');
+    });
+    expect(root.querySelector('.explore-trail strong')?.textContent).toBe('发现');
+  });
+
+  it('uses singular and plural forms for the acquired-books hint', () => {
+    expect(t('sources.explore.acquiredHint', { count: 1 })).toBe(
+      'You’ve acquired 1 book from this source. Read or manage it in the “Acquired” view.',
+    );
+    expect(t('sources.explore.acquiredHint', { count: 2 })).toBe(
+      'You’ve acquired 2 books from this source. Read or manage them in the “Acquired” view.',
+    );
   });
 
   it('manages plugins in English', async () => {
