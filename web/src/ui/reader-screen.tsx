@@ -222,6 +222,8 @@ export class ReaderScreen {
    * `createStagedDoc` and kept here so a later jump does not have to re-fetch it.
    */
   private content: BookContent | null = null;
+  /** Why the book could not be opened, kept so the failure page can be reworded on a language switch. */
+  private openError: unknown = undefined;
   private book: Book | null = null;
   /** 时长统计: active reading time for the open book (see ReadingTimeTracker). */
   private readonly readingTime: ReadingTimeTracker;
@@ -330,9 +332,7 @@ export class ReaderScreen {
     // A language switch redraws the chrome and its panels in place; the book's own
     // text in the shadow tree is not interface wording and is left alone.
     this.localeOff = subscribeLocale(() => {
-      if (this.disposed) return;
-      const tts = this.chrome.tts;
-      this.patch({ tts: tts.total > 0 ? tts : { ...tts, chip: t('reader.speech.fromStart') } });
+      if (!this.disposed) this.patch(this.localizedChrome());
     });
     this.element.style.cssText = 'flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative;';
     this.ui = createRoot(this.element);
@@ -766,6 +766,7 @@ export class ReaderScreen {
     this.book = book;
     let opened = false;
     if (book.title) document.title = `${book.title} · reader`;
+    this.openError = undefined;
     this.patch({
       openFailure: '',
       title: book.title,
@@ -898,8 +899,10 @@ export class ReaderScreen {
       if (token !== this.loadingToken) return;
       this.handleLoadError(err);
       // A toast fades after a few seconds; an empty stage behind it must keep saying why.
-      if (!opened && !this.disposed && (this.chrome.statusState === 'error' || this.chrome.statusState === 'offline'))
-        this.patch({ openFailure: this.chrome.statusText || t('reader.open.failed') });
+      if (!opened && !this.disposed && (this.chrome.statusState === 'error' || this.chrome.statusState === 'offline')) {
+        this.openError = err;
+        this.patch({ openFailure: this.loadErrorText(err) || t('reader.open.failed') });
+      }
     }
   }
 
@@ -3244,22 +3247,49 @@ export class ReaderScreen {
   }
 
   private handleLoadError(err: unknown): void {
-    if (err instanceof ApiError) {
-      if (err.isAuthFailure) {
-        this.options.onSignedOut();
-        return;
-      }
-      if (err.isConnectivity) {
-        this.setStatus(
-          'offline',
-          this.book?.format === 'chapters' ? t('reader.screen.chapterNotCached') : t('reader.screen.bookNotDownloaded'),
-        );
-        return;
-      }
-      this.setStatus('error', formatApiError(err));
+    if (err instanceof ApiError && err.isAuthFailure) {
+      this.options.onSignedOut();
       return;
     }
-    this.setStatus('error', err instanceof Error ? err.message : t('reader.open.failed'));
+    this.setStatus(err instanceof ApiError && err.isConnectivity ? 'offline' : 'error', this.loadErrorText(err));
+  }
+
+  /** What a failed open says, in the current interface language. */
+  private loadErrorText(err: unknown): string {
+    if (err instanceof ApiError) {
+      if (err.isConnectivity)
+        return this.book?.format === 'chapters'
+          ? t('reader.screen.chapterNotCached')
+          : t('reader.screen.bookNotDownloaded');
+      return formatApiError(err);
+    }
+    return err instanceof Error ? err.message : t('reader.open.failed');
+  }
+
+  /**
+   * The chrome text that was put into state as words rather than derived on render,
+   * re-read for a language switch: the idle read-aloud chip, the failure page, and
+   * the labels the client generated for a book parsed here (TXT parts, PDF and
+   * comic pages), which are getters on the parsed book. The stage and the book's
+   * shadow tree are not touched.
+   */
+  private localizedChrome(): Partial<ChromeState> {
+    const patch: Partial<ChromeState> = {};
+    const tts = this.chrome.tts;
+    if (tts.total === 0) patch.tts = { ...tts, chip: t('reader.speech.fromStart') };
+    if (this.chrome.openFailure && this.openError !== undefined)
+      patch.openFailure = this.loadErrorText(this.openError) || t('reader.open.failed');
+    const doc = this.doc;
+    if (doc && !this.content) {
+      const labels = new Map(doc.toc.map((entry) => [entry.id, entry.label]));
+      patch.toc = this.chrome.toc.map((entry) => {
+        const label = labels.get(entry.id);
+        return label === undefined ? entry : { ...entry, label };
+      });
+      const current = doc.sections.find((section) => section.id === this.chrome.currentSectionId);
+      if (current?.label) patch.chapterLabel = current.label;
+    }
+    return patch;
   }
 
   // ---- chrome state plumbing ----

@@ -106,7 +106,9 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
     for (const chunk of chunkByLength(text, 40_000)) {
       sections.push({
         id: `chunk-${sections.length}`,
-        label: chunk.label,
+        get label() {
+          return chunk.label;
+        },
         html: textToChapterHtml(chunk.text),
         depth: 0,
       });
@@ -115,7 +117,14 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
     if (chapters[0]!.start > 0) {
       const preface = text.slice(0, chapters[0]!.start).trim();
       if (preface.length > 0) {
-        sections.push({ id: 'preface', label: t('reader.txt.preface'), html: textToChapterHtml(preface), depth: 0 });
+        sections.push({
+          id: 'preface',
+          get label() {
+            return t('reader.txt.preface');
+          },
+          html: textToChapterHtml(preface),
+          depth: 0,
+        });
       }
     }
     for (let index = 0; index < chapters.length; index += 1) {
@@ -136,7 +145,14 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
     }
   }
 
-  const toc = sections.map((section) => ({ id: section.id, label: section.label, depth: 0 }));
+  // Generated labels (前言, 第 n 段) are getters, read in the current interface language.
+  const toc = sections.map((section) => ({
+    id: section.id,
+    get label() {
+      return section.label;
+    },
+    depth: 0,
+  }));
 
   return {
     encoding: decoded.encoding,
@@ -206,7 +222,14 @@ export function chunkByLength(text: string, maxLength: number): Chunk[] {
       }
     }
     const body = text.slice(start, end);
-    if (body.trim().length > 0) chunks.push({ text: body, label: t('reader.txt.part', { index: index + 1 }) });
+    const part = index + 1;
+    if (body.trim().length > 0)
+      chunks.push({
+        text: body,
+        get label() {
+          return t('reader.txt.part', { index: part });
+        },
+      });
     index += 1;
     start = end;
   }

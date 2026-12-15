@@ -615,7 +615,9 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
                       {t('reader.chrome.checked', { chapter: state.alternativeChecks[entry.ref]!.chapter })}
                       {state.alternativeChecks[entry.ref]!.quality
                         ? t('reader.chrome.checkedQuality', {
-                            characters: state.alternativeChecks[entry.ref]!.quality!.characters,
+                            characters: t('reader.chrome.characters', {
+                              count: state.alternativeChecks[entry.ref]!.quality!.characters,
+                            }),
                             ms: state.alternativeChecks[entry.ref]!.quality!.elapsedMs,
                           })
                         : state.alternativeChecks[entry.ref]!.error}
@@ -667,8 +669,8 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
                       <strong>{t('reader.chrome.checkPassed')}</strong>
                       <p>
                         {t('reader.chrome.checkDetails', {
-                          characters: state.alternativeQuality.characters,
-                          images: state.alternativeQuality.images,
+                          characters: t('reader.chrome.characters', { count: state.alternativeQuality.characters }),
+                          images: t('reader.chrome.images', { count: state.alternativeQuality.images }),
                           size: (state.alternativeQuality.bytes / 1024).toFixed(1),
                           ms: state.alternativeQuality.elapsedMs,
                         })}

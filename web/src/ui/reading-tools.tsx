@@ -372,8 +372,10 @@ export function ReadingTools(props: ReadingToolsProps) {
               <p role="status">
                 {t('reader.tools.search.status', {
                   mode: t(SEARCH_MODE_LABELS[searchMode]),
-                  scanned: searchTotal ? `${scanned} / ${searchTotal}` : scanned,
-                  hits: hits.length,
+                  scanned: searchTotal
+                    ? t('reader.tools.search.scannedOf', { scanned, count: searchTotal })
+                    : t('reader.tools.search.scanned', { count: scanned }),
+                  found: t('reader.tools.search.found', { count: hits.length }),
                 })}
               </p>
               {!!searchFailures.length && (
