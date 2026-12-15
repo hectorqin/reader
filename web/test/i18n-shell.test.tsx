@@ -62,6 +62,11 @@ describe('the shell in English', () => {
     expect(items()).toEqual(['首页', '书架', '影音', '我的']);
     await act(() => setLocalePreference('en'));
     expect(items()).toEqual(['Home', 'Shelf', 'Media', 'Me']);
+    expect([...root.querySelectorAll('.app-nav-subitem')].map((a) => a.textContent)).toEqual([
+      'Video',
+      'Music',
+      'Audiobooks',
+    ]);
     const nav = root.querySelector('nav.app-nav')!;
     expect(nav.getAttribute('aria-label')).toBe('Main navigation');
     expect(root.querySelector<HTMLInputElement>('.app-nav-search input')?.placeholder).toBe('Search books and media');

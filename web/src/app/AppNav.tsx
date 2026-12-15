@@ -37,6 +37,11 @@ interface Destination {
   icon: IconName;
   current(path: string): boolean;
 }
+const CHANNEL_TITLES = {
+  video: 'nav.title.video',
+  music: 'nav.title.music',
+  audiobook: 'nav.title.audiobook',
+} as const satisfies Record<(typeof mediaChannels)[number]['id'], MessageKey>;
 const destinations: Destination[] = [
   { to: '/', label: 'nav.title.home', icon: 'home', current: (path) => path === '/' },
   {
@@ -108,7 +113,7 @@ export function AppNav({ mode }: { mode: Exclude<NavMode, 'hidden'> }) {
                           aria-current={channel === item.id ? 'page' : undefined}
                         >
                           <i aria-hidden="true" />
-                          {item.label}
+                          {t(CHANNEL_TITLES[item.id])}
                         </Link>
                       </li>
                     ))}

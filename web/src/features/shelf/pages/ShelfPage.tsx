@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Book, ContinueReadingItem, ReadingState } from '../../../api/types.ts';
 import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { useSettingsStore } from '../../../shared/stores/settings.store.ts';
+import type { AppSettings } from '../../../store/settings.ts';
 import { useShelf, useShelfGroups, type ShelfFilters } from '../queries/shelf.queries.ts';
 import { SHELF_SORTS, ShelfSettingsSheet } from '../../../ui/shelf-settings.tsx';
 import { IconButton, Callout, Icon } from '../../../ui/toolkit.tsx';
@@ -22,7 +23,7 @@ import { ActionMenu, type MenuItems } from '../../../ui/action-menu.tsx';
 import { ChangeCoverSheet } from '../../../ui/change-cover-sheet.tsx';
 import { BookMetadataSheet } from '../../../ui/book-metadata-sheet.tsx';
 import { useAuthStore } from '../../../shared/stores/auth.store.ts';
-import { describeShelfAction, SHELF_ACTION_LABELS } from '../../../ui/shelf-membership.ts';
+import { describeShelfAction } from '../../../ui/shelf-membership.ts';
 import { useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 
 const coverCache = new WeakMap<object, Map<string, string>>();
@@ -131,6 +132,13 @@ const readingLabels: Record<ReadingState, Extract<MessageKey, `shelf.status.${Re
   reading: 'shelf.status.reading',
   want: 'shelf.status.want',
   finished: 'shelf.status.finished',
+};
+/** The sort chips' names; SHELF_SORTS (shelf settings) owns which sorts exist. */
+const SORT_LABELS: Record<AppSettings['shelfSort'], Extract<MessageKey, `shelf.sort.${string}`>> = {
+  recent: 'shelf.sort.recent',
+  added: 'shelf.sort.added',
+  title: 'shelf.sort.title',
+  author: 'shelf.sort.author',
 };
 const readingStates = ['reading', 'want', 'finished'] as const;
 const isReadingState = (value: string | null): value is ReadingState => readingStates.includes(value as ReadingState);
@@ -270,7 +278,7 @@ export function ShelfPage() {
           { label: t('shelf.action.changeCover'), onSelect: () => setCoverBook(book) },
         ]
       : []),
-    { label: SHELF_ACTION_LABELS.remove, danger: true, onSelect: () => void act(book, 'remove') },
+    { label: t('shelf.action.remove'), danger: true, onSelect: () => void act(book, 'remove') },
   ];
   const groupOptions = [
     { value: '', label: t('shelf.allBooks') },
@@ -297,9 +305,7 @@ export function ShelfPage() {
       void queryClient.invalidateQueries({ queryKey: ['source-detail'] });
       notify(describeShelfAction('remove', result), { kind: result.applied ? 'success' : 'error' });
     } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : t('shelf.action.failed', { action: SHELF_ACTION_LABELS.remove }),
-      );
+      setActionError(error instanceof Error ? error.message : t('shelf.remove.failed'));
     }
   };
   const subtitle = queryText
@@ -420,7 +426,7 @@ export function ShelfPage() {
                   aria-pressed={option.value === sort}
                   onClick={() => onSort(option.value)}
                 >
-                  {option.label}
+                  {t(SORT_LABELS[option.value])}
                 </button>
               ))}
             </div>
@@ -558,12 +564,12 @@ export function ShelfPage() {
           dialog={
             {
               kind: 'confirm',
-              title: SHELF_ACTION_LABELS.remove,
+              title: t('shelf.action.remove'),
               body: t('shelf.remove.body', { title: removeTarget.title || t('common.untitled') }),
               resolve: (_answer: boolean) => undefined,
             } satisfies Dialog
           }
-          destructive={SHELF_ACTION_LABELS.remove}
+          destructive={t('shelf.action.remove')}
           onClose={(answer) => {
             const target = removeTarget;
             setRemoveTarget(null);

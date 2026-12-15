@@ -16,7 +16,6 @@ export const shelf = {
   'shelf.action.clearMark': '清除标记',
   'shelf.action.editInfo': '编辑信息',
   'shelf.action.changeCover': '更换封面',
-  'shelf.action.failed': '{action}失败，请稍后重试。',
   'shelf.allBooks': '全部书籍',
   'shelf.filterResults': '筛选结果',
   'shelf.group.title': '分组',
@@ -53,4 +52,10 @@ export const shelf = {
   'shelf.empty.findBooks': '去搜书',
   'shelf.empty.openLibrary': '打开书库',
   'shelf.remove.body': '《{title}》会从你的书架上消失，书库里的文件不受影响，之后可以在书库重新加入。',
+  'shelf.action.remove': '从书架拿掉',
+  'shelf.remove.failed': '从书架拿掉失败，请稍后重试。',
+  'shelf.sort.recent': '最近阅读',
+  'shelf.sort.added': '最近入库',
+  'shelf.sort.title': '书名',
+  'shelf.sort.author': '作者',
 } as const;

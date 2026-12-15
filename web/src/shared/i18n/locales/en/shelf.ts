@@ -17,7 +17,6 @@ export const shelf = {
   'shelf.action.clearMark': 'Clear status',
   'shelf.action.editInfo': 'Edit details',
   'shelf.action.changeCover': 'Change cover',
-  'shelf.action.failed': '{action} failed. Try again later.',
   'shelf.allBooks': 'All books',
   'shelf.filterResults': 'Filtered',
   'shelf.group.title': 'Groups',
@@ -55,4 +54,10 @@ export const shelf = {
   'shelf.empty.openLibrary': 'Open library',
   'shelf.remove.body':
     '“{title}” will leave your shelf. The library file is not affected, and you can add it back from the library later.',
+  'shelf.action.remove': 'Remove from shelf',
+  'shelf.remove.failed': 'Could not remove it from the shelf. Try again later.',
+  'shelf.sort.recent': 'Recent',
+  'shelf.sort.added': 'Added',
+  'shelf.sort.title': 'Title',
+  'shelf.sort.author': 'Author',
 } satisfies DomainMessages<'shelf'>;
