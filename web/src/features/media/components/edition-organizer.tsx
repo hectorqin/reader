@@ -22,7 +22,7 @@ export function EditionOrganizer({
     [targetId, setTargetId] = useState('');
   const [preview, setPreview] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null);
   const [query, setQuery] = useState(''),
     [page, setPage] = useState(0);
   const abort = useRef<AbortController | null>(null);
@@ -51,7 +51,7 @@ export function EditionOrganizer({
     const signal = abort.current?.signal;
     if (!valid || busy || !preview || !signal || signal.aborted) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const body =
         mode === 'split'
@@ -70,11 +70,12 @@ export function EditionOrganizer({
         onUpdated(result);
       }
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.organize.failed')));
+      if (!signal.aborted) setError({ cause: reason });
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
+  const errorText = error ? mediaActionError(error.cause, t('mediaAdmin.organize.failed')) : '';
   return (
     <section aria-label={t('mediaAdmin.edition.organize')} className="media-edition-organizer">
       <p>{t('mediaAdmin.organize.intro')}</p>
@@ -86,7 +87,7 @@ export function EditionOrganizer({
           disabled={busy || preview}
           onChange={(event) => {
             setMode(event.currentTarget.value as 'split' | 'merge');
-            setError('');
+            setError(null);
           }}
         >
           <option value="split">{t('mediaAdmin.organize.split')}</option>
@@ -104,7 +105,7 @@ export function EditionOrganizer({
               onInput={(event) => setName(event.currentTarget.value)}
             />
           </label>
-          <p>{t('mediaAdmin.organize.selected', { selected: selected.length, total: assets.length })}</p>
+          <p>{t('mediaAdmin.organize.selected', { selected: selected.length, count: assets.length })}</p>
           {assets.length > 10 && (
             <label>
               {t('mediaAdmin.organize.findFile')}
@@ -204,7 +205,7 @@ export function EditionOrganizer({
                   parts: t('mediaAdmin.edition.parts', {
                     count: edition.parts.filter((part) => selected.includes(part.assetId)).length,
                   }),
-                  kept: t('mediaAdmin.fileCount', { count: assets.length - selected.length }),
+                  count: assets.length - selected.length,
                 })
               : t('mediaAdmin.organize.mergeBody', { count: edition.parts.length + (target?.parts.length || 0) })}
           </p>
@@ -215,16 +216,16 @@ export function EditionOrganizer({
             disabled={busy}
             onClick={() => {
               setPreview(false);
-              setError('');
+              setError(null);
             }}
           >
             {t('mediaAdmin.organize.back')}
           </button>
         </section>
       )}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
     </section>

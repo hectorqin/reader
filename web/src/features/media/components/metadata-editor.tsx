@@ -70,7 +70,7 @@ export function MetadataEditor({
   const { t } = useI18n();
   const [changes, setChanges] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<null | { kind: 'yearInvalid' } | { kind: 'cause'; cause: unknown }>(null);
   const pending = useRef<AbortController | null>(null);
   const dirty = Object.entries(changes).some(([field, value]) =>
     value === null ? Object.hasOwn(item.overrides, field) : value !== valueOf(item, field),
@@ -81,7 +81,7 @@ export function MetadataEditor({
   }, [dirty, busy, onStateChange]);
   useLayoutEffect(() => {
     setChanges({});
-    setError('');
+    setError(null);
     setBusy(false);
     return () => {
       pending.current?.abort();
@@ -94,7 +94,7 @@ export function MetadataEditor({
       if (value !== null && value === valueOf(item, field)) continue;
       if (field === 'year' && value !== null) {
         if (!/^\d{1,4}$/.test(value)) {
-          setError(t('mediaAdmin.metadataEditor.yearInvalid'));
+          setError({ kind: 'yearInvalid' });
           return;
         }
         patch[field] = Number(value);
@@ -107,28 +107,30 @@ export function MetadataEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const updated = await api.request<Detail>('items/' + item.id + '/metadata', 'PATCH', patch, controller.signal);
       if (!controller.signal.aborted) {
         setChanges({});
         onUpdated(updated);
       }
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setError(
-          error instanceof ApiError && error.kind === 'offline'
-            ? t('mediaAdmin.metadataEditor.offline')
-            : error instanceof ApiError && error.code === 'ADMIN_REQUIRED'
-              ? t('mediaAdmin.metadataEditor.adminRequired')
-              : error instanceof Error
-                ? formatApiError(error)
-                : t('mediaAdmin.permissions.saveFailed'),
-        );
+    } catch (reason) {
+      if (!controller.signal.aborted) setError({ kind: 'cause', cause: reason });
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = !error
+    ? ''
+    : error.kind === 'yearInvalid'
+      ? t('mediaAdmin.metadataEditor.yearInvalid')
+      : error.cause instanceof ApiError && error.cause.kind === 'offline'
+        ? t('mediaAdmin.metadataEditor.offline')
+        : error.cause instanceof ApiError && error.cause.code === 'ADMIN_REQUIRED'
+          ? t('mediaAdmin.metadataEditor.adminRequired')
+          : error.cause instanceof Error
+            ? formatApiError(error.cause)
+            : t('mediaAdmin.permissions.saveFailed');
   return (
     <form
       className="media-form media-metadata-editor"
@@ -226,9 +228,9 @@ export function MetadataEditor({
           <small>{t('mediaAdmin.metadataEditor.kindHint')}</small>
         </div>
       </div>
-      {error && (
+      {errorText && (
         <p role="alert" className="media-error">
-          {error}
+          {errorText}
         </p>
       )}
       <div className="media-metadata-footer">

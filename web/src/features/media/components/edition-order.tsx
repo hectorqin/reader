@@ -17,7 +17,7 @@ export function EditionOrder({
   const [parts, setParts] = useState(edition.parts),
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null);
   const [reset, setReset] = useState(false);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -39,7 +39,7 @@ export function EditionOrder({
     const signal = abort.current?.signal;
     if (busy || !signal || signal.aborted || !edition.revision) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const result = await api.request<Detail>(
         `editions/${encodeURIComponent(edition.id)}/order`,
@@ -49,11 +49,12 @@ export function EditionOrder({
       );
       if (!signal.aborted) onUpdated(result);
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.order.failed')));
+      if (!signal.aborted) setError({ cause: reason });
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
+  const errorText = error ? mediaActionError(error.cause, t('mediaAdmin.order.failed')) : '';
   return (
     <section aria-label={t('mediaAdmin.order.label')} className="media-edition-order">
       <p>{t('mediaAdmin.order.intro')}</p>
@@ -115,9 +116,9 @@ export function EditionOrder({
         {t('mediaAdmin.order.save')}
       </button>
       {parts.length > 10000 && <p>{t('mediaAdmin.order.tooMany')}</p>}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
     </section>

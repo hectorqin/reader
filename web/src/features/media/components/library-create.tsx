@@ -35,7 +35,7 @@ export function MediaLibraryCreate({
   const [created, setCreated] = useState<Library | null>(null);
   const [scanStarted, setScanStarted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ cause: unknown } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const close = () => {
     if (busy || disabled) return;
@@ -52,17 +52,21 @@ export function MediaLibraryCreate({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await action(controller.signal);
     } catch (reason) {
-      if (!controller.signal.aborted)
-        setError(reason instanceof Error ? formatApiError(reason) : t('mediaAdmin.create.failed'));
+      if (!controller.signal.aborted) setError({ cause: reason });
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.create.failed');
   const scan = async (library: Library, signal: AbortSignal) => {
     await api.request(`libraries/${library.id}/scan`, 'POST', undefined, signal);
     if (signal.aborted) return;
@@ -86,9 +90,9 @@ export function MediaLibraryCreate({
           }}
         />
       )}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       {created ? (
@@ -113,7 +117,7 @@ export function MediaLibraryCreate({
                 setCreated(null);
                 setDirty(false);
                 setScanStarted(false);
-                setError('');
+                setError(null);
               }}
             >
               {t('mediaAdmin.create.another')}

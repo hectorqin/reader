@@ -220,7 +220,16 @@ export function ScrapeJobs({
   const [items, setItems] = useState<Item[]>([]),
     [selected, setSelected] = useState<string[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]),
-    [error, setError] = useState(''),
+    [error, setError] = useState<
+      | null
+      | { kind: 'batchLimit' }
+      | {
+          kind: 'cause';
+          cause: unknown;
+          fallback:
+            'mediaAdmin.pages.requestFailed' | 'mediaAdmin.actionFailed' | 'mediaAdmin.scrapeJobs.selectAllFailed';
+        }
+    >(null),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0),
@@ -250,7 +259,7 @@ export function ScrapeJobs({
         }
       })
       .catch((e) => {
-        if (live) setError(e instanceof Error ? formatApiError(e) : t('mediaAdmin.pages.requestFailed'));
+        if (live) setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.pages.requestFailed' });
       });
     return () => {
       live = false;
@@ -284,7 +293,7 @@ export function ScrapeJobs({
       })
       .catch((e) => {
         if (!controller.signal.aborted)
-          setError(e instanceof Error ? formatApiError(e) : t('mediaAdmin.pages.requestFailed'));
+          setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.pages.requestFailed' });
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -319,7 +328,7 @@ export function ScrapeJobs({
   }, [api, refresh, jobsRetry]);
   async function action(path: string, body: unknown, method = 'POST') {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await api.request(path, method, body);
       setSelected([]);
@@ -329,7 +338,7 @@ export function ScrapeJobs({
         history.current?.focus();
       }
     } catch (e) {
-      setError(e instanceof Error ? formatApiError(e) : t('mediaAdmin.actionFailed'));
+      setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.actionFailed' });
     } finally {
       setBusy(false);
     }
@@ -337,7 +346,7 @@ export function ScrapeJobs({
   async function selectAllResults() {
     if (selectingAll || loading || !libraryId || !kind) return;
     setSelectingAll(true);
-    setError('');
+    setError(null);
     try {
       const ids: string[] = [];
       let cursor = 0;
@@ -351,13 +360,20 @@ export function ScrapeJobs({
         cursor += page.items.length;
       }
       setSelected(ids);
-      if (total > 500) setError(t('mediaAdmin.scrapeJobs.batchLimitReached'));
+      if (total > 500) setError({ kind: 'batchLimit' });
     } catch (e) {
-      setError(e instanceof Error ? formatApiError(e) : t('mediaAdmin.scrapeJobs.selectAllFailed'));
+      setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.scrapeJobs.selectAllFailed' });
     } finally {
       setSelectingAll(false);
     }
   }
+  const errorText = !error
+    ? ''
+    : error.kind === 'batchLimit'
+      ? t('mediaAdmin.scrapeJobs.batchLimitReached')
+      : error.cause instanceof Error
+        ? formatApiError(error.cause)
+        : t(error.fallback);
   const running = jobs.some((job) => job.state === 'running');
   const visibleItems = query.trim()
     ? items.filter((item) => item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
@@ -495,12 +511,12 @@ export function ScrapeJobs({
   );
   return (
     <section className="media-scrape-manager" aria-label={t('mediaAdmin.scrapeJobs.managerAria')}>
-      {error && (
+      {errorText && (
         <p role="alert">
-          {error}
+          {errorText}
           <button
             onClick={() => {
-              setError('');
+              setError(null);
               setRefresh((value) => value + 1);
               if (!providers.length) setProviderRetry((value) => value + 1);
             }}
@@ -602,7 +618,7 @@ export function ScrapeJobs({
             <button
               disabled={busy}
               onClick={() => {
-                setError('');
+                setError(null);
                 setProviderRetry((value) => value + 1);
               }}
             >

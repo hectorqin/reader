@@ -31,7 +31,10 @@ export function MediaLibrariesPage() {
   const queryClient = useQueryClient();
   const [position, setPosition] = useState({ query: '', page: 0 });
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState('');
+  const [actionError, setActionError] = useState<{
+    cause: unknown;
+    fallback: 'mediaAdmin.pages.scanRequestFailed' | 'mediaAdmin.pages.cancelScanFailed';
+  } | null>(null);
   const query = useQuery(librariesQuery(runtime));
   // The latest scan of every library, polled so a running scan's progress moves on its card.
   const jobs = useQuery({ ...jobsQuery(runtime), enabled: role === 'admin' });
@@ -50,15 +53,19 @@ export function MediaLibrariesPage() {
       state: { returnTo: `/media/${channel}/settings/libraries` },
     });
   // Progress is shown on the library's own card, so starting or cancelling stays on this page.
-  const act = async (id: string, action: () => Promise<unknown>, fallback: string) => {
+  const act = async (
+    id: string,
+    action: () => Promise<unknown>,
+    fallback: 'mediaAdmin.pages.scanRequestFailed' | 'mediaAdmin.pages.cancelScanFailed',
+  ) => {
     if (busyId) return;
     setBusyId(id);
-    setActionError('');
+    setActionError(null);
     try {
       await action();
       await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
-      setActionError(error instanceof Error ? formatApiError(error) : fallback);
+      setActionError({ cause: error, fallback });
     } finally {
       setBusyId(null);
     }
@@ -67,14 +74,19 @@ export function MediaLibrariesPage() {
     act(
       id,
       () => runtime.mediaApi.request(`libraries/${encodeURIComponent(id)}/scan`, 'POST'),
-      t('mediaAdmin.pages.scanRequestFailed'),
+      'mediaAdmin.pages.scanRequestFailed',
     );
   const cancel = (job: ScanJob) =>
     act(
       job.libraryId ?? job.id,
       () => runtime.mediaApi.request(`jobs/${encodeURIComponent(job.id)}/cancel`, 'POST'),
-      t('mediaAdmin.pages.cancelScanFailed'),
+      'mediaAdmin.pages.cancelScanFailed',
     );
+  const actionErrorText = !actionError
+    ? ''
+    : actionError.cause instanceof Error
+      ? formatApiError(actionError.cause)
+      : t(actionError.fallback);
   const create = () => navigate(`/media/${channel}/settings/libraries/new`);
   const ready = !query.isPending && !query.error;
   return (
@@ -84,7 +96,7 @@ export function MediaLibrariesPage() {
       backTo={fromMine ? '/me' : `/media/${channel}`}
       backLabel={fromMine ? t('mediaAdmin.pages.backToMine') : t('mediaAdmin.pages.backToChannel')}
     >
-      <FloatingNotice message={actionError} error />
+      <FloatingNotice message={actionErrorText} error />
       <QueryFeedback
         pending={query.isPending}
         error={query.error}

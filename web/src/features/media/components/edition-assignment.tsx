@@ -25,7 +25,10 @@ export function EditionAssignment({
     [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<{
+      cause: unknown;
+      fallback: 'mediaAdmin.assign.readFailed' | 'mediaAdmin.assign.failed' | 'mediaAdmin.assign.createFailed';
+    } | null>(null);
   const [target, setTarget] = useState<Detail | null>(null),
     [parent, setParent] = useState('');
   const [newTitle, setNewTitle] = useState(''),
@@ -43,7 +46,7 @@ export function EditionAssignment({
     const controller = new AbortController();
     ++generation.current;
     setLoading(true);
-    setError('');
+    setError(null);
     setReadFailure(false);
     setRetryTarget('');
     setTarget(null);
@@ -58,7 +61,7 @@ export function EditionAssignment({
       })
       .catch((reason) => {
         if (!controller.signal.aborted) {
-          setError(mediaActionError(reason, t('mediaAdmin.assign.readFailed')));
+          setError({ cause: reason, fallback: 'mediaAdmin.assign.readFailed' });
           setReadFailure(true);
         }
       })
@@ -74,7 +77,7 @@ export function EditionAssignment({
     setTarget(null);
     setCreatePreview(false);
     setParent('');
-    setError('');
+    setError(null);
     setReadFailure(false);
     setRetryTarget(id);
     setLoading(true);
@@ -87,7 +90,7 @@ export function EditionAssignment({
       }
     } catch (reason) {
       if (!signal.aborted && request === generation.current) {
-        setError(mediaActionError(reason, t('mediaAdmin.assign.readFailed')));
+        setError({ cause: reason, fallback: 'mediaAdmin.assign.readFailed' });
         setReadFailure(true);
       }
     } finally {
@@ -98,7 +101,7 @@ export function EditionAssignment({
     const signal = lifetime.current?.signal;
     if (!target || saving || !signal || signal.aborted) return;
     setSaving(true);
-    setError('');
+    setError(null);
     setReadFailure(false);
     try {
       const updated = await api.request<Detail>(
@@ -109,7 +112,7 @@ export function EditionAssignment({
       );
       if (!signal.aborted) onAssigned(updated);
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.assign.failed')));
+      if (!signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.assign.failed' });
     } finally {
       if (!signal.aborted) setSaving(false);
     }
@@ -118,7 +121,7 @@ export function EditionAssignment({
     const signal = lifetime.current?.signal;
     if (saving || !createPreview || !newTitle.trim() || !signal || signal.aborted) return;
     setSaving(true);
-    setError('');
+    setError(null);
     setReadFailure(false);
     try {
       const updated = await api.request<Detail>(
@@ -129,11 +132,12 @@ export function EditionAssignment({
       );
       if (!signal.aborted) onAssigned(updated);
     } catch (reason) {
-      if (!signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.assign.createFailed')));
+      if (!signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.assign.createFailed' });
     } finally {
       if (!signal.aborted) setSaving(false);
     }
   }
+  const errorText = error ? mediaActionError(error.cause, t(error.fallback)) : '';
   return (
     <section aria-label={t('mediaAdmin.assign.label')} className="media-edition media-edition-assignment">
       <h3>{t('mediaAdmin.assign.heading', { edition: edition.label })}</h3>
@@ -198,9 +202,9 @@ export function EditionAssignment({
         <button disabled={saving}>{t('mediaAdmin.assign.search')}</button>
       </form>
       {loading && <MediaLoading label={t('mediaAdmin.assign.loading')} layout="tracks" count={3} />}
-      {error && (
+      {errorText && (
         <div className="media-error" role="alert">
-          <p>{error}</p>
+          <p>{errorText}</p>
           {readFailure && (
             <button
               disabled={loading || saving}

@@ -16,6 +16,29 @@ import { ApiError } from '../../../api/errors.ts';
 import type { MediaChannel } from '../api/media-api.ts';
 import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
+type TaskNoticeKey =
+  | 'mediaAdmin.pages.scanSubmittedOne'
+  | 'mediaAdmin.pages.scanSubmittedAll'
+  | 'mediaAdmin.pages.aiScanCreatedOne'
+  | 'mediaAdmin.pages.aiScanCreatedAll'
+  | 'mediaAdmin.pages.scanCancelled'
+  | 'mediaAdmin.pages.scanDeleted'
+  | 'mediaAdmin.pages.aiScanDeleted';
+
+type TaskErrorState =
+  | { kind: 'cause'; cause: unknown }
+  | { kind: 'batch'; submitted: number; failed: Array<{ name: string; reason: unknown }> };
+
+class BatchScanError extends Error {
+  submitted: number;
+  failed: Array<{ name: string; reason: unknown }>;
+  constructor(submitted: number, failed: Array<{ name: string; reason: unknown }>) {
+    super('BATCH_SCAN_PARTIAL_FAILED');
+    this.submitted = submitted;
+    this.failed = failed;
+  }
+}
+
 export function MediaTasksPage() {
   const { t } = useI18n();
   const runtime = useRuntime();
@@ -25,8 +48,8 @@ export function MediaTasksPage() {
   const role = useAuthStore((state) => state.verifiedUser?.role);
   const queryClient = useQueryClient();
   const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState('');
-  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState<TaskErrorState | null>(null);
+  const [actionNotice, setActionNotice] = useState<TaskNoticeKey | ''>('');
   // AI 扫描 is offered only while 启用 AI and 启用 AI 扫描 are on and AI is configured (系统设置 → AI 功能).
   // Unknown (still asking) draws no tab, like the reader's AI 总结; a server without the
   // capabilities endpoint predates the switches and keeps the tab.
@@ -73,17 +96,21 @@ export function MediaTasksPage() {
     next.set('tab', value);
     setParams(next, { state: location.state });
   };
-  const runAction = async (action: () => Promise<void>, notice: string) => {
+  const runAction = async (action: () => Promise<void>, notice: TaskNoticeKey) => {
     if (actionBusy) return;
     setActionBusy(true);
-    setActionError('');
+    setActionError(null);
     setActionNotice('');
     try {
       await action();
       setActionNotice(notice);
       await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
-      setActionError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.pages.requestFailed'));
+      setActionError(
+        error instanceof BatchScanError
+          ? { kind: 'batch', submitted: error.submitted, failed: error.failed }
+          : { kind: 'cause', cause: error },
+      );
     } finally {
       setActionBusy(false);
     }
@@ -104,31 +131,14 @@ export function MediaTasksPage() {
           );
           await jobs.refetch();
           const failed = results.flatMap((result, index) =>
-            result.status === 'rejected'
-              ? [
-                  t('mediaAdmin.pages.batchScanItemFailed', {
-                    name: all[index]!.name,
-                    error:
-                      result.reason instanceof Error
-                        ? formatApiError(result.reason)
-                        : t('mediaAdmin.pages.submitFailed'),
-                  }),
-                ]
-              : [],
+            result.status === 'rejected' ? [{ name: all[index]!.name, reason: result.reason }] : [],
           );
-          if (failed.length)
-            throw new Error(
-              t('mediaAdmin.pages.batchScanPartialFailed', {
-                submitted: all.length - failed.length,
-                failed: failed.length,
-                details: failed.join(t('mediaAdmin.listSeparator')),
-              }),
-            );
+          if (failed.length) throw new BatchScanError(all.length - failed.length, failed);
           return;
         }
         await jobs.refetch();
       },
-      id ? t('mediaAdmin.pages.scanSubmittedOne') : t('mediaAdmin.pages.scanSubmittedAll'),
+      id ? 'mediaAdmin.pages.scanSubmittedOne' : 'mediaAdmin.pages.scanSubmittedAll',
     );
   const startAiScan = (id?: string) =>
     runAction(
@@ -136,8 +146,28 @@ export function MediaTasksPage() {
         await runtime.mediaApi.startAiScan(id);
         await aiJobs.refetch();
       },
-      id ? t('mediaAdmin.pages.aiScanCreatedOne') : t('mediaAdmin.pages.aiScanCreatedAll'),
+      id ? 'mediaAdmin.pages.aiScanCreatedOne' : 'mediaAdmin.pages.aiScanCreatedAll',
     );
+  const actionErrorText = !actionError
+    ? ''
+    : actionError.kind === 'batch'
+      ? t('mediaAdmin.pages.batchScanPartialFailed', {
+          submitted: t('mediaAdmin.pages.libraryCount', { count: actionError.submitted }),
+          failed: actionError.failed.length,
+          details: actionError.failed
+            .map((entry) =>
+              t('mediaAdmin.pages.batchScanItemFailed', {
+                name: entry.name,
+                error:
+                  entry.reason instanceof Error ? formatApiError(entry.reason) : t('mediaAdmin.pages.submitFailed'),
+              }),
+            )
+            .join(t('mediaAdmin.listSeparator')),
+        })
+      : actionError.cause instanceof Error
+        ? formatApiError(actionError.cause)
+        : t('mediaAdmin.pages.requestFailed');
+  const actionNoticeText = actionNotice ? t(actionNotice) : '';
   const libraryItems = libraries.data?.items ?? [];
   const libraryName = libraryItems.find((item) => item.id === libraryId)?.name;
   const setLibrary = (value: string) => {
@@ -225,8 +255,8 @@ export function MediaTasksPage() {
         {requestedLibraryId && !libraryId && !libraries.isPending && !libraries.error && (
           <Callout tone="warning">{t('mediaAdmin.pages.selectedLibraryMissing')}</Callout>
         )}
-        <FloatingNotice message={actionError} error />
-        <FloatingNotice message={actionNotice} kind="success" />
+        <FloatingNotice message={actionErrorText} error />
+        <FloatingNotice message={actionNoticeText} kind="success" />
         <QueryFeedback
           pending={libraries.isPending || (tab === 'scan' ? jobs.isPending : tab === 'ai' ? aiJobs.isPending : false)}
           error={libraries.error || (tab === 'scan' ? jobs.error : tab === 'ai' ? aiJobs.error : null)}
@@ -269,13 +299,13 @@ export function MediaTasksPage() {
                 void runAction(async () => {
                   await runtime.mediaApi.request(`jobs/${encodeURIComponent(id)}/cancel`, 'POST');
                   await jobs.refetch();
-                }, t('mediaAdmin.pages.scanCancelled'));
+                }, 'mediaAdmin.pages.scanCancelled');
               }}
               onDelete={(id) => {
                 void runAction(async () => {
                   await runtime.mediaApi.request(`scan-jobs/${encodeURIComponent(id)}`, 'DELETE');
                   await jobs.refetch();
-                }, t('mediaAdmin.pages.scanDeleted'));
+                }, 'mediaAdmin.pages.scanDeleted');
               }}
             />
           </div>
@@ -308,7 +338,7 @@ export function MediaTasksPage() {
                 void runAction(async () => {
                   await runtime.mediaApi.deleteAiScanJob(id);
                   await aiJobs.refetch();
-                }, t('mediaAdmin.pages.aiScanDeleted'));
+                }, 'mediaAdmin.pages.aiScanDeleted');
               }}
             />
           </div>

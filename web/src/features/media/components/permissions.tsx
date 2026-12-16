@@ -29,7 +29,7 @@ export function MediaPermissions({
     [cause, setCause] = useState<unknown>();
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<null | { kind: 'load' | 'save'; cause: unknown }>(null);
   const [attempt, setAttempt] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const pending = useRef<AbortController | null>(null),
@@ -57,7 +57,7 @@ export function MediaPermissions({
   useEffect(() => {
     const controller = new AbortController();
     setReady(false);
-    setError('');
+    setError(null);
     setCause(undefined);
     void Promise.all([
       api.users(),
@@ -79,7 +79,7 @@ export function MediaPermissions({
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.permissions.loadFailed'));
+          setError({ kind: 'load', cause: error });
           setCause(error);
         }
       });
@@ -93,26 +93,30 @@ export function MediaPermissions({
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       await api.request(`libraries/${library.id}/access`, 'PUT', { access, userIds: selected }, controller.signal);
       if (!controller.signal.aborted) onSaved(access);
     } catch (error) {
-      if (!controller.signal.aborted)
-        setError(
-          error instanceof ApiError && error.kind === 'offline'
-            ? t('mediaAdmin.permissions.offline')
-            : error instanceof ApiError && error.code === 'ADMIN_REQUIRED'
-              ? t('mediaAdmin.permissions.adminRequired')
-              : error instanceof Error
-                ? formatApiError(error)
-                : t('mediaAdmin.permissions.saveFailed'),
-        );
+      if (!controller.signal.aborted) setError({ kind: 'save', cause: error });
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setSaving(false);
     }
   };
+  const errorText = !error
+    ? ''
+    : error.kind === 'load'
+      ? error.cause instanceof Error
+        ? formatApiError(error.cause)
+        : t('mediaAdmin.permissions.loadFailed')
+      : error.cause instanceof ApiError && error.cause.kind === 'offline'
+        ? t('mediaAdmin.permissions.offline')
+        : error.cause instanceof ApiError && error.cause.code === 'ADMIN_REQUIRED'
+          ? t('mediaAdmin.permissions.adminRequired')
+          : error.cause instanceof Error
+            ? formatApiError(error.cause)
+            : t('mediaAdmin.permissions.saveFailed');
   return (
     <section className="media-permissions-page">
       <header className="media-settings-heading">
@@ -154,21 +158,21 @@ export function MediaPermissions({
           <h2>{library.name}</h2>
           <p>{t('mediaAdmin.permissions.intro')}</p>
         </div>
-        {error &&
+        {errorText &&
           (ready ? (
             <div role="alert" className="media-error">
-              {error}
+              {errorText}
             </div>
           ) : (
             <MediaScreenError
               fullPage
               error={cause}
-              message={error}
+              message={errorText}
               busy={false}
               onRetry={() => setAttempt((value) => value + 1)}
             />
           ))}
-        {!ready && !error && (
+        {!ready && !errorText && (
           <MediaLoading layout="list" square count={4} label={t('mediaAdmin.permissions.loading')} />
         )}
         {ready && (

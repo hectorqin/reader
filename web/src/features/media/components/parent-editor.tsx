@@ -22,7 +22,13 @@ export function MusicParentEditor({
     [total, setTotal] = useState(0),
     [target, setTarget] = useState<Item | null>(null);
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState<{
+      cause: unknown;
+      fallback:
+        | 'mediaAdmin.parentEditor.loadFailed'
+        | 'mediaAdmin.parentEditor.saveFailed'
+        | 'mediaAdmin.parentEditor.refreshFailed';
+    } | null>(null),
     [attempt, setAttempt] = useState(0);
   const [conflict, setConflict] = useState(false);
   const [newTitle, setNewTitle] = useState(''),
@@ -34,7 +40,7 @@ export function MusicParentEditor({
     if (!open) return;
     const controller = new AbortController();
     setBusy(true);
-    setError('');
+    setError(null);
     setItems([]);
     setTarget(null);
     setNewPreview(false);
@@ -47,7 +53,7 @@ export function MusicParentEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.parentEditor.loadFailed')));
+        if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.parentEditor.loadFailed' });
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
@@ -60,7 +66,7 @@ export function MusicParentEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const updated = await api.request<Detail>(
         'items/' + item.id + '/parent',
@@ -79,7 +85,7 @@ export function MusicParentEditor({
       }
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(mediaActionError(reason, t('mediaAdmin.parentEditor.saveFailed')));
+        setError({ cause: reason, fallback: 'mediaAdmin.parentEditor.saveFailed' });
         if (reason instanceof ApiError && reason.code === 'MEDIA_PARENT_CHANGED') {
           setConflict(true);
           setTarget(null);
@@ -96,7 +102,7 @@ export function MusicParentEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const updated = await api.detail(item.id, controller.signal);
       if (!controller.signal.aborted) {
@@ -106,12 +112,13 @@ export function MusicParentEditor({
         setAttempt((value) => value + 1);
       }
     } catch (reason) {
-      if (!controller.signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.parentEditor.refreshFailed')));
+      if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.parentEditor.refreshFailed' });
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = error ? mediaActionError(error.cause, t(error.fallback)) : '';
   return (
     <section className="media-parent-editor">
       <button disabled={busy} onClick={() => setOpen((value) => !value)}>
@@ -139,9 +146,9 @@ export function MusicParentEditor({
             />
             <button disabled={busy}>{t('mediaAdmin.assign.search')}</button>
           </form>
-          {error && (
+          {errorText && (
             <p className="media-error" role="alert">
-              {error}
+              {errorText}
               {!conflict && (
                 <button disabled={busy} onClick={() => setAttempt((value) => value + 1)}>
                   {t('mediaAdmin.parentEditor.retryLoad')}

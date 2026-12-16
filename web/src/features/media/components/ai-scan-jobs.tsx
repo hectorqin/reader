@@ -120,7 +120,7 @@ export function AiScanJobs({
             <small>
               {t('mediaAdmin.aiJobs.progressSummary', {
                 processed: job.processedPaths,
-                total: job.totalPaths,
+                count: job.totalPaths,
                 results: t('mediaAdmin.aiJobs.resultCount', { count: job.resultCount }),
                 elapsed: elapsed(job),
               })}

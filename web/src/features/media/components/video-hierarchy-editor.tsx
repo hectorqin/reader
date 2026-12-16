@@ -27,7 +27,10 @@ export function VideoHierarchyEditor({
   const [number, setNumber] = useState(String(item.ordinal ?? '')),
     [preview, setPreview] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState<{
+      cause: unknown;
+      fallback: 'mediaAdmin.videoHierarchy.loadFailed' | 'mediaAdmin.videoHierarchy.saveFailed';
+    } | null>(null),
     [conflict, setConflict] = useState(false);
   const [creating, setCreating] = useState(false),
     [seriesTitle, setSeriesTitle] = useState(''),
@@ -42,7 +45,7 @@ export function VideoHierarchyEditor({
     if (!open) return;
     const controller = new AbortController();
     setBusy(true);
-    setError('');
+    setError(null);
     setShows([]);
     setShow(null);
     setTarget(null);
@@ -58,7 +61,7 @@ export function VideoHierarchyEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(mediaActionError(reason, t('mediaAdmin.videoHierarchy.loadFailed')));
+        if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.videoHierarchy.loadFailed' });
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
@@ -75,12 +78,12 @@ export function VideoHierarchyEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await operation(controller.signal);
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(mediaActionError(reason, t('mediaAdmin.videoHierarchy.saveFailed')));
+        setError({ cause: reason, fallback: 'mediaAdmin.videoHierarchy.saveFailed' });
         if (reason instanceof ApiError && reason.code === 'MEDIA_PARENT_CHANGED') {
           setConflict(true);
           setPreview(false);
@@ -92,6 +95,7 @@ export function VideoHierarchyEditor({
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = error ? mediaActionError(error.cause, t(error.fallback)) : '';
   const select = (candidate: Item) =>
     void run(async (signal) => {
       const detail = await api.detail(candidate.id, signal);
@@ -143,9 +147,9 @@ export function VideoHierarchyEditor({
             {isSeason ? t('mediaAdmin.videoHierarchy.headingSeason') : t('mediaAdmin.videoHierarchy.headingEpisode')}
           </h2>
           <p>{isSeason ? t('mediaAdmin.videoHierarchy.introSeason') : t('mediaAdmin.videoHierarchy.introEpisode')}</p>
-          {error && (
+          {errorText && (
             <p className="media-error" role="alert">
-              {error}
+              {errorText}
             </p>
           )}
           {conflict ? (

@@ -28,6 +28,7 @@ import { EditionAssignment } from '../src/features/media/components/edition-assi
 import { ResourceInfo } from '../src/features/media/components/resource-info.tsx';
 import { ResourcePanel } from '../src/features/media/components/resource-panel.tsx';
 import { MediaFolders } from '../src/features/media/components/folders.tsx';
+import { FolderRecognition } from '../src/features/media/components/folder-recognition.tsx';
 import { VideoHierarchyEditor } from '../src/features/media/components/video-hierarchy-editor.tsx';
 import { MusicParentEditor } from '../src/features/media/components/parent-editor.tsx';
 import { MediaLibrariesPage } from '../src/features/media/pages/MediaLibrariesPage.tsx';
@@ -472,6 +473,240 @@ describe('tasks, folders, metadata, editions and hierarchy in English', () => {
     const track: Detail = { ...sampleDetail, kind: 'track' };
     await act(async () => render(<MusicParentEditor api={api} item={track} onUpdated={() => {}} />, root));
     expect(root.textContent).toContain('Change album');
+    expect(CJK.test(root.textContent ?? '')).toBe(false);
+  });
+});
+
+describe('live locale switching and singular plural boundaries', () => {
+  it('rewords MediaTasksPage batch scan partial failure (singular 1 library) and notice on live locale switch', async () => {
+    useAuthStore.setState({
+      session: { accessToken: 't' } as never,
+      verifiedUser: { id: 'a1', username: 'admin', displayName: 'Admin', role: 'admin', disabled: false } as never,
+    });
+    const lib1: Library = { id: 'lib1', name: 'Movies', kind: 'video', access: 'all' };
+    const lib2: Library = { id: 'lib2', name: 'Shows', kind: 'video', access: 'all' };
+    const runtime = {
+      api: { aiCapabilities: vi.fn(async () => ({ summary: true, scan: true })) },
+      mediaApi: {
+        preferenceScope: () => 'live-switch-tasks',
+        libraries: vi.fn(async () => ({ items: [lib1, lib2] })),
+        request: vi.fn(async (path: string, method?: string) => {
+          if (method === 'POST' && path === 'libraries/lib2/scan') throw 'boom';
+          if (method === 'POST' && path === 'libraries/lib1/scan') return {};
+          if (path.startsWith('scan-jobs')) return { items: [] };
+          return { items: [] };
+        }),
+        aiScanJobs: vi.fn(async () => ({ items: [] })),
+      },
+    } as never;
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () =>
+      render(
+        <RuntimeContext value={runtime}>
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={['/media/video/settings/tasks']}>
+              <Routes>
+                <Route path="/media/:channel/settings/tasks" element={<MediaTasksPage />} />
+              </Routes>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </RuntimeContext>,
+        root,
+      ),
+    );
+    await vi.waitFor(() => expect(root.textContent).toContain('扫描全部媒体库'));
+    const scanAllBtn = [...root.querySelectorAll('button')].find((b) => b.textContent === '扫描全部媒体库')!;
+    await act(async () => scanAllBtn.click());
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('已提交 1 个媒体库，1 个未能开始：Shows（提交失败）'),
+    );
+
+    await act(async () => {
+      await setLocalePreference('en');
+    });
+    expect(document.body.textContent).toContain('Started 1 library; 1 could not start: Shows (Submission failed)');
+    expect(CJK.test(document.body.textContent ?? '')).toBe(false);
+
+    await act(async () => {
+      await setLocalePreference('zh-CN');
+    });
+    expect(document.body.textContent).toContain('已提交 1 个媒体库，1 个未能开始：Shows（提交失败）');
+  });
+
+  it('rewords MetadataMatcher load error, MetadataEditor validation error, FolderRecognition notice and MediaFolders error on live switch', async () => {
+    const failingMatcherApi = {
+      request: vi.fn(async () => {
+        throw new Error('provider-down');
+      }),
+    } as unknown as MediaApi;
+    await act(async () =>
+      render(<MetadataMatcher api={failingMatcherApi} item={sampleDetail} onUpdated={() => {}} layout="page" />, root),
+    );
+    await vi.waitFor(() => expect(root.textContent).toContain('读取已存候选失败'));
+    await act(async () => {
+      await setLocalePreference('en');
+    });
+    expect(root.textContent).toContain('Could not load saved candidates');
+    expect(root.textContent).toContain('Retry providers & candidates');
+    await act(async () => {
+      await setLocalePreference('zh-CN');
+    });
+    expect(root.textContent).toContain('读取已存候选失败');
+
+    await act(async () => render(null, root));
+    const editorApi = { request: vi.fn(async () => sampleDetail) } as unknown as MediaApi;
+    await act(async () => render(<MetadataEditor api={editorApi} item={sampleDetail} onUpdated={() => {}} />, root));
+    const yearInput = root.querySelector<HTMLInputElement>('input[aria-label="年份"]')!;
+    await act(async () => {
+      yearInput.value = 'abc';
+      yearInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(root.textContent).toContain('年份请输入 0–9999 的整数');
+    await act(async () => {
+      await setLocalePreference('en');
+    });
+    expect(root.textContent).toContain('Enter an integer between 0 and 9999');
+    expect(CJK.test(root.textContent ?? '')).toBe(false);
+
+    await act(async () => {
+      await setLocalePreference('zh-CN');
+    });
+    await act(async () => render(null, root));
+    const recognitionApi = {
+      request: vi.fn(async (path: string, method?: string) => {
+        if (method === 'GET') return { rule: null, inherited: null, revision: 'r1' };
+        if (method === 'PUT') return { revision: 'r2' };
+        if (path.includes('preview')) {
+          return {
+            id: 'p1',
+            items: [
+              {
+                assetId: 'a1',
+                ref: 'movie.mkv',
+                status: 'ready',
+                reason: 'ok',
+                before: null,
+                after: { kind: 'movie', metadata: { title: 'Movie' } },
+              },
+            ],
+          };
+        }
+        return {};
+      }),
+    } as unknown as MediaApi;
+    await act(async () =>
+      render(
+        <FolderRecognition
+          api={recognitionApi}
+          libraryId="lib1"
+          path=""
+          disabled={false}
+          onBusy={() => {}}
+          onApplied={() => {}}
+        />,
+        root,
+      ),
+    );
+    const openBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('识别规则与预览'))!;
+    await act(async () => openBtn.click());
+    await vi.waitFor(() => expect(root.textContent).toContain('保存规则'));
+    const saveBtn = [...root.querySelectorAll('button')].find((b) => b.textContent === '保存规则')!;
+    await act(async () => saveBtn.click());
+    await vi.waitFor(() => expect(root.textContent).toContain('目录规则已保存'));
+    await act(async () => {
+      await setLocalePreference('en');
+    });
+    expect(root.textContent).toContain('Folder rule saved. Existing items have not been changed.');
+    // The sheet's open <dialog> hosts the shared Notyf container, which can still hold an
+    // earlier screen's exiting toast in jsdom; only the component's own text is under test.
+    const ownText = root.cloneNode(true) as HTMLElement;
+    ownText.querySelectorAll('.notyf, .notyf-announcer').forEach((node) => node.remove());
+    expect(CJK.test(ownText.textContent ?? '')).toBe(false);
+
+    await act(async () => {
+      await setLocalePreference('zh-CN');
+    });
+    await act(async () => render(null, root));
+    const failingFolderApi = {
+      request: vi.fn(async () => {
+        throw 'folder-err';
+      }),
+    } as unknown as MediaApi;
+    await act(async () =>
+      render(
+        <MediaFolders
+          api={failingFolderApi}
+          libraryId="lib1"
+          video
+          admin
+          onPlay={async () => {}}
+          onQueue={async () => {}}
+          onDetail={() => {}}
+        />,
+        root,
+      ),
+    );
+    await vi.waitFor(() => expect(root.textContent).toContain('无法读取文件夹'));
+    await act(async () => {
+      await setLocalePreference('en');
+    });
+    expect(root.textContent).toContain('Could not read folder');
+    expect(root.textContent).toContain('Reload');
+  });
+
+  it('uses grammatically singular English wording for EditionOrganizer splitBody and AiScanJobs progressSummary', async () => {
+    await setLocalePreference('en');
+    const api = {
+      request: vi.fn(async () => sampleDetail),
+      aiScanBatches: vi.fn(async () => ({ items: [] })),
+    } as unknown as MediaApi;
+    await act(async () =>
+      render(<EditionOrganizer api={api} item={sampleDetail} edition={sampleEdition} onUpdated={() => {}} />, root),
+    );
+    const nameInput = root.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!;
+    await act(async () => {
+      nameInput.value = 'Bonus';
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const firstCheckbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => firstCheckbox.click());
+    const previewBtn = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Preview changes')!;
+    await act(async () => previewBtn.click());
+    expect(root.textContent).toContain('Move 1 file (1 part); 1 file remains in the original edition.');
+    expect(CJK.test(root.textContent ?? '')).toBe(false);
+
+    await act(async () => render(null, root));
+    await act(async () =>
+      render(
+        <AiScanJobs
+          api={api}
+          jobs={[
+            {
+              id: 'ai-singular',
+              libraryId: 'lib1',
+              path: '',
+              state: 'complete',
+              processedPaths: 1,
+              totalPaths: 1,
+              batchCount: 1,
+              resultCount: 1,
+              startedAt: Date.now() - 500,
+              finishedAt: Date.now(),
+              error: null,
+            },
+          ]}
+          libraries={[sampleLibrary]}
+          busy={false}
+          onDelete={() => {}}
+        />,
+        root,
+      ),
+    );
+    expect(root.textContent).toContain('1/1 path · 1 result');
     expect(CJK.test(root.textContent ?? '')).toBe(false);
   });
 });

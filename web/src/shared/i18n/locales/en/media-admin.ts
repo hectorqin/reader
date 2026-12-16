@@ -17,7 +17,7 @@ export const mediaAdmin = {
   },
   'mediaAdmin.assign.createSummary': 'Target item missing? Create a new item',
   'mediaAdmin.assign.createIntro':
-    'Creates a new item of the same type in this library, keeping the album or season. Only the new title is set; descriptions, online matches, and manual metadata are not copied and can be edited afterwards.',
+    'Creates a new item of the same type in this library, keeping the album or season. Only the new title is set; descriptions, online matches, and manual metadata are not copied and can be edited afterward.',
   'mediaAdmin.assign.newTitle': 'New item title',
   'mediaAdmin.assign.preview': 'Preview new item',
   'mediaAdmin.assign.confirmCreateLabel': 'Confirm new item',
@@ -105,8 +105,10 @@ export const mediaAdmin = {
   'mediaAdmin.organize.split': 'Split into new edition',
   'mediaAdmin.organize.merge': 'Merge into existing edition',
   'mediaAdmin.organize.newName': 'New edition name',
-  'mediaAdmin.organize.selected':
-    'Selected {selected} of {total} files. At least one file must stay in the original edition.',
+  'mediaAdmin.organize.selected': {
+    one: 'Selected {selected} of {count} file. At least one file must stay in the original edition.',
+    other: 'Selected {selected} of {count} files. At least one file must stay in the original edition.',
+  },
   'mediaAdmin.organize.findFile': 'Find file or chapter',
   'mediaAdmin.organize.fileMeta': '{parts} · {status}',
   'mediaAdmin.organize.through': ' · through {title}',
@@ -121,7 +123,10 @@ export const mediaAdmin = {
   'mediaAdmin.organize.confirmLabel': 'Confirm edition changes',
   'mediaAdmin.organize.splitTitle': 'Split “{name}” from “{source}”',
   'mediaAdmin.organize.mergeTitle': 'Merge “{source}” into “{target}”',
-  'mediaAdmin.organize.splitBody': 'Move {files} ({parts}); {kept} remain in the original edition.',
+  'mediaAdmin.organize.splitBody': {
+    one: 'Move {files} ({parts}); {count} file remains in the original edition.',
+    other: 'Move {files} ({parts}); {count} files remain in the original edition.',
+  },
   'mediaAdmin.organize.mergeBody': {
     one: 'Resulting edition will have {count} part. The target edition name is kept and the source edition is removed.',
     other:
@@ -201,7 +206,10 @@ export const mediaAdmin = {
   },
   'mediaAdmin.recognition.previewNote':
     'Items needing review are unselected by default; manually organized, online-matched, or multi-edition items are protected. Resource, edition, and part IDs stay stable so progress and queues remain valid.',
-  'mediaAdmin.recognition.selected': 'Selected {selected} / {total} items (preserved across pages)',
+  'mediaAdmin.recognition.selected': {
+    one: 'Selected {selected} / {count} item (preserved across pages)',
+    other: 'Selected {selected} / {count} items (preserved across pages)',
+  },
   'mediaAdmin.recognition.selectPage': 'Select page',
   'mediaAdmin.recognition.selectAll': 'Select all eligible',
   'mediaAdmin.recognition.clear': 'Clear selection',
@@ -396,7 +404,7 @@ export const mediaAdmin = {
     'Scan did not finish; existing data was kept. Check the media files and server logs, then retry.',
   'mediaAdmin.scanFeedback.serverRestarted':
     'Server restart interrupted the scan; existing data was kept. Please rescan.',
-  'mediaAdmin.scanFeedback.cancelled': 'Scan cancelled; existing data was kept.',
+  'mediaAdmin.scanFeedback.cancelled': 'Scan canceled; existing data was kept.',
   'mediaAdmin.scanFeedback.unknown': 'Scan did not finish. Check server logs and retry.',
 
   // Scan settings
@@ -442,7 +450,7 @@ export const mediaAdmin = {
   'mediaAdmin.pages.requestFailed': 'Request failed. Please try again later.',
   'mediaAdmin.pages.submitFailed': 'Submission failed',
   'mediaAdmin.pages.batchScanItemFailed': '{name} ({error})',
-  'mediaAdmin.pages.batchScanPartialFailed': 'Started {submitted} libraries; {failed} could not start: {details}',
+  'mediaAdmin.pages.batchScanPartialFailed': 'Started {submitted}; {failed} could not start: {details}',
   'mediaAdmin.pages.scanSubmittedOne': 'Scan task submitted for this library.',
   'mediaAdmin.pages.scanSubmittedAll': 'Batch scan tasks submitted.',
   'mediaAdmin.pages.aiScanCreatedOne': 'AI scan job created for this library.',
@@ -466,7 +474,7 @@ export const mediaAdmin = {
   'mediaAdmin.pages.scanLeadAll':
     'Scan each library folder and update its index; existing data is kept if reading fails.',
   'mediaAdmin.pages.scanHistory': 'Scan history',
-  'mediaAdmin.pages.scanCancelled': 'Scan cancelled.',
+  'mediaAdmin.pages.scanCancelled': 'Scan canceled.',
   'mediaAdmin.pages.scanDeleted': 'Scan record deleted.',
   'mediaAdmin.pages.aiLeadOne': 'Use AI to identify unfiled files in “{name}”. Review results before acting.',
   'mediaAdmin.pages.aiLeadAll': 'Use AI to identify unfiled files across libraries. Review results before acting.',
@@ -490,7 +498,10 @@ export const mediaAdmin = {
   'mediaAdmin.aiJobs.parsedResults': { one: 'Parsed results ({count})', other: 'Parsed results ({count})' },
   'mediaAdmin.aiJobs.empty': 'No AI scan jobs yet.',
   'mediaAdmin.aiJobs.wholeLibrary': 'Entire library',
-  'mediaAdmin.aiJobs.progressSummary': '{processed}/{total} paths · {results} · {elapsed}',
+  'mediaAdmin.aiJobs.progressSummary': {
+    one: '{processed}/{count} path · {results} · {elapsed}',
+    other: '{processed}/{count} paths · {results} · {elapsed}',
+  },
   'mediaAdmin.aiJobs.resultCount': { one: '{count} result', other: '{count} results' },
   'mediaAdmin.aiJobs.deleteHistory': 'Delete AI scan record',
   'mediaAdmin.aiJobs.hideDetails': 'Hide details',
@@ -560,7 +571,7 @@ export const mediaAdmin = {
   },
   'mediaAdmin.libraryList.scanProgress': 'Scan progress',
   'mediaAdmin.libraryList.viewDetails': 'View details',
-  'mediaAdmin.libraryList.lastScanCancelled': 'Last scan cancelled · {time}',
+  'mediaAdmin.libraryList.lastScanCancelled': 'Last scan canceled · {time}',
   'mediaAdmin.libraryList.lastScan': 'Last scan {time}',
   'mediaAdmin.libraryList.notScanned': 'Not scanned yet',
   'mediaAdmin.libraryList.rescan': 'Rescan',
@@ -765,7 +776,7 @@ export const mediaAdmin = {
   'mediaAdmin.scanJobs.state.running': 'Running',
   'mediaAdmin.scanJobs.state.complete': 'Completed',
   'mediaAdmin.scanJobs.state.failed': 'Failed',
-  'mediaAdmin.scanJobs.state.cancelled': 'Cancelled',
+  'mediaAdmin.scanJobs.state.cancelled': 'Canceled',
   'mediaAdmin.scanJobs.phase.list': 'Listing files',
   'mediaAdmin.scanJobs.phase.probe': 'Probing media',
   'mediaAdmin.scanJobs.phase.stat': 'Checking files',
@@ -803,7 +814,7 @@ export const mediaAdmin = {
   'mediaAdmin.scrapeJobs.name.unchanged': 'Already matched',
   'mediaAdmin.scrapeJobs.name.failed': 'Failed',
   'mediaAdmin.scrapeJobs.name.complete': 'Finished',
-  'mediaAdmin.scrapeJobs.name.cancelled': 'Cancelled',
+  'mediaAdmin.scrapeJobs.name.cancelled': 'Canceled',
   'mediaAdmin.scrapeJobs.name.interrupted': 'Interrupted',
   'mediaAdmin.scrapeJobs.explain.review':
     'Not auto-saved. Open the item to review candidates (older jobs may no longer retain candidates).',

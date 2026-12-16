@@ -148,13 +148,15 @@ export function MediaFolders({
     [chapters, setChapters] = useState(initialLocation?.chapters ?? {});
   const [listing, setListing] = useState<Listing | null>(null),
     [file, setFile] = useState<FileDetail | null>(null),
-    [error, setError] = useState(''),
+    [hasError, setHasError] = useState(false),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState<'mediaAdmin.folders.queued' | ''>('');
   const [loading, setLoading] = useState(true),
     [cause, setCause] = useState<unknown>(),
-    [actionError, setActionError] = useState('');
-  const [cleanupNotice, setCleanupNotice] = useState('');
+    [actionError, setActionError] = useState<{ cause: unknown; queue: boolean } | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<
+    null | { kind: 'applied' } | { kind: 'cleaned'; count: number; returnedUp: boolean }
+  >(null);
   const generation = useRef(0);
   const folderRoot = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -163,9 +165,9 @@ export function MediaFolders({
     setLoading(true);
     setListing(null);
     setFile(null);
-    setError('');
+    setHasError(false);
     setCause(undefined);
-    setActionError('');
+    setActionError(null);
     setNotice('');
     setBusy(false);
     void (async () => {
@@ -193,7 +195,7 @@ export function MediaFolders({
         }
       } catch (error) {
         if (!abort.signal.aborted) {
-          setError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.folders.readFailed'));
+          setHasError(true);
           setCause(error);
         }
       } finally {
@@ -209,7 +211,7 @@ export function MediaFolders({
     onLocationChange?.({ path, offset, assetId, editions, chapters });
   }, [path, offset, assetId]);
   function open(next: string) {
-    setCleanupNotice('');
+    setCleanupNotice(null);
     setPath(next);
     setOffset(0);
     setAssetId(null);
@@ -218,29 +220,39 @@ export function MediaFolders({
     if (busy) return;
     const current = generation.current;
     setBusy(true);
-    setActionError('');
+    setActionError(null);
     setNotice('');
     try {
       await run();
-      if (current === generation.current) setNotice(queue ? t('mediaAdmin.folders.queued') : '');
+      if (current === generation.current) setNotice(queue ? 'mediaAdmin.folders.queued' : '');
     } catch (error) {
-      if (current === generation.current) {
-        const text =
-          error instanceof ApiError && error.kind === 'offline'
-            ? t('mediaAdmin.folders.offline')
-            : error instanceof Error
-              ? formatApiError(error)
-              : t('mediaAdmin.actionFailed');
-        setActionError(
-          queue
-            ? t('mediaAdmin.folders.queueFailed', { error: text })
-            : t('mediaAdmin.folders.playFailed', { error: text }),
-        );
-      }
+      if (current === generation.current) setActionError({ cause: error, queue });
     } finally {
       if (current === generation.current) setBusy(false);
     }
   }
+  const error = hasError ? (cause instanceof Error ? formatApiError(cause) : t('mediaAdmin.folders.readFailed')) : '';
+  const noticeText = notice ? t(notice) : '';
+  const actionErrorText = !actionError
+    ? ''
+    : (() => {
+        const text =
+          actionError.cause instanceof ApiError && actionError.cause.kind === 'offline'
+            ? t('mediaAdmin.folders.offline')
+            : actionError.cause instanceof Error
+              ? formatApiError(actionError.cause)
+              : t('mediaAdmin.actionFailed');
+        return actionError.queue
+          ? t('mediaAdmin.folders.queueFailed', { error: text })
+          : t('mediaAdmin.folders.playFailed', { error: text });
+      })();
+  const cleanupNoticeText = !cleanupNotice
+    ? ''
+    : cleanupNotice.kind === 'applied'
+      ? t('mediaAdmin.folders.applied')
+      : cleanupNotice.returnedUp
+        ? t('mediaAdmin.folders.cleanedUp', { count: cleanupNotice.count })
+        : t('mediaAdmin.folders.cleaned', { count: cleanupNotice.count });
   const startRecognition = useRef<(() => void) | null>(null),
     startCleanup = useRef<(() => void) | null>(null);
   const managementActions =
@@ -275,7 +287,7 @@ export function MediaFolders({
             startRef={startRecognition}
             onBusy={setBusy}
             onApplied={() => {
-              setCleanupNotice(t('mediaAdmin.folders.applied'));
+              setCleanupNotice({ kind: 'applied' });
               setRetry((value) => value + 1);
             }}
           />
@@ -289,11 +301,7 @@ export function MediaFolders({
           startRef={startCleanup}
           onBusy={setBusy}
           onCleaned={(result) => {
-            setCleanupNotice(
-              result.returnPath !== path
-                ? t('mediaAdmin.folders.cleanedUp', { count: result.assets })
-                : t('mediaAdmin.folders.cleaned', { count: result.assets }),
-            );
+            setCleanupNotice({ kind: 'cleaned', count: result.assets, returnedUp: result.returnPath !== path });
             setPath(result.returnPath);
             setOffset(0);
             setRetry((value) => value + 1);
@@ -338,12 +346,12 @@ export function MediaFolders({
           onRetry={() => setRetry((value) => value + 1)}
         />
       )}
-      {actionError && (
+      {actionErrorText && (
         <div className="media-error" role="alert">
-          {actionError}
+          {actionErrorText}
         </div>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {noticeText && <p role="status">{noticeText}</p>}
       {loading && (
         <MediaLoading
           layout={assetId ? 'tracks' : 'list'}
@@ -351,7 +359,7 @@ export function MediaFolders({
           label={assetId ? t('mediaAdmin.folders.loadingFile') : t('mediaAdmin.folders.loadingFolder')}
         />
       )}
-      {cleanupNotice && <p role="status">{cleanupNotice}</p>}
+      {cleanupNoticeText && <p role="status">{cleanupNoticeText}</p>}
       {listing && (
         <div className="media-folder-listing">
           <div>

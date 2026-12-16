@@ -20,7 +20,7 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
   const { t } = useI18n();
   const [view, setView] = useState<SettingsView | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState(''),
+  const [error, setError] = useState<{ cause: unknown } | null>(null),
     [busy, setBusy] = useState(false),
     [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -46,7 +46,7 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
   async function toggle(key: string) {
     if (!view || busy) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       setView(
         await api.businessSettingsRequest<SettingsView>('scanning', 'PATCH', {
@@ -55,11 +55,16 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
         }),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? formatApiError(cause) : t('mediaAdmin.scanSettings.saveFailed'));
+      setError({ cause });
     } finally {
       setBusy(false);
     }
   }
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.scanSettings.saveFailed');
   return (
     <aside className="media-scan-settings" aria-label={t('mediaAdmin.scanSettings.title')}>
       <h2>{t('mediaAdmin.scanSettings.title')}</h2>
@@ -97,9 +102,9 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
           })}
         </div>
       )}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       <p className="media-scan-settings-note">{t('mediaAdmin.scanSettings.note')}</p>

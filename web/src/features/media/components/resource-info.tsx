@@ -44,13 +44,13 @@ export function ResourceInfo({
   const [open, setOpen] = useState(expanded),
     [attempt, setAttempt] = useState(0);
   const [resource, setResource] = useState<Resource | null>(null),
-    [error, setError] = useState('');
+    [hasError, setHasError] = useState(false);
   const [cause, setCause] = useState<unknown>();
   useEffect(() => {
     const controller = new AbortController();
     if (open) {
       setResource(null);
-      setError('');
+      setHasError(false);
       setCause(undefined);
       void api
         .request<Resource>('assets/' + encodeURIComponent(assetId), 'GET', undefined, controller.signal)
@@ -59,13 +59,14 @@ export function ResourceInfo({
         })
         .catch((error) => {
           if (!controller.signal.aborted) {
-            setError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.resource.readFailed'));
+            setHasError(true);
             setCause(error);
           }
         });
     }
     return () => controller.abort();
   }, [api, assetId, open, attempt]);
+  const error = hasError ? (cause instanceof Error ? formatApiError(cause) : t('mediaAdmin.resource.readFailed')) : '';
   const content =
     open &&
     (error ? (

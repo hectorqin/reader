@@ -243,11 +243,11 @@ export function EditionTools({
   const [editing, setEditing] = useState(false),
     [name, setName] = useState(edition.label),
     [saving, setSaving] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null);
   async function saveName() {
     if (saving || !name.trim() || name.trim() === edition.label) return;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       const result = await api.request<{ label: string }>('editions/' + encodeURIComponent(edition.id), 'PATCH', {
         label: name.trim(),
@@ -255,12 +255,13 @@ export function EditionTools({
       });
       onRename?.(result.label);
       setEditing(false);
-    } catch (error) {
-      setError(mediaActionError(error, t('mediaAdmin.edition.renameFailed')));
+    } catch (reason) {
+      setError({ cause: reason });
     } finally {
       setSaving(false);
     }
   }
+  const errorText = error ? mediaActionError(error.cause, t('mediaAdmin.edition.renameFailed')) : '';
   return (
     <aside className="media-edition-tools">
       {!managementOnly && (
@@ -334,14 +335,14 @@ export function EditionTools({
                   disabled={saving}
                   onClick={() => {
                     setEditing(false);
-                    setError('');
+                    setError(null);
                   }}
                 >
                   {t('common.action.cancel')}
                 </button>
-                {error && (
+                {errorText && (
                   <p className="media-error" role="alert">
-                    {error}
+                    {errorText}
                   </p>
                 )}
               </form>
@@ -350,7 +351,7 @@ export function EditionTools({
                 disabled={busy}
                 onClick={() => {
                   setName(edition.label);
-                  setError('');
+                  setError(null);
                   setEditing(true);
                 }}
               >

@@ -34,7 +34,13 @@ export function MediaLibraryEditor({
   const [confirmRoot, setConfirmRoot] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{
+    cause: unknown;
+    fallback:
+      | 'mediaAdmin.libraryEditor.loadFailed'
+      | 'mediaAdmin.libraryEditor.saveFailed'
+      | 'mediaAdmin.libraryEditor.deleteFailed';
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [token, setToken] = useState(''),
@@ -59,7 +65,7 @@ export function MediaLibraryEditor({
   useEffect(() => {
     const controller = new AbortController();
     setConfiguration(null);
-    setError('');
+    setError(null);
     setToken('');
     setPassword('');
     setClearToken(false);
@@ -74,8 +80,7 @@ export function MediaLibraryEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted)
-          setError(reason instanceof Error ? formatApiError(reason) : t('mediaAdmin.libraryEditor.loadFailed'));
+        if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.loadFailed' });
       });
     return () => {
       controller.abort();
@@ -96,7 +101,7 @@ export function MediaLibraryEditor({
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       const credentials = {
         ...(clearToken ? { token: '' } : token.trim() ? { token: token.trim() } : {}),
@@ -114,8 +119,7 @@ export function MediaLibraryEditor({
       );
       if (!controller.signal.aborted) onSaved(updated, rootChanged);
     } catch (reason) {
-      if (!controller.signal.aborted)
-        setError(reason instanceof Error ? formatApiError(reason) : t('mediaAdmin.libraryEditor.saveFailed'));
+      if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.saveFailed' });
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setSaving(false);
@@ -127,7 +131,7 @@ export function MediaLibraryEditor({
     const controller = new AbortController();
     pending.current = controller;
     setRemoving(true);
-    setError('');
+    setError(null);
     try {
       await api.request<void>(`libraries/${library.id}`, 'DELETE', undefined, controller.signal);
       if (controller.signal.aborted) return;
@@ -136,13 +140,14 @@ export function MediaLibraryEditor({
     } catch (reason) {
       if (!controller.signal.aborted) {
         setDeleting(false);
-        setError(reason instanceof Error ? formatApiError(reason) : t('mediaAdmin.libraryEditor.deleteFailed'));
+        setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.deleteFailed' });
       }
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setRemoving(false);
     }
   };
+  const errorText = !error ? '' : error.cause instanceof Error ? formatApiError(error.cause) : t(error.fallback);
 
   return (
     <section className="media-library-workspace">
@@ -208,9 +213,9 @@ export function MediaLibraryEditor({
           submit();
         }}
       >
-        {error && (
+        {errorText && (
           <div role="alert" className="media-error">
-            {error}
+            {errorText}
             {!configuration && (
               <button type="button" onClick={() => setAttempt((value) => value + 1)}>
                 {t('mediaAdmin.libraryEditor.retryLoad')}
@@ -218,7 +223,7 @@ export function MediaLibraryEditor({
             )}
           </div>
         )}
-        {!configuration && !error && <FloatingNotice message={t('mediaAdmin.libraryEditor.loading')} busy />}
+        {!configuration && !errorText && <FloatingNotice message={t('mediaAdmin.libraryEditor.loading')} busy />}
         <label>
           {t('mediaAdmin.libraryEditor.name')}
           <input

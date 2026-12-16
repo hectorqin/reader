@@ -67,8 +67,8 @@ export function FolderRecognition({
   const { t } = useI18n();
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null),
+    [notice, setNotice] = useState<'mediaAdmin.recognition.saved' | ''>('');
   const [mode, setMode] = useState<Mode | 'inherit'>('inherit'),
     [title, setTitle] = useState(''),
     [season, setSeason] = useState(''),
@@ -90,13 +90,12 @@ export function FolderRecognition({
     pending.current = abort;
     setBusy(true);
     onBusy(true);
-    setError('');
+    setError(null);
     setNotice('');
     try {
       await action(abort.signal);
-    } catch (error) {
-      if (!abort.signal.aborted)
-        setError(error instanceof Error ? formatApiError(error) : t('mediaAdmin.actionFailed'));
+    } catch (reason) {
+      if (!abort.signal.aborted) setError({ cause: reason });
     } finally {
       if (!abort.signal.aborted) {
         pending.current = null;
@@ -159,7 +158,7 @@ export function FolderRecognition({
     );
     if (!signal.aborted) {
       setRevision(result.revision);
-      setNotice(t('mediaAdmin.recognition.saved'));
+      setNotice('mediaAdmin.recognition.saved');
     }
   }
   const seasonLabel = (season: number | string | undefined) =>
@@ -177,6 +176,11 @@ export function FolderRecognition({
           })
         : t('mediaAdmin.recognition.movie', { title: row.after.metadata.title });
   const selectable = (row: Proposal) => ['ready', 'review'].includes(row.status);
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.actionFailed');
   const visible = preview?.items.slice(page * 30, page * 30 + 30) ?? [];
   const selectRows = (rows: Proposal[]) =>
     setSelected((current) => [...new Set([...current, ...rows.filter(selectable).map((row) => row.assetId)])]);
@@ -218,12 +222,12 @@ export function FolderRecognition({
                 {inherited.title ? ' · ' + inherited.title : ''}
               </p>
             )}
-            {error && (
+            {errorText && (
               <p className="media-error" role="alert">
-                {error}
+                {errorText}
               </p>
             )}
-            {notice && <p role="status">{notice}</p>}
+            {notice && <p role="status">{t(notice)}</p>}
             <label>
               {t('mediaAdmin.recognition.type')}
               <MediaSelect
@@ -333,7 +337,7 @@ export function FolderRecognition({
                     await save(signal);
                     if (!signal.aborted) {
                       invalidate();
-                      setNotice(t('mediaAdmin.recognition.saved'));
+                      setNotice('mediaAdmin.recognition.saved');
                     }
                   })
                 }
@@ -367,7 +371,7 @@ export function FolderRecognition({
                   <p role="status">
                     {t('mediaAdmin.recognition.selected', {
                       selected: selected.length,
-                      total: preview.items.filter(selectable).length,
+                      count: preview.items.filter(selectable).length,
                     })}
                   </p>
                   <div className="media-toolbar">

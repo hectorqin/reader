@@ -57,12 +57,14 @@ export function MetadataMatcher({
   const [selected, setSelected] = useState<Candidate | null>(null);
   const [confirmUnmatch, setConfirmUnmatch] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState<null | { kind: 'ambiguous' } | { kind: 'cause'; cause: unknown }>(null);
+  const [loadError, setLoadError] = useState<
+    '' | 'mediaAdmin.matcher.loadProvidersFailed' | 'mediaAdmin.matcher.loadSavedFailed'
+  >('');
   const [loadCause, setLoadCause] = useState<unknown>();
   const [loadRetry, setLoadRetry] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [jobNotice, setJobNotice] = useState('');
+  const [jobNotice, setJobNotice] = useState<'' | 'mediaAdmin.matcher.childJobCreated'>('');
   const abort = useRef<AbortController | null>(null);
   const previewGeneration = useRef(0);
   useEffect(() => {
@@ -84,7 +86,7 @@ export function MetadataMatcher({
     setConfirmUnmatch(false);
     setSearched(false);
     setProviders([]);
-    setError('');
+    setError(null);
     setLoadError('');
     setLoadCause(undefined);
     setBusy(false);
@@ -101,7 +103,7 @@ export function MetadataMatcher({
       })
       .catch((error) => {
         if (!controller.signal.aborted && generation === previewGeneration.current) {
-          setLoadError(t('mediaAdmin.matcher.loadProvidersFailed'));
+          setLoadError('mediaAdmin.matcher.loadProvidersFailed');
           setLoadCause(error);
         }
         return [];
@@ -125,7 +127,7 @@ export function MetadataMatcher({
       })
       .catch((error) => {
         if (!controller.signal.aborted && generation === previewGeneration.current) {
-          setLoadError(t('mediaAdmin.matcher.loadSavedFailed'));
+          setLoadError('mediaAdmin.matcher.loadSavedFailed');
           setLoadCause(error);
         }
       });
@@ -140,24 +142,29 @@ export function MetadataMatcher({
     if (!signal || signal.aborted || busy) return;
     ++previewGeneration.current;
     setBusy(true);
-    setError('');
+    setError(null);
     setLoadError('');
     setLoading(false);
     try {
       await action(signal);
     } catch (reason) {
-      if (!signal.aborted)
-        setError(
-          reason instanceof ApiError && reason.kind === 'offline'
-            ? t('mediaAdmin.matcher.offline')
-            : reason instanceof Error
-              ? formatApiError(reason)
-              : t('mediaAdmin.matcher.scrapeFailed'),
-        );
+      if (!signal.aborted) setError({ kind: 'cause', cause: reason });
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
+
+  const errorText = !error
+    ? ''
+    : error.kind === 'ambiguous'
+      ? t('mediaAdmin.matcher.autoMatchAmbiguous')
+      : error.cause instanceof ApiError && error.cause.kind === 'offline'
+        ? t('mediaAdmin.matcher.offline')
+        : error.cause instanceof Error
+          ? formatApiError(error.cause)
+          : t('mediaAdmin.matcher.scrapeFailed');
+  const loadErrorText = loadError ? t(loadError) : '';
+  const jobNoticeText = jobNotice ? t(jobNotice) : '';
 
   const match = item.metadata.onlineMatch as { provider: string; externalId: string } | undefined;
   const child = provider === 'tmdb' && ['season', 'episode'].includes(item.kind);
@@ -180,10 +187,10 @@ export function MetadataMatcher({
           <h1>{item.title}</h1>
         </div>
       )}
-      {loadError && (
+      {loadErrorText && (
         <MediaScreenError
           error={loadCause}
-          message={loadError}
+          message={loadErrorText}
           busy={busy}
           retryLabel={t('mediaAdmin.matcher.retryLoad')}
           onRetry={() => setLoadRetry((value) => value + 1)}
@@ -198,13 +205,13 @@ export function MetadataMatcher({
               void run(async (signal) => {
                 setJobNotice('');
                 await api.request(`items/${item.id}/child-scrape-job`, 'POST', {}, signal);
-                if (!signal.aborted) setJobNotice(t('mediaAdmin.matcher.childJobCreated'));
+                if (!signal.aborted) setJobNotice('mediaAdmin.matcher.childJobCreated');
               })
             }
           >
             {t('mediaAdmin.matcher.fetchChildCandidates')}
           </button>
-          {jobNotice && <p role="status">{jobNotice}</p>}
+          {jobNoticeText && <p role="status">{jobNoticeText}</p>}
         </>
       )}
       {match && (
@@ -282,7 +289,7 @@ export function MetadataMatcher({
               setCandidates([]);
               setSelected(null);
               setSearched(false);
-              setError('');
+              setError(null);
             }}
           >
             {!provider && (
@@ -349,7 +356,7 @@ export function MetadataMatcher({
                     const next = result.items || [];
                     setCandidates(next);
                     setSearched(true);
-                    setError(result.status === 'unmatched' ? '' : t('mediaAdmin.matcher.autoMatchAmbiguous'));
+                    setError(result.status === 'unmatched' ? null : { kind: 'ambiguous' });
                   }
                 })
               }
@@ -381,9 +388,9 @@ export function MetadataMatcher({
         </div>
       )}
       {loading && <MediaLoading layout="list" label={t('mediaAdmin.matcher.loading')} count={2} />}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       {busy && <FloatingNotice message={t('mediaAdmin.matcher.processing')} busy />}

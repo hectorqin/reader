@@ -39,8 +39,8 @@ export function FolderCleanup({
 }) {
   const { t } = useI18n();
   const [preview, setPreview] = useState<CleanupPreview | null>(null),
-    [message, setMessage] = useState(''),
-    [error, setError] = useState('');
+    [message, setMessage] = useState<'mediaAdmin.cleanup.none' | ''>(''),
+    [error, setError] = useState<{ cause: unknown; remove: boolean } | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -53,7 +53,7 @@ export function FolderCleanup({
     const abort = new AbortController();
     request.current = abort;
     onBusy(true);
-    setError('');
+    setError(null);
     setMessage('');
     setPreview(null);
     try {
@@ -75,14 +75,11 @@ export function FolderCleanup({
         );
         if (!abort.signal.aborted) {
           if (result.assets) setPreview(result);
-          else setMessage(t('mediaAdmin.cleanup.none'));
+          else setMessage('mediaAdmin.cleanup.none');
         }
       }
-    } catch (error) {
-      if (!abort.signal.aborted) {
-        const text = error instanceof Error ? formatApiError(error) : t('mediaAdmin.cleanup.failed');
-        setError(remove ? t('mediaAdmin.cleanup.failedRetry', { error: text }) : text);
-      }
+    } catch (reason) {
+      if (!abort.signal.aborted) setError({ cause: reason, remove });
     } finally {
       if (!abort.signal.aborted) {
         request.current = null;
@@ -90,6 +87,12 @@ export function FolderCleanup({
       }
     }
   }
+  const errorText = !error
+    ? ''
+    : (() => {
+        const text = error.cause instanceof Error ? formatApiError(error.cause) : t('mediaAdmin.cleanup.failed');
+        return error.remove ? t('mediaAdmin.cleanup.failedRetry', { error: text }) : text;
+      })();
   if (startRef) startRef.current = () => void run();
   return (
     <>
@@ -107,10 +110,10 @@ export function FolderCleanup({
           </div>
         )}
       </>
-      {message && <p role="status">{message}</p>}
-      {error && (
+      {message && <p role="status">{t(message)}</p>}
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       {preview && (
