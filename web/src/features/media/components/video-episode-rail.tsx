@@ -7,6 +7,7 @@ import { seasonQueue, episodeDisplayTitle, type SeasonEpisode } from './season-p
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText } from '../services/localized-text.ts';
 
 /** Independent of the queued range: opening an episode directly still exposes its season. */
 export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: Detail; player: MediaPlayer }) {
@@ -20,7 +21,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
     [retry, setRetry] = useState(0),
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [noticeFrom, setNoticeFrom] = useState<number | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     void (async () => {
@@ -43,6 +44,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
     setError(undefined);
     setPage(0);
     setChoices({});
+    setNoticeFrom(null);
     void api
       .request<{ episodes: SeasonEpisode[] }>(
         'items/' + encodeURIComponent(seasonId) + '/season-playback',
@@ -64,7 +66,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
   async function play(index: number) {
     if (busy) return;
     const queue = seasonQueue(episodes, index, choices);
-    setNotice(queue.notice);
+    setNoticeFrom(queue.notice ? index : null);
     if (!queue.entries.length) return;
     setBusy(true);
     try {
@@ -75,6 +77,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
       setBusy(false);
     }
   }
+  const notice = noticeFrom !== null ? seasonQueue(episodes, noticeFrom, choices).notice : '';
   const pages = Math.ceil(episodes.length / 50);
   return (
     <aside className="media-episode-rail" aria-label={t('media.detail.title.season')}>
@@ -99,7 +102,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
       ) : error ? (
         <MediaScreenError
           error={error}
-          message={error instanceof Error ? error.message : t('media.episodeRail.unavailable')}
+          message={resolveLiveText(errorLiveText(error, () => t('media.episodeRail.unavailable')))}
           busy={busy}
           onRetry={() => setRetry(retry + 1)}
         />

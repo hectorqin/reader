@@ -6,6 +6,7 @@ import {
   SubtitleFormatError,
 } from '../services/subtitle-format.ts';
 import { subscribeLocale, t } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 interface Subtitle {
   id: string;
@@ -40,7 +41,9 @@ export class SubtitleControls extends EventTarget {
   private readonly status = document.createElement('span');
   private readonly caption = document.createTextNode('');
   private notice: '' | 'listFailed' | 'loading' | 'loadFailed' | 'custom' = '';
-  private customNotice = '';
+  private customNotice: LiveText = '';
+  private destroyed = false;
+  private readonly offLocale: () => void;
   private listing: AbortController | null = null;
   private loading: AbortController | null = null;
   private assetId = '';
@@ -75,10 +78,10 @@ export class SubtitleControls extends EventTarget {
           : this.notice === 'loadFailed'
             ? t('media.subtitle.loadFailed')
             : this.notice === 'custom'
-              ? this.customNotice
+              ? resolveLiveText(this.customNotice)
               : '';
   }
-  private setNotice(notice: '' | 'listFailed' | 'loading' | 'loadFailed' | 'custom', custom = '') {
+  private setNotice(notice: '' | 'listFailed' | 'loading' | 'loadFailed' | 'custom', custom: LiveText = '') {
     this.notice = notice;
     this.customNotice = custom;
     this.renderStatus();
@@ -155,10 +158,18 @@ export class SubtitleControls extends EventTarget {
     this.select.addEventListener('change', () => {
       void this.choose(this.select.value);
     });
-    subscribeLocale(() => {
+    this.offLocale = subscribeLocale(() => {
+      if (this.destroyed) return;
       this.relabel();
       if (this.active) this.refreshEmbedded();
     });
+  }
+  /** Idempotently detaches global locale listeners and clears active subtitle resources. */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.offLocale();
+    this.clear();
   }
   async load(assetId: string) {
     this.clear();
@@ -232,8 +243,10 @@ export class SubtitleControls extends EventTarget {
     } catch (error) {
       if (!controller.signal.aborted) {
         this.externalSelection = '';
-        if (error instanceof Error) this.setNotice('custom', error.message);
-        else this.setNotice('loadFailed');
+        this.setNotice(
+          'custom',
+          errorLiveText(error, () => t('media.subtitle.loadFailed')),
+        );
         this.select.value = '';
         this.notify();
       }
@@ -325,9 +338,9 @@ export class SubtitleControls extends EventTarget {
   }
   /** 添加外挂字幕: converts a device file to WebVTT here and selects it. Session-only. */
   async addLocal(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<void> {
-    if (!this.active) throw new SubtitleFormatError(t('media.subtitle.playFirst'));
+    if (!this.active) throw new SubtitleFormatError(() => t('media.subtitle.playFirst'));
     const format = subtitleFormatOf(file.name);
-    if (!format) throw new SubtitleFormatError(t('media.subtitle.pickFormat'));
+    if (!format) throw new SubtitleFormatError(() => t('media.subtitle.pickFormat'));
     const webvtt = subtitleTextToVtt(decodeSubtitleBytes(new Uint8Array(await file.arrayBuffer())), format);
     if (!this.active) return;
     const local: LocalSubtitle = {

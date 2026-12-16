@@ -7,6 +7,7 @@ import { EditionDetails } from './edition-details.tsx';
 import { PersonPortrait } from './person-portrait.tsx';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 export interface NarratorLocation {
   libraryId: string;
@@ -54,7 +55,7 @@ export function Narrators({
   const [editionId, setEditionId] = useState(initial?.editionId ?? '');
   const [busy, setBusy] = useState(true),
     [acting, setActing] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<LiveText>('');
   const selected = works.find((work) => work.id === selectedId);
   useEffect(
     () => onLocationChange?.({ libraryId, name, search, offset, workId: selectedId, editionId }),
@@ -91,7 +92,7 @@ export function Narrators({
           }
         }
       } catch (error) {
-        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : t('media.narrators.loadFailed'));
+        if (!abort.signal.aborted) setError(errorLiveText(error, () => t('media.narrators.loadFailed')));
       } finally {
         if (!abort.signal.aborted) setBusy(false);
       }
@@ -105,7 +106,7 @@ export function Narrators({
     try {
       await run();
     } catch (error) {
-      setError(error instanceof Error ? error.message : t('media.action.failed'));
+      setError(errorLiveText(error, () => t('media.action.failed')));
     } finally {
       setActing(false);
     }
@@ -152,7 +153,7 @@ export function Narrators({
 
       {error && (
         <p role="alert">
-          {error}
+          {resolveLiveText(error)}
           <button onClick={() => setRetry(retry + 1)}>{t('common.action.reload')}</button>
         </p>
       )}

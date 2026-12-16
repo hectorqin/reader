@@ -20,7 +20,7 @@ export const media = {
   'media.playMode.cycle': '{label}. Tap to switch to {next}',
   'media.playMode.unsupported': 'This player cannot change the play mode',
   'media.lease.expired': 'The playback connection expired. Waiting to retry',
-  'media.lease.timeout': 'Renewing playback timed out or was cancelled',
+  'media.lease.timeout': 'Renewing playback timed out or was canceled',
   'media.lease.invalid': 'Invalid playback renewal response',
   'media.lease.lost': 'The playback session ended or another device took it over. Choose what to play again.',
   'media.lease.retrying': 'Could not renew the playback connection. Retrying automatically.',
@@ -140,7 +140,7 @@ export const media = {
   'media.empty.welcome': 'Bring in the titles you love',
   'media.empty.adminHint': 'Switch categories, or scan the folders you added in library management.',
   'media.empty.memberHint': 'Nothing in this category yet. Switch categories or come back later.',
-  'media.empty.adminSetup': 'Add a media folder on the server to organise titles and pick up where you left off.',
+  'media.empty.adminSetup': 'Add a media folder on the server to organize titles and pick up where you left off.',
   'media.empty.memberSetup':
     "There's no {channel} you can access yet. Ask an administrator to add a library or grant you access.",
   'media.empty.manage': 'Manage libraries',

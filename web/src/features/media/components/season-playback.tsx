@@ -5,6 +5,7 @@ import { MediaScreenError } from './screen-error.tsx';
 import { useEffect, useState } from 'react';
 import type { Edition, Item, MediaApi, Part } from '../api/media-api.ts';
 import { t, useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 export interface SeasonEpisode {
   id: string;
@@ -103,12 +104,12 @@ export function SeasonPlayback({
     [choices, setChoices] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState<LiveText>(''),
     [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState(''),
     [page, setPage] = useState(0);
   const [loadCause, setLoadCause] = useState<unknown>();
-  const [loadError, setLoadError] = useState('');
+  const [loadError, setLoadError] = useState<LiveText>('');
   useEffect(() => {
     const abort = new AbortController();
     setLoading(true);
@@ -133,7 +134,7 @@ export function SeasonPlayback({
       })
       .catch((error) => {
         if (!abort.signal.aborted) {
-          setLoadError(error instanceof Error ? error.message : t('media.season.loadFailed'));
+          setLoadError(errorLiveText(error, () => t('media.season.loadFailed')));
           setLoadCause(error);
         }
       })
@@ -158,7 +159,7 @@ export function SeasonPlayback({
     try {
       await onPlay(next.entries);
     } catch (error) {
-      setError(error instanceof Error ? error.message : t('media.playFailed'));
+      setError(errorLiveText(error, () => t('media.playFailed')));
     } finally {
       setBusy(false);
     }
@@ -170,7 +171,7 @@ export function SeasonPlayback({
       ) : loadError ? (
         <MediaScreenError
           error={loadCause}
-          message={loadError}
+          message={resolveLiveText(loadError)}
           busy={loading}
           retryLabel={translate('media.reload')}
           onRetry={() => setAttempt(attempt + 1)}
@@ -349,7 +350,7 @@ export function SeasonPlayback({
       )}
       {error && (
         <p role="alert">
-          {error}
+          {resolveLiveText(error)}
           <button disabled={busy || !queue.entries.length} onClick={() => void play()}>
             {translate('media.problem.retry')}
           </button>

@@ -9,6 +9,7 @@ import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { PlaybackProblem } from './playback-problem.tsx';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 type Tool = 'episodes' | 'subtitles' | 'tracks' | 'volume' | 'more' | 'versions' | 'speed';
 const titleKeys = {
@@ -47,7 +48,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
     () => controls?.version ?? 0,
   );
   const file = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState(''),
+  const [error, setError] = useState<LiveText>(''),
     [size, setSize] = useState<SubtitleSize>(player.subtitleSize ?? 'normal');
   if (!controls || !player.isWebVideo)
     return <p className="media-video-empty-track">{t('media.video.androidSubtitlesHint')}</p>;
@@ -59,7 +60,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
     try {
       await controls.addLocal(picked);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('media.video.subtitleReadFailed'));
+      setError(errorLiveText(cause, () => t('media.video.subtitleReadFailed')));
     } finally {
       if (file.current) file.current.value = '';
     }
@@ -103,7 +104,7 @@ function SubtitlePanel({ player }: { player: MediaPlayer }) {
       />
       {error && (
         <p className="media-error" role="alert">
-          {error}
+          {resolveLiveText(error)}
         </p>
       )}
       <div className="media-subtitle-row">
@@ -229,7 +230,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
     [failed, setFailed] = useState(false),
     [cause, setCause] = useState<unknown>(),
     [retry, setRetry] = useState(0),
-    [notice, setNotice] = useState(''),
+    [notice, setNotice] = useState<LiveText>(''),
     [busy, setBusy] = useState(false);
   const itemId = player.currentItemId;
   useEffect(() => {
@@ -334,7 +335,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           .catch(() => undefined);
       else orientation()?.unlock?.();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : t('media.video.fullscreenFailed'));
+      setNotice(errorLiveText(error, () => t('media.video.fullscreenFailed')));
     }
   }
   async function run(action: () => Promise<void>, close = false) {
@@ -345,7 +346,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
       await action();
       if (close && !player.error) setTool(null);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : t('media.action.failedRetry'));
+      setNotice(errorLiveText(error, () => t('media.action.failedRetry')));
     } finally {
       setBusy(false);
     }
@@ -455,7 +456,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
       )}
       {notice && (
         <p className="media-error" role="alert">
-          {notice}
+          {resolveLiveText(notice)}
         </p>
       )}
       {plot && (
@@ -617,7 +618,7 @@ export function VideoControls({ player, api, onBack }: { player: MediaPlayer; ap
           )}
           {(player.error || notice) && (
             <p role="alert" className="media-error">
-              {player.error || notice}
+              {player.error || resolveLiveText(notice)}
             </p>
           )}
         </ToolSheet>

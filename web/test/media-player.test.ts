@@ -21,6 +21,11 @@ const session = (id: string): Playback => ({
   position: 42,
   revision: 1,
 });
+const players: MediaPlayer[] = [];
+function trackPlayer(player: MediaPlayer) {
+  players.push(player);
+  return player;
+}
 function setup() {
   const request = vi.fn().mockImplementation(async (_path, _method, body) => ({
     revision: body.revision + 1,
@@ -35,7 +40,7 @@ function setup() {
       path.startsWith('assets/') ? Promise.resolve({}) : request(path, ...args),
     streamUrl: (s: Playback) => s.streamUrl,
   } as unknown as MediaApi;
-  return { player: new MediaPlayer(api), request, playback };
+  return { player: trackPlayer(new MediaPlayer(api)), request, playback };
 }
 function ready(player: MediaPlayer) {
   player.audio.dispatchEvent(new Event('loadedmetadata'));
@@ -52,6 +57,7 @@ describe('media playback lifecycle', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   });
   afterEach(() => {
+    while (players.length) players.pop()!.destroy();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -266,7 +272,9 @@ describe('media playback lifecycle', () => {
     vi.useFakeTimers();
     const request = vi.fn(),
       playback = vi.fn();
-    const player = new MediaPlayer({ preferenceScope: () => 'player-test', request, playback } as unknown as MediaApi);
+    const player = trackPlayer(
+      new MediaPlayer({ preferenceScope: () => 'player-test', request, playback } as unknown as MediaApi),
+    );
     player.setVisible(false);
     player.reconnectNative();
     await player.flush();
@@ -783,6 +791,7 @@ describe('queue play modes and stopping after the current entry', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   });
   afterEach(() => {
+    while (players.length) players.pop()!.destroy();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });

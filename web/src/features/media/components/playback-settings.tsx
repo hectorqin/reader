@@ -16,15 +16,15 @@ export function PlaybackSettings({
 }) {
   const { t } = useI18n();
   const [value, setValue] = useState(() => readPlaybackPreferences(scope)),
-    [error, setError] = useState('');
+    [saveFailed, setSaveFailed] = useState(false);
   function change(patch: Partial<typeof value>) {
     const next = { ...value, ...patch };
     try {
       savePlaybackPreferences(scope, next);
       setValue(next);
-      setError('');
+      setSaveFailed(false);
     } catch {
-      setError(t('media.playbackSettings.saveFailed'));
+      setSaveFailed(true);
     }
   }
   return (
@@ -52,7 +52,7 @@ export function PlaybackSettings({
         />
       </label>
       <p className="media-theme-note">{t('media.playbackSettings.note')}</p>
-      {error && <p role="alert">{error}</p>}
+      {saveFailed && <p role="alert">{t('media.playbackSettings.saveFailed')}</p>}
       {player.active && (
         <>
           <h2>{t('media.playbackSettings.nowPlaying')}</h2>

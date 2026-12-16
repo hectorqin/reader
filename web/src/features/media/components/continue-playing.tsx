@@ -5,6 +5,8 @@ import { MediaCover } from './cover.tsx';
 import { historyPosition } from './history-labels.ts';
 import { resolveWork } from '../services/work.ts';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 interface Recent {
   libraryId: string;
@@ -35,7 +37,7 @@ export function ContinuePlaying({
   const { t } = useI18n();
   const [recent, setRecent] = useState<Recent | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<LiveText>('');
   const [work, setWork] = useState<Detail | null>(null),
     [cover, setCover] = useState<Detail | null>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -83,10 +85,10 @@ export function ContinuePlaying({
           .find((edition) => edition.parts.some((part) => part.id === recent.partId))
           ?.parts.filter((part) => part.available) ?? [];
       const index = parts.findIndex((part) => part.id === recent.partId);
-      if (index < 0) throw new Error(t('media.continue.changed'));
+      if (index < 0) throw new LocalizedError(() => t('media.continue.changed'));
       await onPlay(parts, index, detail.title);
     } catch (error) {
-      setError(error instanceof Error ? error.message : t('media.continue.failed'));
+      setError(errorLiveText(error, () => t('media.continue.failed')));
     } finally {
       setBusy(false);
     }
@@ -150,7 +152,7 @@ export function ContinuePlaying({
       >
         <Icon name="play" size={16} filled />
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{resolveLiveText(error)}</p>}
     </section>
   );
 }

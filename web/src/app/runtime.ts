@@ -221,6 +221,9 @@ export async function createAppRuntime(defaultServerUrl = '') {
         stopSync();
       };
     },
+    dispose() {
+      player?.destroy();
+    },
   };
 }
 export type AppRuntime = Awaited<ReturnType<typeof createAppRuntime>>;

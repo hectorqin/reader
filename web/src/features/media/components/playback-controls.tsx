@@ -17,6 +17,7 @@ import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { PlaybackProblem } from './playback-problem.tsx';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 function PlayingArtwork({
   api,
@@ -116,7 +117,7 @@ function PlayingChapters({
   const { t } = useI18n();
   const [editionId, setEditionId] = useState('');
   const [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState(''),
+    [notice, setNotice] = useState<LiveText>(''),
     [position, setPosition] = useState<ChapterPosition>({ query: '', page: 0 });
   useEffect(() => {
     if (item)
@@ -134,12 +135,10 @@ function PlayingChapters({
     setNotice('');
     try {
       await action();
-      if (queue) setNotice(t('media.controls.addedToQueue'));
+      if (queue) setNotice(liveText(() => t('media.controls.addedToQueue')));
     } catch (error) {
-      setNotice(
-        (error instanceof Error ? error.message : t('media.action.failed')) +
-          (queue ? ' ' + t('media.controls.checkQueueHint') : ''),
-      );
+      const base = errorLiveText(error, () => t('media.action.failed'));
+      setNotice(liveText(() => resolveLiveText(base) + (queue ? ' ' + t('media.controls.checkQueueHint') : '')));
     } finally {
       setBusy(false);
     }
@@ -185,7 +184,7 @@ function PlayingChapters({
         position={position}
         onPositionChange={setPosition}
       />
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status">{resolveLiveText(notice)}</p>}
     </>
   );
 }
@@ -421,12 +420,12 @@ export function PlaybackControls({
   usePlayerChanges(player);
   const [localPanel, setLocalPanel] = useState<PlaybackPanel>('main');
   const [detail, setDetail] = useState<Detail | null>(null),
-    [failed, setFailed] = useState(''),
+    [failed, setFailed] = useState<LiveText>(''),
     [cause, setCause] = useState<unknown>(),
     [retry, setRetry] = useState(0);
   const [tool, setTool] = useState<'more' | 'versions' | 'sleep' | null>(null),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState<LiveText>('');
   const itemId = player.currentItemId;
   useEffect(() => {
     const abort = new AbortController();
@@ -441,7 +440,7 @@ export function PlaybackControls({
         })
         .catch((error) => {
           if (!abort.signal.aborted) {
-            setFailed(error instanceof Error ? error.message : t('media.controls.metaFailed'));
+            setFailed(errorLiveText(error, () => t('media.controls.metaFailed')));
             setCause(error);
           }
         });
@@ -495,7 +494,7 @@ export function PlaybackControls({
       await player.play(target.parts.map((part) => ({ part, title: item.title + ' · ' + part.title, video: false })));
       if (!player.error) setTool(null);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : t('media.controls.versionSwitchFailed'));
+      setNotice(errorLiveText(error, () => t('media.controls.versionSwitchFailed')));
     } finally {
       setBusy(false);
     }
@@ -597,7 +596,7 @@ export function PlaybackControls({
             player={player}
             api={api}
             item={item}
-            error={failed}
+            error={resolveLiveText(failed)}
             cause={cause}
             onRetry={() => setRetry((value) => value + 1)}
           />
@@ -882,7 +881,7 @@ export function PlaybackControls({
             )}
             {(notice || player.error) && (
               <p role="alert" className="media-error">
-                {notice || player.error}
+                {resolveLiveText(notice) || player.error}
               </p>
             )}
           </AudioToolSheet>

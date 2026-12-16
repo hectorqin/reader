@@ -45,12 +45,14 @@ export class AudioTrackControls {
     });
   }
   /** Labels follow the interface language each time the controls redraw. */
-  private relabel() {
+  relabel() {
     this.select.setAttribute('aria-label', t('media.audioTrack.label'));
     this.caption.data = t('media.audioTrack.caption');
+    if (this.media) this.refresh();
   }
   private refresh = () => {
-    this.relabel();
+    this.select.setAttribute('aria-label', t('media.audioTrack.label'));
+    this.caption.data = t('media.audioTrack.caption');
     const candidate = this.media?.audioTracks;
     const next =
       candidate &&

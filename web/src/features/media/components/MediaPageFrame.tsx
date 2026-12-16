@@ -8,6 +8,7 @@ import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { ApiError, describeError } from '../../../api/errors.ts';
 import { MediaScreenError } from './screen-error.tsx';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 /** `emptyChannel`: the channel has no library, so a swipe moves by channel (see swipeCatalogTarget). */
 export function MediaPageFrame({
@@ -112,7 +113,7 @@ export function QueryFeedback({
         title={t('media.loadFailed')}
         {...(retry ? { action: { label: t('common.action.retry'), onClick: retry } } : {})}
       >
-        {describeError(error)}
+        {error instanceof LocalizedError ? error.localized() : describeError(error)}
       </Callout>
     );
   return null;

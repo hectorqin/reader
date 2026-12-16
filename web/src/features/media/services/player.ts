@@ -14,6 +14,8 @@ import { newId } from '../../../core/id.ts';
 
 import { playModes, type PlayMode } from './play-mode.ts';
 import { subscribeLocale, t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from './localized-text.ts';
 export { playModes, type PlayMode };
 /** Lives outside screen mounts. Navigation must not destroy background audio. */
 export class MediaPlayer extends EventTarget {
@@ -134,14 +136,38 @@ export class MediaPlayer extends EventTarget {
     try {
       await this.play(this.queue, this.queueIndex, true);
     } catch (error) {
-      this.error = error instanceof Error ? error.message : t('media.player.nativeVideoFailed');
+      this.errorSource = errorLiveText(error, () => t('media.player.nativeVideoFailed'));
       this.changed();
     }
   }
-  title = '';
-  error = '';
-  support = '';
-  loadingStatus = '';
+  private titleSource: LiveText = '';
+  get title(): string {
+    return resolveLiveText(this.titleSource);
+  }
+  set title(value: string) {
+    this.titleSource = value;
+  }
+  private errorSource: LiveText = '';
+  get error(): string {
+    return resolveLiveText(this.errorSource);
+  }
+  set error(value: string) {
+    this.errorSource = value;
+  }
+  private supportSource: LiveText = '';
+  get support(): string {
+    return resolveLiveText(this.supportSource);
+  }
+  set support(value: string) {
+    this.supportSource = value;
+  }
+  private loadingSource: LiveText = '';
+  get loadingStatus(): string {
+    return resolveLiveText(this.loadingSource);
+  }
+  set loadingStatus(value: string) {
+    this.loadingSource = value;
+  }
   private proxyFallback = false;
   private corsRetry = false;
   private allowAutomaticFallback = false;
@@ -159,8 +185,8 @@ export class MediaPlayer extends EventTarget {
       if (this.retryWithProxy()) return;
       ++this.sourceAttempt;
       this.media.pause();
-      this.loadingStatus = '';
-      this.error = t('media.player.timeout');
+      this.loadingSource = '';
+      this.errorSource = liveText(() => t('media.player.timeout'));
       this.changed();
     }, 20000);
   }
@@ -189,8 +215,8 @@ export class MediaPlayer extends EventTarget {
       this.clearStartupTimer();
       if (this.ready && Number.isFinite(this.media.currentTime)) this.session.position = this.media.currentTime;
       this.ready = false;
-      this.error = '';
-      this.loadingStatus = t('media.player.tryingCors');
+      this.errorSource = '';
+      this.loadingSource = liveText(() => t('media.player.tryingCors'));
       this.media.crossOrigin = 'anonymous';
       (this.media as HTMLMediaElement & { referrerPolicy?: string }).referrerPolicy = 'no-referrer';
       this.media.src = this.api.streamUrl(this.session);
@@ -216,8 +242,8 @@ export class MediaPlayer extends EventTarget {
     this.clearStartupTimer();
     if (this.ready && Number.isFinite(this.media.currentTime)) this.session.position = this.media.currentTime;
     this.ready = false;
-    this.error = '';
-    this.loadingStatus = t('media.player.viaServer');
+    this.errorSource = '';
+    this.loadingSource = liveText(() => t('media.player.viaServer'));
     this.media.removeAttribute('crossorigin');
     this.media.src = this.api.streamUrl(this.session) + '&proxy=1';
     this.beginWebPlayback(this.generation);
@@ -231,8 +257,9 @@ export class MediaPlayer extends EventTarget {
       if (generation !== this.generation || attempt !== this.sourceAttempt) return;
       if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError' && this.recoverWebPlayback()) return;
       this.clearStartupTimer();
-      this.loadingStatus = '';
-      this.error = playbackFailure(error, this.media.error);
+      this.loadingSource = '';
+      const mediaCode = this.media.error?.code;
+      this.errorSource = liveText(() => playbackFailure(error, mediaCode ? { code: mediaCode } : null));
       this.changed();
     });
   }
@@ -315,7 +342,7 @@ export class MediaPlayer extends EventTarget {
       video.webkitEnterFullscreen();
       return;
     }
-    throw new Error(t('media.player.noFullscreen'));
+    throw new LocalizedError(() => t('media.player.noFullscreen'));
   }
   focusControlsEntry() {
     if (this.active && this.visible) this.miniTitle.focus({ preventScroll: true });
@@ -326,6 +353,22 @@ export class MediaPlayer extends EventTarget {
   private readonly volumeInput = document.createElement('input');
   private readonly nativeTrackCaption = document.createTextNode('');
   private readonly nativeTrackSelect = document.createElement('select');
+  private nativeTracks: Array<{ id: string; groupId: string; label: string; supported: boolean; selected: boolean }> =
+    [];
+  private destroyed = false;
+  private readonly offLocale: () => void;
+  private readonly onNativeChange?: () => void;
+  private renderNativeTracks() {
+    this.nativeTrackSelect.replaceChildren();
+    for (const track of this.nativeTracks) {
+      const option = document.createElement('option');
+      option.value = track.id;
+      option.textContent = track.supported ? track.label : t('media.player.trackUnsupported', { label: track.label });
+      option.disabled = !track.supported;
+      option.selected = track.selected;
+      this.nativeTrackSelect.append(option);
+    }
+  }
   /** The labels this long-lived DOM carries, reworded on every interface-language switch. */
   private relabel() {
     this.miniTitle.setAttribute('aria-label', t('media.player.openControls'));
@@ -340,6 +383,8 @@ export class MediaPlayer extends EventTarget {
     this.volumeCaption.textContent = t('media.player.volume');
     this.nativeTrackCaption.data = t('media.audioTrack.caption');
     this.nativeTrackSelect.setAttribute('aria-label', t('media.player.nativeTrack'));
+    if (this.nativeTracks.length) this.renderNativeTracks();
+    this.audioTracks.relabel();
   }
   constructor(private readonly api: MediaApi) {
     super();
@@ -425,7 +470,8 @@ export class MediaPlayer extends EventTarget {
           tracksVersion: state.tracksVersion,
         });
     });
-    this.native?.addEventListener('change', () => {
+    const handleNativeChange = () => {
+      if (this.destroyed) return;
       const state = this.native!.state;
       if (this.restoreNative && state.sessionId) {
         this.restoreNative = false;
@@ -452,7 +498,7 @@ export class MediaPlayer extends EventTarget {
         this.audio.hidden = true;
         this.video.hidden = true;
         this.element.hidden = !this.visible;
-        this.title = state.title || t('nav.title.nowPlaying');
+        this.titleSource = state.title || liveText(() => t('nav.title.nowPlaying'));
         this.session = {
           id: state.sessionId,
           itemId: state.itemId || '',
@@ -477,7 +523,7 @@ export class MediaPlayer extends EventTarget {
           end: state.end ?? null,
         };
         this.queueIndex = state.queueIndex ?? this.queueIndex;
-        this.title = state.title || this.title;
+        if (state.title) this.titleSource = state.title;
       }
       if (state.sessionId !== this.session.id) return;
       const tracks = Array.isArray(state.audioTracks)
@@ -495,28 +541,23 @@ export class MediaPlayer extends EventTarget {
       const signature = JSON.stringify(tracks);
       if (nativeTrackSelect.dataset.tracks !== signature) {
         nativeTrackSelect.dataset.tracks = signature;
-        nativeTrackSelect.replaceChildren();
-        for (const track of tracks) {
-          const option = document.createElement('option');
-          option.value = track.id;
-          option.textContent = track.supported
-            ? track.label
-            : t('media.player.trackUnsupported', { label: track.label });
-          option.disabled = !track.supported;
-          option.selected = track.selected;
-          nativeTrackSelect.append(option);
-        }
+        this.nativeTracks = tracks;
+        this.renderNativeTracks();
       }
       if (typeof state.sleepAt === 'number' && Number.isFinite(state.sleepAt) && state.sleepAt >= 0)
         this.sleepAt = state.sleepAt;
       if (typeof state.speed === 'number' && Number.isFinite(state.speed) && state.speed >= 0.5 && state.speed <= 3)
         this.playbackRate = state.speed;
       this.ready = true;
-      this.loadingStatus = '';
-      this.error = state.error || '';
+      this.loadingSource = '';
+      this.errorSource = state.error || '';
       // Native service owns end-of-part transitions even when this page is suspended.
       this.changed();
-    });
+    };
+    if (this.native) {
+      this.onNativeChange = handleNativeChange;
+      this.native.addEventListener('change', handleNativeChange);
+    }
     this.audio.controls = false;
     this.video.controls = true;
     this.video.playsInline = true;
@@ -524,21 +565,21 @@ export class MediaPlayer extends EventTarget {
       media.preload = 'metadata';
       media.addEventListener('loadedmetadata', () => {
         if (media === this.media) {
-          this.loadingStatus = t('media.player.buffering');
+          this.loadingSource = liveText(() => t('media.player.buffering'));
           this.changed();
         }
       });
       media.addEventListener('waiting', () => {
         if (media === this.media) {
-          this.loadingStatus = t('media.player.buffering');
+          this.loadingSource = liveText(() => t('media.player.buffering'));
           this.changed();
         }
       });
       media.addEventListener('playing', () => {
         if (media === this.media) {
           this.clearStartupTimer();
-          this.loadingStatus = '';
-          this.error = '';
+          this.loadingSource = '';
+          this.errorSource = '';
           this.changed();
           console.info('[media-playback]', {
             stage: 'playing',
@@ -602,8 +643,9 @@ export class MediaPlayer extends EventTarget {
         if (media === this.media) {
           if (this.recoverWebPlayback()) return;
           this.clearStartupTimer();
-          this.loadingStatus = '';
-          this.error = playbackFailure(undefined, media.error);
+          this.loadingSource = '';
+          const mediaCode = media.error?.code;
+          this.errorSource = liveText(() => playbackFailure(undefined, mediaCode ? { code: mediaCode } : null));
           this.changed();
         }
       });
@@ -624,12 +666,43 @@ export class MediaPlayer extends EventTarget {
     );
     this.relabel();
     // The player outlives every screen, so it follows the interface language itself.
-    subscribeLocale(() => {
+    this.offLocale = subscribeLocale(() => {
+      if (this.destroyed) return;
       this.relabel();
       if (this.active) this.changed();
     });
   }
+  /** Idempotently unsubscribes global listeners and tears down timers/sub-controls. */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    ++this.generation;
+    this.offLocale();
+    if (this.onNativeChange) this.native?.removeEventListener('change', this.onNativeChange);
+    this.clearStartupTimer();
+    if (this.timer) clearTimeout(this.timer);
+    if (this.sleepTicker) clearInterval(this.sleepTicker);
+    this.timer = null;
+    this.sleepTicker = null;
+    this.lease?.stop();
+    this.lease = null;
+    this.subtitles.destroy();
+    this.audioTracks.clear();
+    this.webVideo?.destroy?.();
+    this.webVideo = null;
+    this.active = false;
+    this.session = null;
+    this.ready = false;
+    this.loadingSource = '';
+    this.errorSource = '';
+    this.supportSource = '';
+    this.nativeTracks = [];
+    render(null, this.miniTitle);
+    render(null, this.miniToggle);
+    render(null, this.miniClose);
+  }
   private changed() {
+    if (this.destroyed) return;
     const audio = this.media === this.audio;
     this.element.classList.toggle('media-player-audio', audio);
     this.mini.hidden = false;
@@ -893,7 +966,7 @@ export class MediaPlayer extends EventTarget {
       }
       if (epoch !== this.generation) return;
       if (session && this.pendingProgress.has(session)) {
-        this.error = t('media.player.switchUnsaved');
+        this.errorSource = liveText(() => t('media.player.switchUnsaved'));
         return;
       }
       // Keep the current playback view mounted while only the session URL and
@@ -903,7 +976,7 @@ export class MediaPlayer extends EventTarget {
     } catch (error) {
       if (this.session === session) {
         this.queueIndex = index;
-        this.error = error instanceof Error ? error.message : t('media.player.switchFailed');
+        this.errorSource = errorLiveText(error, () => t('media.player.switchFailed'));
       }
     } finally {
       this.switching = false;
@@ -945,19 +1018,19 @@ export class MediaPlayer extends EventTarget {
     this.finishedSession = '';
     this.ready = false;
     this.completed = false;
-    this.title = selected.title;
-    this.error = '';
+    this.titleSource = selected.title;
+    this.errorSource = '';
     this.active = true;
     this.playbackBlocked = false;
     this.proxyFallback = false;
     this.corsRetry = false;
     this.startupAt = performance.now();
-    this.loadingStatus = options.autoplay === false ? '' : t('media.player.connecting');
+    this.loadingSource = options.autoplay === false ? '' : liveText(() => t('media.player.connecting'));
     this.allowAutomaticFallback = options.autoplay !== false;
     if (!this.native || (selected.video && !nativeVideo))
-      this.lease = new PlaybackLease(this.api, session, (message, terminal) => {
+      this.lease = new PlaybackLease(this.api, session, (_message, terminal) => {
         if (this.session !== session) return;
-        this.error = message;
+        this.errorSource = liveText(() => t(terminal ? 'media.lease.lost' : 'media.lease.retrying'));
         if (terminal) {
           this.playbackBlocked = true;
           this.pause();
@@ -974,9 +1047,9 @@ export class MediaPlayer extends EventTarget {
     this.media.playbackRate = rate;
     if (this.nativeActive) this.native?.command('stop');
     this.nativeActive = !!this.native && (!selected.video || nativeVideo);
-    this.support = this.nativeActive
-      ? t('media.player.nativeSupport')
-      : playbackSupport(this.media, session.contentType);
+    this.supportSource = this.nativeActive
+      ? liveText(() => t('media.player.nativeSupport'))
+      : liveText(() => playbackSupport(this.media, session.contentType));
     if (!this.nativeActive)
       void this.api
         .request<{ probe: { info: { streams: PlaybackStream[] } | null } }>(
@@ -984,7 +1057,8 @@ export class MediaPlayer extends EventTarget {
         )
         .then((resource) => {
           if (generation !== this.generation || this.session !== session) return;
-          this.support = playbackSupport(this.media, session.contentType, resource.probe.info?.streams ?? []);
+          const streams = resource.probe.info?.streams ?? [];
+          this.supportSource = liveText(() => playbackSupport(this.media, session.contentType, streams));
           this.changed();
         })
         .catch(() => {
@@ -1042,7 +1116,7 @@ export class MediaPlayer extends EventTarget {
     if (generation !== this.generation) return;
     if (this.pendingProgress.has(session) || this.playbackBlocked || !this.ready) {
       this.finishedSession = '';
-      this.error = t('media.player.chapterUnsaved');
+      this.errorSource = liveText(() => t('media.player.chapterUnsaved'));
       this.changed();
       return;
     }
@@ -1091,7 +1165,7 @@ export class MediaPlayer extends EventTarget {
         this.pendingProgress.delete(session);
       } catch (error) {
         if (this.session === session) {
-          this.error = error instanceof Error ? error.message : t('media.player.progressFailed');
+          this.errorSource = errorLiveText(error, () => t('media.player.progressFailed'));
           this.changed();
         }
       }
@@ -1114,7 +1188,7 @@ export class MediaPlayer extends EventTarget {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(t('media.player.progressTimeout')));
+        reject(new LocalizedError(() => t('media.player.progressTimeout')));
         controller.abort();
       }, 15000);
     });
@@ -1150,8 +1224,8 @@ export class MediaPlayer extends EventTarget {
         this.ready = false;
         this.media.load();
       }
-      this.error = '';
-      this.loadingStatus = t('media.player.connecting');
+      this.errorSource = '';
+      this.loadingSource = liveText(() => t('media.player.connecting'));
       this.watchStartup(generation);
       this.changed();
       const attempt = ++this.sourceAttempt;
@@ -1162,19 +1236,20 @@ export class MediaPlayer extends EventTarget {
           const name = (error as { name?: string })?.name;
           if (name !== 'NotAllowedError' && name !== 'AbortError' && this.recoverWebPlayback()) return;
           this.clearStartupTimer();
-          this.loadingStatus = '';
-          this.error = playbackFailure(error, this.media.error);
+          this.loadingSource = '';
+          const mediaCode = this.media.error?.code;
+          this.errorSource = liveText(() => playbackFailure(error, mediaCode ? { code: mediaCode } : null));
           this.changed();
         }
         return;
       }
       if (generation === this.generation) {
-        this.error = '';
+        this.errorSource = '';
         this.changed();
       }
     } catch {
       if (generation === this.generation) {
-        if (!this.error) this.error = t('media.player.recoverFailed');
+        if (!this.errorSource) this.errorSource = liveText(() => t('media.player.recoverFailed'));
         this.changed();
       }
     }

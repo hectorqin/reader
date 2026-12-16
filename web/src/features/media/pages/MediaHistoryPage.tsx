@@ -9,6 +9,7 @@ import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx'
 import { historyDay, historyPosition } from '../components/history-labels.ts';
 import { useScrollMemory } from '../hooks/use-scroll-memory.ts';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 export function MediaHistoryPage() {
   const { t } = useI18n();
@@ -39,7 +40,7 @@ export function MediaHistoryPage() {
           .find((edition) => edition.parts.some((part) => part.id === row.partId))
           ?.parts.filter((part) => part.available) ?? [];
       const index = parts.findIndex((part) => part.id === row.partId);
-      if (index < 0) throw new Error(t('media.history.unavailableError'));
+      if (index < 0) throw new LocalizedError(() => t('media.history.unavailableError'));
       await runtime.player.play(
         parts.map((part) => ({ part, title: detail.title, video: channel === 'video' })),
         index,

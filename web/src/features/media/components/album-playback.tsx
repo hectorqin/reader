@@ -5,6 +5,7 @@ import { MediaScreenError } from './screen-error.tsx';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Edition, MediaApi, Part } from '../api/media-api.ts';
 import { t, useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 export interface AlbumTrack {
   id: string;
   title: string;
@@ -66,13 +67,13 @@ export function AlbumPlayback({
     [start, setStart] = useState(0);
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
+    [error, setError] = useState<LiveText>(''),
+    [notice, setNotice] = useState<LiveText>(''),
     [retry, setRetry] = useState(0);
   const [query, setQuery] = useState(''),
     [page, setPage] = useState(0);
   const [loadCause, setLoadCause] = useState<unknown>();
-  const [loadError, setLoadError] = useState(''),
+  const [loadError, setLoadError] = useState<LiveText>(''),
     [failedAction, setFailedAction] = useState<'play' | 'queue'>('play');
   useEffect(() => {
     const abort = new AbortController();
@@ -101,7 +102,7 @@ export function AlbumPlayback({
       })
       .catch((error) => {
         if (!abort.signal.aborted) {
-          setLoadError(error instanceof Error ? error.message : t('media.album.loadFailed'));
+          setLoadError(errorLiveText(error, () => t('media.album.loadFailed')));
           setLoadCause(error);
         }
       })
@@ -130,7 +131,7 @@ export function AlbumPlayback({
   const visible = filtered.slice(current * 50, (current + 1) * 50),
     discCount = new Set(tracks.map((track) => track.disc)).size,
     multipleDiscs = discCount > 1;
-  async function run(action: () => Promise<void>, success = '', kind: 'play' | 'queue' = 'play') {
+  async function run(action: () => Promise<void>, success: LiveText = '', kind: 'play' | 'queue' = 'play') {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -140,7 +141,7 @@ export function AlbumPlayback({
       setNotice(success);
     } catch (error) {
       setFailedAction(kind);
-      setError(error instanceof Error ? error.message : t('media.action.failed'));
+      setError(errorLiveText(error, () => t('media.action.failed')));
     } finally {
       setBusy(false);
     }
@@ -162,7 +163,7 @@ export function AlbumPlayback({
       ) : loadError ? (
         <MediaScreenError
           error={loadCause}
-          message={loadError}
+          message={resolveLiveText(loadError)}
           busy={loading}
           retryLabel={translate('media.reload')}
           onRetry={() => setRetry(retry + 1)}
@@ -188,7 +189,7 @@ export function AlbumPlayback({
               onClick={() =>
                 void run(
                   () => onQueue(queue.entries.map((entry) => entry.part.id)),
-                  translate('media.album.addedToQueue'),
+                  liveText(() => t('media.album.addedToQueue')),
                   'queue',
                 )
               }
@@ -227,7 +228,7 @@ export function AlbumPlayback({
                 </p>
               )}
               {queue.notice && <p className="media-season-notice">{queue.notice}</p>}
-              {notice && <p role="status">{notice}</p>}
+              {notice && <p role="status">{resolveLiveText(notice)}</p>}
               {tracks.length > 10 && (
                 <label className="media-chapter-filter">
                   {translate('media.album.findTrack')}
@@ -337,7 +338,7 @@ export function AlbumPlayback({
       )}
       {error && (
         <p role="alert">
-          {error}
+          {resolveLiveText(error)}
           {failedAction === 'play' ? (
             <button
               disabled={busy || !queue.entries.length}

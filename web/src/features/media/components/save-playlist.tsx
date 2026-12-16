@@ -3,6 +3,7 @@ import type { MediaApi } from '../api/media-api.ts';
 import type { MediaPlayer } from '../services/player.ts';
 import { useI18n } from '../../../shared/i18n/index.ts';
 import { channelLabels } from '../hooks/use-media-channel.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 interface Preview {
   revision: string;
@@ -15,8 +16,8 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
   const { t } = useI18n();
   const [preview, setPreview] = useState<Preview | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [error, setError] = useState<LiveText>(''),
+    [notice, setNotice] = useState<LiveText>('');
   const abort = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +44,7 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
         );
         if (!signal.aborted) {
           setPreview(null);
-          setNotice(t('media.savePlaylist.saved'));
+          setNotice(liveText(() => t('media.savePlaylist.saved')));
         }
       } else {
         const result = await api.request<Omit<Preview, 'partIds'>>('queue/preview', 'POST', { partIds }, signal);
@@ -51,7 +52,7 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
       }
     } catch (reason) {
       if (!signal.aborted) {
-        setError(reason instanceof Error ? reason.message : t('media.savePlaylist.failed'));
+        setError(errorLiveText(reason, () => t('media.savePlaylist.failed')));
         setPreview(null);
       }
     } finally {
@@ -86,8 +87,8 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{resolveLiveText(error)}</p>}
+      {notice && <p role="status">{resolveLiveText(notice)}</p>}
     </section>
   );
 }

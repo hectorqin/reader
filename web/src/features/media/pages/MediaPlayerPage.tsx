@@ -11,6 +11,7 @@ import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { resolveAppTheme, themes } from '../../../shared/theme/theme.ts';
 import { useThemeState } from '../../../shared/theme/use-theme.ts';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 export function MediaPlayerPage() {
   const { t } = useI18n();
@@ -35,7 +36,7 @@ export function MediaPlayerPage() {
   ]
     .filter(Boolean)
     .join(' ');
-  const [restoreError, setRestoreError] = useState('');
+  const [restoreError, setRestoreError] = useState<LiveText>('');
   // Music keeps its immersive dark surface; video and audiobooks follow the app.
   const { preference, systemDark } = useThemeState(runtime.mediaApi.preferenceScope());
   const immersiveTheme = channel === 'music' ? resolveAppTheme(preference, systemDark).theme : undefined;
@@ -86,8 +87,7 @@ export function MediaPlayerPage() {
         runtime.player.play(entries, Math.max(0, index), false, { autoplay: false, signal: controller.signal }),
       )
       .catch((reason) => {
-        if (!controller.signal.aborted)
-          setRestoreError(reason instanceof Error ? reason.message : t('media.restore.failed'));
+        if (!controller.signal.aborted) setRestoreError(errorLiveText(reason, () => t('media.restore.failed')));
       });
     return () => controller.abort();
   }, [runtime, params]);
@@ -119,7 +119,7 @@ export function MediaPlayerPage() {
       {restoreError ? (
         <div className="page-state" role="alert">
           <h2>{t('media.restore.failed')}</h2>
-          <p>{restoreError}</p>
+          <p>{resolveLiveText(restoreError)}</p>
           <button type="button" onClick={() => navigate(`/media/${channel}`)}>
             {t('media.back.channel')}
           </button>

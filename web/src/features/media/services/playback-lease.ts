@@ -1,5 +1,6 @@
 import type { MediaApi, Playback } from '../api/media-api.ts';
 import { t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 const EARLY_RENEWAL = 2 * 60_000;
 const RETRY_DELAY = 30_000;
@@ -35,7 +36,7 @@ export class PlaybackLease {
     if (this.pending) return this.pending;
     if (this.session.expiresAt - Date.now() > EARLY_RENEWAL) return;
     if (Date.now() < this.retryAfter) {
-      if (this.session.expiresAt <= Date.now()) throw new Error(t('media.lease.expired'));
+      if (this.session.expiresAt <= Date.now()) throw new LocalizedError(() => t('media.lease.expired'));
       return;
     }
     const controller = new AbortController();
@@ -43,7 +44,7 @@ export class PlaybackLease {
     const timeout = setTimeout(() => controller.abort(), 15_000);
     let onAbort!: () => void;
     const cancelled = new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(new Error(t('media.lease.timeout')));
+      onAbort = () => reject(new LocalizedError(() => t('media.lease.timeout')));
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
     this.pending = (async () => {
@@ -63,7 +64,7 @@ export class PlaybackLease {
           !Number.isFinite(response.expiresAt) ||
           response.expiresAt <= Date.now() + EARLY_RENEWAL
         )
-          throw new Error(t('media.lease.invalid'));
+          throw new LocalizedError(() => t('media.lease.invalid'));
         this.session.expiresAt = response.expiresAt;
         this.retryAfter = 0;
         this.schedule();

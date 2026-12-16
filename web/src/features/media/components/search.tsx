@@ -7,6 +7,7 @@ import { useScrollMemory } from '../hooks/use-scroll-memory.ts';
 import type { MediaApi, MediaChannel, SearchItem } from '../api/media-api.ts';
 import { t, useI18n } from '../../../shared/i18n/index.ts';
 import { channelLabels } from '../hooks/use-media-channel.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 const kindKeys = {
   movie: 'media.kind.movie',
@@ -120,7 +121,7 @@ export function MediaSearch({
   const [items, setItems] = useState<SearchItem[]>([]);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<LiveText>('');
   const [errorCause, setErrorCause] = useState<unknown>();
   const [loaded, setLoaded] = useState(false);
   const skipRestore = useScrollMemory(host, initialLocation ? scrollKey : undefined, loaded && !busy && !error);
@@ -161,7 +162,7 @@ export function MediaSearch({
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : t('media.search.failed'));
+          setError(errorLiveText(error, () => t('media.search.failed')));
           setErrorCause(error);
         }
       })
@@ -227,7 +228,7 @@ export function MediaSearch({
         <MediaScreenError
           fullPage
           error={errorCause}
-          message={error}
+          message={resolveLiveText(error)}
           busy={busy}
           onRetry={() => setAttempt((value) => value + 1)}
         />

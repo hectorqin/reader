@@ -20,12 +20,19 @@ const file = (name: string, text: string) => ({
   name,
   arrayBuffer: async () => new TextEncoder().encode(text).buffer as ArrayBuffer,
 });
+const instances: SubtitleControls[] = [];
+function createControls(mediaApi: MediaApi, element: HTMLVideoElement) {
+  const controls = new SubtitleControls(mediaApi, element);
+  instances.push(controls);
+  return controls;
+}
 afterEach(() => {
+  while (instances.length) instances.pop()!.destroy();
   vi.unstubAllGlobals();
 });
 
 it('lists 关闭, server sidecars as 外挂 with their format, and extracted streams as 内嵌', async () => {
-  const controls = new SubtitleControls(
+  const controls = createControls(
     api([
       { id: 'zh', label: '中文（简体）', language: 'zh', format: 'srt', source: 'external' },
       { id: 'stream:2', label: 'English', language: 'en', format: 'vtt', source: 'embedded' },
@@ -48,7 +55,7 @@ it('lists 关闭, server sidecars as 外挂 with their format, and extracted str
 it('adds a local SRT as a session-only track, selects it, and delays its cues from the file timing', async () => {
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:local', revokeObjectURL: () => undefined });
   const element = video();
-  const controls = new SubtitleControls(api(), element);
+  const controls = createControls(api(), element);
   await controls.load('asset');
   await controls.addLocal(file('电影.zh.srt', '1\n00:00:01,000 --> 00:00:02,000\n你好\n'));
   expect(controls.options.at(-1)).toEqual({ value: 'local:1', label: '电影.zh', note: '本机 · srt' });
@@ -71,7 +78,7 @@ it('adds a local SRT as a session-only track, selects it, and delays its cues fr
 });
 
 it('rejects a file that is not a subtitle, without changing the selection', async () => {
-  const controls = new SubtitleControls(api(), video());
+  const controls = createControls(api(), video());
   await controls.load('asset');
   await expect(controls.addLocal(file('notes.txt', 'hello'))).rejects.toThrow('SRT、VTT 或 ASS');
   await expect(controls.addLocal(file('empty.srt', 'no cues here'))).rejects.toThrow();

@@ -1,4 +1,5 @@
 import { t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 /**
  * Local subtitle files (添加外挂字幕) to text-only WebVTT, in the browser.
  *
@@ -10,9 +11,9 @@ export const LOCAL_SUBTITLE_MAX_BYTES = 5 * 1024 * 1024;
 export const localSubtitleFormats = ['srt', 'vtt', 'ass', 'ssa'] as const;
 export type LocalSubtitleFormat = (typeof localSubtitleFormats)[number];
 
-export class SubtitleFormatError extends Error {
-  constructor(message = t('media.subtitle.unreadable')) {
-    super(message);
+export class SubtitleFormatError extends LocalizedError {
+  constructor(words: string | (() => string) = () => t('media.subtitle.unreadable')) {
+    super(typeof words === 'function' ? words : () => words);
     this.name = 'SubtitleFormatError';
   }
 }
@@ -33,7 +34,7 @@ export function decodeSubtitleBytes(bytes: Uint8Array): string {
     try {
       return new TextDecoder('gb18030', { fatal: true }).decode(bytes);
     } catch {
-      throw new SubtitleFormatError(t('media.subtitle.encoding'));
+      throw new SubtitleFormatError(() => t('media.subtitle.encoding'));
     }
   }
 }
@@ -64,7 +65,7 @@ export function subtitleTextToVtt(text: string, format: LocalSubtitleFormat): st
       .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
       .trim();
     if (plain) cues.push({ start, end, text: plain });
-    if (cues.length > 20000) throw new SubtitleFormatError(t('media.subtitle.tooLarge'));
+    if (cues.length > 20000) throw new SubtitleFormatError(() => t('media.subtitle.tooLarge'));
   }
   if (format === 'ass' || format === 'ssa') {
     let events = false,

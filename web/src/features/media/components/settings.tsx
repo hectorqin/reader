@@ -3,6 +3,7 @@ import { MediaSelect } from './select.tsx';
 import type { MediaAccount } from '../api/media-api.ts';
 import { readMediaPreferences, saveMediaPreferences, type MediaPreferences } from '../services/preferences.ts';
 import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 /**
  * 影音浏览: the media screens' per-device browsing preferences, the 影音浏览 section
@@ -12,13 +13,13 @@ import { useI18n } from '../../../shared/i18n/index.ts';
 export function MediaBrowseSettings({ scope }: { scope: string }) {
   const { t } = useI18n();
   const [value, setValue] = useState(() => readMediaPreferences(scope));
-  const [error, setError] = useState('');
+  const [error, setError] = useState<LiveText>('');
   function change(patch: Partial<MediaPreferences>) {
     try {
       setValue(saveMediaPreferences(scope, { ...value, ...patch }));
       setError('');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t('media.settings.saveFailed'));
+      setError(errorLiveText(failure, () => t('media.settings.saveFailed')));
     }
   }
   return (
@@ -64,7 +65,7 @@ export function MediaBrowseSettings({ scope }: { scope: string }) {
           onChange={(event) => change({ showLibraryName: event.currentTarget.checked })}
         />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{resolveLiveText(error)}</p>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type { MediaApi } from '../api/media-api.ts';
 import type { MediaPlayer } from '../services/player.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { t, useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 interface LyricsData {
   synced: boolean;
   lines: Array<{ time: number | null; text: string }>;
@@ -13,7 +14,7 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
   const { t: translate } = useI18n();
   const partId = player.currentPartId;
   const [data, setData] = useState<LyricsData | null>(null),
-    [error, setError] = useState(''),
+    [error, setError] = useState<LiveText>(''),
     [retry, setRetry] = useState(0),
     [position, setPosition] = useState(player.position),
     [follow, setFollow] = useState(true);
@@ -29,7 +30,7 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
         if (!abort.signal.aborted) setData(result);
       })
       .catch((error) => {
-        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : t('media.lyrics.loadFailed'));
+        if (!abort.signal.aborted) setError(errorLiveText(error, () => t('media.lyrics.loadFailed')));
       });
     return () => abort.abort();
   }, [api, partId, retry]);
@@ -76,7 +77,7 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
         <div className="media-lyrics-empty" role="alert">
           <Icon name="music" size={32} />
           <h3>{translate('media.lyrics.unavailable')}</h3>
-          <p>{error}</p>
+          <p>{resolveLiveText(error)}</p>
           <button onClick={() => setRetry(retry + 1)}>{translate('media.lyrics.retry')}</button>
         </div>
       ) : !data ? (

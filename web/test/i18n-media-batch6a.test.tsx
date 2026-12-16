@@ -6,8 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '../src/shared/ui/render-root.ts';
 import { RuntimeContext } from '../src/app/providers/runtime-context.tsx';
 import { initI18n, setLocalePreference } from '../src/shared/i18n/index.ts';
+import { media as enMedia } from '../src/shared/i18n/locales/en/media.ts';
 import { CJK } from './helpers/cjk-scan.ts';
 import { ApiError } from '../src/api/errors.ts';
+import { MediaPlayer } from '../src/features/media/services/player.ts';
 import { MediaThemeSettings } from '../src/features/media/components/theme-settings.tsx';
 import { MediaBrowseSettings, MediaAccountPanel } from '../src/features/media/components/settings.tsx';
 import { PlaybackSettings } from '../src/features/media/components/playback-settings.tsx';
@@ -19,15 +21,15 @@ import { MediaScreenError } from '../src/features/media/components/screen-error.
 import { SavedQueue } from '../src/features/media/components/saved-queue.tsx';
 import { SavePlaylist } from '../src/features/media/components/save-playlist.tsx';
 import { SubtitleControls } from '../src/features/media/components/subtitles.ts';
-import { albumQueue } from '../src/features/media/components/album-playback.tsx';
+import { AlbumPlayback, albumQueue } from '../src/features/media/components/album-playback.tsx';
 import { episodeDisplayTitle, seasonQueue } from '../src/features/media/components/season-playback.tsx';
 import { MediaCatalogPage } from '../src/features/media/pages/MediaCatalogPage.tsx';
 import { MediaDetailPage } from '../src/features/media/pages/MediaDetailPage.tsx';
+import { MediaPlayerPage } from '../src/features/media/pages/MediaPlayerPage.tsx';
 import { useAuthStore } from '../src/shared/stores/auth.store.ts';
 import { usePlaybackStore } from '../src/features/media/stores/playback.store.ts';
 import { saveThemePreference } from '../src/shared/theme/theme.ts';
-import type { Detail, Item, MediaApi } from '../src/features/media/api/media-api.ts';
-import type { MediaPlayer } from '../src/features/media/services/player.ts';
+import type { Detail, Item, MediaApi, Playback } from '../src/features/media/api/media-api.ts';
 
 /** Batch 6a of the i18n migration (docs/i18n.md §5): media front-end screens in English and on language switches. */
 const root = document.createElement('div');
@@ -239,17 +241,21 @@ describe('media browsing, detail, search, queue and error components in English'
       request: vi.fn(async () => ({ items: [{ id: 's1', label: 'English', language: 'en', format: 'srt' }] })),
     } as unknown as MediaApi;
     const controls = new SubtitleControls(api, video);
-    await controls.load('asset-1');
-    expect(controls.options[0]!.label).toBe('Off');
-    expect(controls.options[1]!.note).toBe('External · srt');
-    expect(controls.element.textContent).toContain('Subtitles');
-    expect(CJK.test(controls.element.textContent ?? '')).toBe(false);
+    try {
+      await controls.load('asset-1');
+      expect(controls.options[0]!.label).toBe('Off');
+      expect(controls.options[1]!.note).toBe('External · srt');
+      expect(controls.element.textContent).toContain('Subtitles');
+      expect(CJK.test(controls.element.textContent ?? '')).toBe(false);
 
-    await setLocalePreference('zh-CN');
-    expect(episodeDisplayTitle(0, 'EP01')).toBe('第 1 集');
-    expect(controls.options[0]!.label).toBe('关闭');
-    expect(controls.options[1]!.note).toBe('外挂 · srt');
-    expect(controls.element.textContent).toContain('字幕');
+      await setLocalePreference('zh-CN');
+      expect(episodeDisplayTitle(0, 'EP01')).toBe('第 1 集');
+      expect(controls.options[0]!.label).toBe('关闭');
+      expect(controls.options[1]!.note).toBe('外挂 · srt');
+      expect(controls.element.textContent).toContain('字幕');
+    } finally {
+      controls.destroy();
+    }
   });
 
   it('renders MediaCatalogPage and MediaDetailPage with translated channel/category labels in English', async () => {
@@ -336,5 +342,269 @@ describe('media browsing, detail, search, queue and error components in English'
     expect(root.textContent).toContain('播放电影');
     expect(root.textContent).toContain('电影详情');
     expect(root.textContent).toContain('剧情简介');
+  });
+});
+
+describe('live rewording of player state, component alerts, and subscription teardown', () => {
+  it('rewords MediaPlayer loadingStatus, timeout error, and support on a locale switch', async () => {
+    vi.useFakeTimers();
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => new Promise(() => {}));
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const session: Playback = {
+      id: 's1',
+      partId: 'p1',
+      streamUrl: '/api/v1/media/streams/s1',
+      contentType: 'audio/mpeg',
+      expiresAt: Date.now() + 60 * 60_000,
+      start: 0,
+      end: 120,
+      position: 0,
+      revision: 1,
+    };
+    const api = {
+      preferenceScope: () => 'live-player-test',
+      playback: vi.fn(async () => session),
+      request: vi.fn(async () => ({ probe: { info: null } })),
+      streamUrl: (s: Playback) => s.streamUrl,
+    } as unknown as MediaApi;
+    const player = new MediaPlayer(api);
+    try {
+      await act(async () => {
+        await player.play([
+          {
+            part: { id: 'p1', assetId: 'a1', title: 'Track 1', start: 0, end: 120, available: true },
+            title: 'Track 1',
+            video: false,
+          },
+        ]);
+      });
+      expect(player.loadingStatus).toBe('正在连接媒体源…');
+      expect(player.support).toBeTruthy();
+
+      await act(async () => setLocalePreference('en'));
+      expect(player.loadingStatus).toBe('Connecting to the media source…');
+      expect(CJK.test(player.support)).toBe(false);
+
+      await act(async () => setLocalePreference('zh-CN'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20001);
+      });
+      expect(player.error).toBe('连接或缓冲超时，请检查网络后重试。');
+
+      await act(async () => setLocalePreference('en'));
+      expect(player.error).toBe('Connecting or buffering timed out. Check your network and try again.');
+      expect(CJK.test(player.error)).toBe(false);
+    } finally {
+      await act(async () => player.destroy());
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rewords displayed component alerts and notices in place when switching languages', async () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key) => {
+      if (key.includes('playback') || key.includes('preferences')) throw new Error('quota');
+    });
+    const player = { active: false, playlistPartIds: ['p1'] } as unknown as MediaPlayer;
+    const api = {
+      preferenceScope: () => 'alert-switch',
+      request: vi.fn(async (path: string) => {
+        if (path === 'queue/preview') return { revision: 'r1', channel: 'music', existingCount: 0, newCount: 1 };
+        if (path === 'queue/snapshot') return {};
+        if (path.endsWith('/album-playback'))
+          return {
+            tracks: [
+              {
+                id: 't1',
+                title: 'Track 1',
+                disc: 1,
+                track: 1,
+                editions: [
+                  {
+                    id: 'e1',
+                    label: 'FLAC',
+                    parts: [{ id: 'p1', assetId: 'a1', title: 'Track 1', start: 0, end: 60, available: true }],
+                  },
+                ],
+              },
+            ],
+          };
+        return {};
+      }),
+      detail: vi.fn(async () => ({
+        id: 'item1',
+        libraryId: 'lib1',
+        kind: 'movie',
+        title: 'Film',
+        parentId: null,
+        metadata: {},
+        overrides: {},
+        editions: [],
+        children: [],
+      })),
+    } as unknown as MediaApi;
+
+    try {
+      await act(async () =>
+        render(
+          <div>
+            <PlaybackSettings scope="s1" player={player} />
+            <MediaBrowseSettings scope="s1" />
+            <SavePlaylist api={api} player={player} />
+            <AlbumPlayback api={api} id="alb1" onPlay={async () => {}} onQueue={async () => {}} onDetail={() => {}} />
+          </div>,
+          root,
+        ),
+      );
+      await vi.waitFor(() => expect(root.textContent).toContain('加入队列'));
+
+      // Trigger PlaybackSettings save failure (zh-CN)
+      const continuous = root.querySelector<HTMLInputElement>('input[type="checkbox"]:not([role="switch"])')!;
+      await act(async () => continuous.click());
+      expect(root.textContent).toContain('无法保存播放偏好，请检查设备存储。');
+
+      // Trigger MediaBrowseSettings save failure (LocalizedError from saveMediaPreferences, zh-CN)
+      const showContinue = root.querySelector<HTMLInputElement>('input[role="switch"]')!;
+      await act(async () => showContinue.click());
+      expect(root.textContent).toContain('设备无法保存影音偏好，请检查浏览器存储空间或隐私设置。');
+
+      // Trigger SavePlaylist saved notice (zh-CN)
+      const saveBtn = [...root.querySelectorAll('button')].find((b) => b.textContent === '保存为待播队列')!;
+      await act(async () => saveBtn.click());
+      await vi.waitFor(() => expect(root.textContent).toContain('确认保存队列'));
+      const confirmBtn = [...root.querySelectorAll('button')].find((b) => b.textContent === '确认保存队列')!;
+      await act(async () => confirmBtn.click());
+      await vi.waitFor(() => expect(root.textContent).toContain('已保存，可在“更多 → 队列”中继续播放。'));
+
+      // Trigger AlbumPlayback added-to-queue notice (zh-CN)
+      const queueBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('加入队列'))!;
+      await act(async () => queueBtn.click());
+      await vi.waitFor(() => expect(root.textContent).toContain('已加入队列'));
+
+      // Switch to English while every alert/notice is already on screen
+      setItemSpy.mockRestore();
+      await act(async () => setLocalePreference('en'));
+      expect(root.textContent).toContain('Could not save playback preferences. Check device storage.');
+      expect(root.textContent).toContain(
+        "This device couldn't save your media preferences. Check the browser's storage space or privacy settings.",
+      );
+      expect(root.textContent).toContain('Saved. Resume anytime under More → Queue.');
+      expect(root.textContent).toContain('Added to queue');
+      expect(CJK.test(root.textContent ?? '')).toBe(false);
+
+      // Also verify MediaPlayerPage restore error (LocalizedError from restorePlaybackEntries) switches live
+      await act(async () => setLocalePreference('zh-CN'));
+      await act(async () => render(null, root));
+      const runtime = {
+        mediaApi: api,
+        player: { active: false, play: vi.fn(), setControlsExpanded: vi.fn() },
+      } as any;
+      await act(async () =>
+        render(
+          <RuntimeContext value={runtime}>
+            <MemoryRouter initialEntries={['/media/video/player?item=item1&part=missing-part']}>
+              <Routes>
+                <Route path="/media/:channel/player" element={<MediaPlayerPage />} />
+              </Routes>
+            </MemoryRouter>
+          </RuntimeContext>,
+          root,
+        ),
+      );
+      await vi.waitFor(() => expect(root.textContent).toContain('播放资源已变化，请返回作品详情重新选择版本。'));
+      await act(async () => setLocalePreference('en'));
+      expect(root.textContent).toContain('The media has changed. Go back to its details and choose a version again.');
+      expect(CJK.test(root.textContent ?? '')).toBe(false);
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
+
+  it('stops listening to locale changes after MediaPlayer.destroy() and SubtitleControls.destroy()', async () => {
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const session: Playback = {
+      id: 's-destroy',
+      partId: 'p1',
+      streamUrl: '/api/v1/media/streams/s-destroy',
+      contentType: 'audio/mpeg',
+      expiresAt: Date.now() + 60 * 60_000,
+      start: 0,
+      end: 120,
+      position: 0,
+      revision: 1,
+    };
+    const api = {
+      preferenceScope: () => 'destroy-test',
+      playback: vi.fn(async () => session),
+      request: vi.fn(async () => ({ items: [] })),
+      streamUrl: (s: Playback) => s.streamUrl,
+    } as unknown as MediaApi;
+    const player = new MediaPlayer(api);
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'textTracks', { value: [] });
+    const controls = new SubtitleControls(api, video);
+    try {
+      await act(async () => {
+        await player.play([
+          {
+            part: { id: 'p1', assetId: 'a1', title: 'Track 1', start: 0, end: 120, available: true },
+            title: 'Track 1',
+            video: false,
+          },
+        ]);
+      });
+      await controls.load('a1');
+
+      const playerChanged = vi.fn();
+      const controlsChanged = vi.fn();
+      player.addEventListener('change', playerChanged);
+      controls.addEventListener('change', controlsChanged);
+
+      // Idempotent destroy detaches both global locale subscriptions.
+      await act(async () => {
+        player.destroy();
+        player.destroy();
+        controls.destroy();
+        controls.destroy();
+      });
+      playerChanged.mockClear();
+      controlsChanged.mockClear();
+      const frozenPlayerLabel = player.element.querySelector('.media-mini-close')?.getAttribute('aria-label');
+      const frozenSubtitleLabel = controls.element.querySelector('select')?.getAttribute('aria-label');
+
+      await act(async () => setLocalePreference('en'));
+      expect(playerChanged).not.toHaveBeenCalled();
+      expect(controlsChanged).not.toHaveBeenCalled();
+      expect(player.element.querySelector('.media-mini-close')?.getAttribute('aria-label')).toBe(frozenPlayerLabel);
+      expect(controls.element.querySelector('select')?.getAttribute('aria-label')).toBe(frozenSubtitleLabel);
+    } finally {
+      player.destroy();
+      controls.destroy();
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+});
+
+describe('English media dictionary spelling consistency', () => {
+  const BRITISH_SPELLING =
+    /\b(cancelled|cancelling|organise|organised|organising|colour|colours|colourful|favour|favours|favourite|favourites|behaviour|centre|centres|catalogue|dialogue|analogue|programme|realise|recognise|synchronise|customise|localise|normalise|finalise|minimise|maximise|initialise|labelled|labelling|modelling|travelling|grey|licence|defence|offence|practise|analyse)\b/i;
+
+  it('uses American English spelling consistently across en/media.ts', () => {
+    const offenders: string[] = [];
+    for (const [key, value] of Object.entries(enMedia)) {
+      const texts = typeof value === 'string' ? [value] : Object.values(value).filter((v): v is string => !!v);
+      for (const text of texts) {
+        const match = BRITISH_SPELLING.exec(text);
+        if (match) offenders.push(`${key}: ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });
