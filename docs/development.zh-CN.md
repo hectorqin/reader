@@ -107,7 +107,7 @@ UI 评审在真实 Chromium 中通过 CDP 截图并测量；浏览器缺失时�
 | `npm run ui:review:focus --prefix web` | 先构建，再检查专注模式：默认关、章首/中部/章末的焦点段落、↑↓、刷新后保留、翻页模式不提供 | `artifacts/ui-review/focus-mode/` |
 | `npm run ui:review:images --prefix web` | 先构建，再检查图片查看器：点开、左右切换、双击缩放、拖动不出边、关闭后位置不变 | `artifacts/ui-review/image-viewer/` |
 | `npm run ui:sources --prefix web` | 先构建，再走书源流程；需已安装服务端依赖 | `artifacts/ui-review/sources/` |
-| `npm run ui:review:en --prefix web` | *规划中，`web/package.json` 尚无此脚本（见 [i18n 方案](i18n.md) §6）；在此之前请在应用中切到 English 手动检查。* 先构建，再以英文界面在桌面与 390px 手机宽度下评审核心页面：无横向溢出、Tab 与页头按钮不超出容器、无残留中文 | `artifacts/ui-review/` |
+| `npm run ui:review:en --prefix web` | 先构建，再以英文界面在桌面与 390px 手机宽度下评审核心页面：无横向溢出、Tab 与页头按钮不超出容器、无残留中文 | `artifacts/ui-review/` |
 
 可用 `UI_REVIEW_DIR` 改变输出目录。布局改动后运行评审并查看截图。评审不模拟安全区，贴边栏位需另用 CDP `Emulation.setSafeAreaInsetsOverride` 检查。
 
@@ -121,7 +121,7 @@ Web 界面支持简体中文与英文，方案与守卫见 [多语言（i18n）�
 - **从 `web/src/shared/i18n/index.ts` 导入。** React 组件用 `const { t } = useI18n()`；命令式代码直接导入 `t()`，并通过 `subscribeLocale()` 在切换语言时重绘（销毁时取消订阅）。句中要嵌入链接或 `<code>` 时用 `tParts()`（不要拼 HTML）；服务端错误用 `formatApiError()` 按 `code` 本地化；日期、数字用 `formatDate()` / `formatNumber()` / `formatRelativeTime()`，不要手工拼接。
 - **文案要能跟随切换。** 不要把翻译好的字符串存进 React state、Zustand 或模块常量；保存键或解析函数，渲染时再调用 `t()`。展示给读者的错误抛 `LocalizedError`（`web/src/formats/localized-error.ts`），留在屏幕上的失败提示也会随语言切换。
 - **`npm test --prefix web` 内置 `test/i18n.test.ts`。** 它检查两份字典键集合与占位符一致、英文字典除语言名外不含中文、已登记的错误码都有文案，以及 `web/src/` 中注释以外不出现中文。不属于界面文案的中文放进两张简短的豁免表：`TEXT_PATTERN_FILES`（解析文本格式的正则）或 `TEXT_DATA_FILES`（数据表），两张表只减不增。
-- **检查英文版式**：改动布局或文案后检查英文界面（`ui:review:en` 加入后运行 `npm run ui:review:en --prefix web`；在此之前把应用切到 English，手动查看桌面与 390px 宽度）。英文通常更长，按钮文案保持简短，并确认 390px 宽的手机上不出现横向滚动。
+- **检查英文版式**：改动布局或文案后运行 `npm run ui:review:en --prefix web`。英文通常更长，按钮文案保持简短，并确认 390px 宽的手机上不出现横向滚动。
 - **服务端与 Android。** 服务端返回稳定的错误 `code` 和结构化字段（如 `noticeCode`），不直出界面文案；AI 接口读取 `Accept-Language`。Android 外壳文案位于 `android/app/src/main/res/values/strings.xml`（英文）与 `values-zh-rCN/strings.xml`，`StringResourcesTest` 要求两者键与占位符一致。
 
 ### 图标
