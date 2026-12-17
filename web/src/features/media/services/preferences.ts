@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 export interface MediaPreferences {
   density: 'compact' | 'comfortable';
   showContinue: boolean;
@@ -44,7 +46,7 @@ export function saveMediaPreferences(scope: string, value: MediaPreferences): Me
   try {
     localStorage.setItem(key(scope), JSON.stringify(settings));
   } catch {
-    throw new Error('设备无法保存影音偏好，请检查浏览器存储空间或隐私设置。');
+    throw new LocalizedError(() => t('media.preferences.saveFailed'));
   }
   for (const listener of listeners) listener();
   return settings;

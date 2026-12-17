@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { readPlaybackPreferences, savePlaybackPreferences, playbackRates } from '../services/playback-preferences.ts';
 import type { MediaPlayer } from '../services/player.ts';
 import { SleepTimerOptions } from './sleep-timer.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
+
 export function PlaybackSettings({
   scope,
   player,
@@ -12,24 +14,25 @@ export function PlaybackSettings({
   player: MediaPlayer;
   onPlayback?: () => void;
 }) {
+  const { t } = useI18n();
   const [value, setValue] = useState(() => readPlaybackPreferences(scope)),
-    [error, setError] = useState('');
+    [saveFailed, setSaveFailed] = useState(false);
   function change(patch: Partial<typeof value>) {
     const next = { ...value, ...patch };
     try {
       savePlaybackPreferences(scope, next);
       setValue(next);
-      setError('');
+      setSaveFailed(false);
     } catch {
-      setError('无法保存播放偏好，请检查设备存储。');
+      setSaveFailed(true);
     }
   }
   return (
     <section className="media-settings-panel">
       <label className="media-setting-field">
-        默认倍速
+        {t('media.playbackSettings.defaultSpeed')}
         <MediaSelect
-          aria-label="默认倍速"
+          aria-label={t('media.playbackSettings.defaultSpeed')}
           value={value.defaultRate}
           onChange={(event) => change({ defaultRate: Number(event.currentTarget.value) })}
         >
@@ -41,28 +44,26 @@ export function PlaybackSettings({
         </MediaSelect>
       </label>
       <label className="media-settings-check">
-        <span>连续播放</span>
+        <span>{t('media.playbackSettings.continuous')}</span>
         <input
           type="checkbox"
           checked={value.continuous}
           onChange={(event) => change({ continuous: event.currentTarget.checked })}
         />
       </label>
-      <p className="media-theme-note">
-        默认倍速在结束后再次开始播放时使用。连续播放适用于网页播放器，原生播放器使用其自身的队列设置。
-      </p>
-      {error && <p role="alert">{error}</p>}
+      <p className="media-theme-note">{t('media.playbackSettings.note')}</p>
+      {saveFailed && <p role="alert">{t('media.playbackSettings.saveFailed')}</p>}
       {player.active && (
         <>
-          <h2>当前播放</h2>
+          <h2>{t('media.playbackSettings.nowPlaying')}</h2>
           <div className="media-settings-playing">
             <strong>{player.title}</strong>
-            {onPlayback && <button onClick={onPlayback}>打开播放器</button>}
+            {onPlayback && <button onClick={onPlayback}>{t('media.playbackSettings.openPlayer')}</button>}
           </div>
           <label className="media-setting-field">
-            当前倍速
+            {t('media.playbackSettings.currentSpeed')}
             <MediaSelect
-              aria-label="播放倍速"
+              aria-label={t('media.controls.playbackSpeed')}
               value={player.playbackRate}
               onChange={(event) => player.speed(Number(event.currentTarget.value))}
             >
@@ -73,7 +74,7 @@ export function PlaybackSettings({
               ))}
             </MediaSelect>
           </label>
-          <h2>睡眠定时</h2>
+          <h2>{t('media.controls.sleepTimer')}</h2>
           <SleepTimerOptions player={player} />
         </>
       )}

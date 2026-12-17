@@ -3,6 +3,7 @@ import { MediaSelect } from './select.tsx';
 import { useRef } from 'react';
 import type { Detail, MediaApi, Part } from '../api/media-api.ts';
 import { EditionDetails, type ChapterPosition } from './edition-details.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function AudiobookChapters({
   api,
@@ -29,12 +30,13 @@ export function AudiobookChapters({
   position: ChapterPosition;
   onPositionChange: (position: ChapterPosition) => void;
 }) {
+  const { t } = useI18n();
   const versionControl = useRef<HTMLButtonElement>(null);
   const edition = item.editions.find((entry) => entry.id === editionId) || item.editions[0];
   const playable = edition?.parts.filter((part) => part.available) || [],
     current = playable.findIndex((part) => part.id === currentPartId);
   return (
-    <section className="media-audiobook-chapters" aria-label="全部章节">
+    <section className="media-audiobook-chapters" aria-label={t('media.chapters.all')}>
       <div className="media-chapters-context">
         <div>
           <strong>{item.title}</strong>
@@ -42,7 +44,7 @@ export function AudiobookChapters({
             <MediaSelect
               controlRef={versionControl}
               className="media-chapters-version"
-              aria-label="章节版本"
+              aria-label={t('media.chapters.version')}
               disabled={busy}
               value={edition?.id}
               onChange={(event) => onEditionChange(event.currentTarget.value)}
@@ -63,7 +65,7 @@ export function AudiobookChapters({
           onClick={() => onPlay(playable, Math.max(0, current))}
         >
           <Icon name="play" size={16} />
-          {current >= 0 ? '继续当前章' : '开始收听'}
+          {current >= 0 ? t('media.chapters.continue') : t('media.chapters.start')}
         </button>
       </div>
       {edition ? (
@@ -91,7 +93,7 @@ export function AudiobookChapters({
           onPositionChange={onPositionChange}
         />
       ) : (
-        <p>暂无可用的演播版本。</p>
+        <p>{t('media.chapters.noEdition')}</p>
       )}
     </section>
   );

@@ -5,18 +5,21 @@ import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { useScrollMemory } from '../hooks/use-scroll-memory.ts';
 import type { MediaApi, MediaChannel, SearchItem } from '../api/media-api.ts';
+import { t, useI18n } from '../../../shared/i18n/index.ts';
+import { channelLabels } from '../hooks/use-media-channel.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
-const kinds: Record<string, string> = {
-  movie: '电影',
-  series: '剧集',
-  season: '季',
-  episode: '单集',
-  album: '专辑',
-  artist: '歌手',
-  track: '曲目',
-  audiobook: '有声书',
-};
+const kindKeys = {
+  movie: 'media.kind.movie',
+  series: 'media.kind.series',
+  season: 'media.kind.season',
+  episode: 'media.kind.episode',
+  album: 'media.kind.album',
+  artist: 'media.kind.artist',
+  track: 'media.kind.track',
+  audiobook: 'media.kind.audiobook',
+} as const;
+type SearchKindKey = (typeof kindKeys)[keyof typeof kindKeys];
 interface SearchReturn {
   identity: string;
   channel: MediaChannel;
@@ -46,8 +49,8 @@ function resultDescription(item: SearchItem): string {
   if (item.kind === 'audiobook') {
     const author = field('author'),
       narrator = field('narrator');
-    if (author) parts.push('作者 ' + author);
-    if (narrator) parts.push('演播 ' + narrator);
+    if (author) parts.push(t('media.search.author', { name: author }));
+    if (narrator) parts.push(t('media.search.narrator', { name: narrator }));
   }
   const year = field('year');
   if (year) parts.push(year);
@@ -74,6 +77,7 @@ export function MediaSearch({
   onLocationChange?: (params: Record<string, string>) => void;
   scrollKey?: string;
 }) {
+  const { t: translate } = useI18n();
   const saved = searchReturnFor(api),
     initial = initialLocation
       ? {
@@ -117,7 +121,7 @@ export function MediaSearch({
   const [items, setItems] = useState<SearchItem[]>([]);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<LiveText>('');
   const [errorCause, setErrorCause] = useState<unknown>();
   const [loaded, setLoaded] = useState(false);
   const skipRestore = useScrollMemory(host, initialLocation ? scrollKey : undefined, loaded && !busy && !error);
@@ -158,7 +162,7 @@ export function MediaSearch({
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : '搜索失败');
+          setError(errorLiveText(error, () => t('media.search.failed')));
           setErrorCause(error);
         }
       })
@@ -168,7 +172,7 @@ export function MediaSearch({
     return () => controller.abort();
   }, [api, query, scope, offset, attempt]);
   return (
-    <section ref={host} aria-label="影音搜索结果">
+    <section ref={host} aria-label={translate('common.search.mediaResults')}>
       <form
         className="media-search"
         role="search"
@@ -184,17 +188,17 @@ export function MediaSearch({
       >
         <input
           name="q"
-          aria-label="搜索影音"
-          placeholder="搜索作品、专辑、歌手或曲目"
+          aria-label={translate('media.search.inputLabel')}
+          placeholder={translate('media.search.placeholder')}
           value={input}
           maxLength={200}
           onInput={(event) => setInput(event.currentTarget.value)}
         />
         <button className="media-primary" type="submit" disabled={!input.trim()}>
-          搜索
+          {translate('common.search.submit')}
         </button>
       </form>
-      <nav className="media-search-scopes" aria-label="搜索范围">
+      <nav className="media-search-scopes" aria-label={translate('media.search.scopeLabel')}>
         {(['all', 'video', 'music', 'audiobook'] as const).map((value) => (
           <button
             key={value}
@@ -209,30 +213,30 @@ export function MediaSearch({
               change({ scope: value, offset: 0 });
             }}
           >
-            {value === 'all' ? '全部' : labels[value]}
+            {value === 'all' ? translate('common.action.viewAll') : translate(channelLabels[value])}
           </button>
         ))}
       </nav>
       {loaded && !busy && !error && (
         <p className="media-search-count media-visually-hidden" role="status">
-          找到 {total} 项内容
+          {translate('media.search.resultCount', { count: total })}
         </p>
       )}
       {busy ? (
-        <MediaLoading label="正在搜索…" layout="list" />
+        <MediaLoading label={translate('media.search.searching')} layout="list" />
       ) : error ? (
         <MediaScreenError
           fullPage
           error={errorCause}
-          message={error}
+          message={resolveLiveText(error)}
           busy={busy}
           onRetry={() => setAttempt((value) => value + 1)}
         />
       ) : !query || !items.length ? (
         <div className="media-search-empty">
           <Icon name="search" size={32} />
-          <h2>{query ? '没有找到相关内容' : '搜索你的影音'}</h2>
-          <p>{query ? '没有匹配内容，请调整搜索词或搜索范围。' : '输入名称，搜索有权访问的媒体库。'}</p>
+          <h2>{query ? translate('media.search.noResultsTitle') : translate('media.search.idleTitle')}</h2>
+          <p>{query ? translate('media.search.noResultsBody') : translate('media.search.idleBody')}</p>
           {query && (
             <button
               onClick={() => {
@@ -244,7 +248,7 @@ export function MediaSearch({
                 host.current?.querySelector<HTMLInputElement>('input')?.focus();
               }}
             >
-              清空关键词
+              {translate('media.search.clearKeyword')}
             </button>
           )}
         </div>
@@ -253,32 +257,42 @@ export function MediaSearch({
           {(['video', 'music', 'audiobook'] as const).map((group) => {
             const entries = items.filter((item) => item.channel === group);
             if (!entries.length) return null;
+            const channelName = translate(channelLabels[group]);
             return (
-              <section key={group} className="media-search-group" aria-label={labels[group] + '搜索结果'}>
+              <section
+                key={group}
+                className="media-search-group"
+                aria-label={translate('media.search.groupLabel', { channel: channelName })}
+              >
                 <h2>
-                  {labels[group]}{' '}
+                  {channelName}{' '}
                   <small>
                     {entries.length}
-                    {total > 60 ? ' · 本页' : ''}
+                    {total > 60 ? translate('media.search.thisPage') : ''}
                   </small>
                 </h2>
-                {entries.map((item) => (
-                  <button className="media-search-result" key={item.id} onClick={() => open(item)}>
-                    <MediaCover api={api} item={item} square={item.channel === 'music'} />
-                    <span className="media-search-copy">
-                      <strong title={item.title}>{item.title}</strong>
-                      {resultDescription(item) && (
-                        <small className="media-search-description" title={resultDescription(item)}>
-                          {resultDescription(item)}
+                {entries.map((item) => {
+                  const kindKey = (kindKeys as Record<string, SearchKindKey>)[item.kind];
+                  const kindLabel = kindKey ? translate(kindKey) : item.kind;
+                  const description = resultDescription(item);
+                  return (
+                    <button className="media-search-result" key={item.id} onClick={() => open(item)}>
+                      <MediaCover api={api} item={item} square={item.channel === 'music'} />
+                      <span className="media-search-copy">
+                        <strong title={item.title}>{item.title}</strong>
+                        {description && (
+                          <small className="media-search-description" title={description}>
+                            {description}
+                          </small>
+                        )}
+                        <small title={kindLabel + ' · ' + item.libraryName}>
+                          {kindLabel} · {item.libraryName}
                         </small>
-                      )}
-                      <small title={(kinds[item.kind] || item.kind) + ' · ' + item.libraryName}>
-                        {kinds[item.kind] || item.kind} · {item.libraryName}
-                      </small>
-                    </span>
-                    <Icon name="chevron-right" size={18} />
-                  </button>
-                ))}
+                      </span>
+                      <Icon name="chevron-right" size={18} />
+                    </button>
+                  );
+                })}
               </section>
             );
           })}
@@ -294,7 +308,7 @@ export function MediaSearch({
               change({ offset: Math.max(0, offset - 60) });
             }}
           >
-            上一页
+            {translate('media.page.previous')}
           </button>
           <span>
             {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
@@ -307,7 +321,7 @@ export function MediaSearch({
               change({ offset: offset + 60 });
             }}
           >
-            下一页
+            {translate('media.page.next')}
           </button>
         </div>
       )}

@@ -6,6 +6,8 @@ import { MediaCover } from './cover.tsx';
 import { EditionDetails } from './edition-details.tsx';
 import { PersonPortrait } from './person-portrait.tsx';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 export interface NarratorLocation {
   libraryId: string;
@@ -40,6 +42,7 @@ export function Narrators({
   onLocationChange?: (location: NarratorLocation) => void;
   onBack?: () => void;
 }) {
+  const { t } = useI18n();
   const initial = initialLocation?.libraryId === libraryId ? initialLocation : undefined;
   const [name, setName] = useState<string | null>(initial?.name || null),
     [search] = useState('');
@@ -52,7 +55,7 @@ export function Narrators({
   const [editionId, setEditionId] = useState(initial?.editionId ?? '');
   const [busy, setBusy] = useState(true),
     [acting, setActing] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<LiveText>('');
   const selected = works.find((work) => work.id === selectedId);
   useEffect(
     () => onLocationChange?.({ libraryId, name, search, offset, workId: selectedId, editionId }),
@@ -89,7 +92,7 @@ export function Narrators({
           }
         }
       } catch (error) {
-        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : '无法加载演播者');
+        if (!abort.signal.aborted) setError(errorLiveText(error, () => t('media.narrators.loadFailed')));
       } finally {
         if (!abort.signal.aborted) setBusy(false);
       }
@@ -103,7 +106,7 @@ export function Narrators({
     try {
       await run();
     } catch (error) {
-      setError(error instanceof Error ? error.message : '操作失败');
+      setError(errorLiveText(error, () => t('media.action.failed')));
     } finally {
       setActing(false);
     }
@@ -114,14 +117,14 @@ export function Narrators({
     <section
       className="media-narrators"
       data-view={selected ? 'work' : name === null ? 'directory' : 'person'}
-      aria-label="演播者浏览"
+      aria-label={t('media.narrators.browse')}
     >
       {name !== null ? (
         <header className="media-narrator-heading media-page-heading">
           <button
             className="media-back-button"
-            aria-label={selected ? '← 返回作品' : '← 演播者'}
-            title={selected ? '返回作品' : '返回演播者'}
+            aria-label={selected ? t('media.narrators.backWorksAria') : t('media.narrators.backListAria')}
+            title={selected ? t('media.narrators.backWorks') : t('media.narrators.backList')}
             onClick={() => {
               if (onBack) {
                 onBack();
@@ -135,42 +138,46 @@ export function Narrators({
             }}
           >
             <Icon name="chevron-left" size={20} />
-            <span className="media-visually-hidden">{selected ? '← 返回作品' : '← 演播者'}</span>
+            <span className="media-visually-hidden">
+              {selected ? t('media.narrators.backWorksAria') : t('media.narrators.backListAria')}
+            </span>
           </button>
-          <h2>{selected ? '演播版本' : '演播者详情'}</h2>
+          <h2>{selected ? t('media.narrators.editionHeading') : t('media.narrators.detailHeading')}</h2>
         </header>
       ) : (
         <div className="media-toolbar media-person-toolbar">
           {libraryControl}
-          <span>{!busy && `${total} 位演播者`}</span>
+          <span>{!busy && t('media.narrators.count', { count: total })}</span>
         </div>
       )}
 
       {error && (
         <p role="alert">
-          {error}
-          <button onClick={() => setRetry(retry + 1)}>重新加载</button>
+          {resolveLiveText(error)}
+          <button onClick={() => setRetry(retry + 1)}>{t('common.action.reload')}</button>
         </p>
       )}
       {name !== null && !selected && (
         <div className="media-hero media-person-hero">
           <PersonPortrait name={name} />
           <div className="media-detail-heading">
-            <small className="media-detail-kind">演播者</small>
+            <small className="media-detail-kind">{t('media.narrators.kind')}</small>
             <h1>{name}</h1>
-            {!busy && !error && <span className="media-person-count">{total} 部作品</span>}
+            {!busy && !error && (
+              <span className="media-person-count">{t('media.narrators.workCount', { count: total })}</span>
+            )}
           </div>
         </div>
       )}
-      {busy && <FloatingNotice message="正在加载演播者…" busy />}
+      {busy && <FloatingNotice message={t('media.narrators.loading')} busy />}
       {!busy && selected ? (
         <article className="media-detail-page">
           <div className="media-hero">
             <MediaCover api={api} item={selected} square={false} />
             <div className="media-detail-heading">
-              <small className="media-detail-kind">有声书</small>
+              <small className="media-detail-kind">{t('media.kind.audiobook')}</small>
               <h1>{selected.title}</h1>
-              <p className="media-detail-credit">{name}参与的版本</p>
+              <p className="media-detail-credit">{t('media.narrators.participated', { name: name ?? '' })}</p>
             </div>
           </div>
           <div className="media-detail-actions">
@@ -180,17 +187,17 @@ export function Narrators({
               onClick={() => void action(() => onPlay(playable, 0, selected.title))}
             >
               <Icon name="play" size={16} />
-              播放此版本
+              {t('media.detail.playVersion')}
             </button>
             <button onClick={() => onDetail(selected.id)}>
-              完整作品详情
+              {t('media.narrators.fullDetail')}
               <Icon name="external" size={16} />
             </button>
             {selected.editions.length > 1 && (
               <label className="media-edition-picker">
-                版本
+                {t('media.version')}
                 <MediaSelect
-                  aria-label="演播版本"
+                  aria-label={t('media.narrators.editionHeading')}
                   value={edition?.id}
                   disabled={acting}
                   onChange={(event) => setEditionId(event.currentTarget.value)}
@@ -232,14 +239,15 @@ export function Narrators({
                   <PersonPortrait name={narrator.name} />
                   <strong title={narrator.name}>{narrator.name}</strong>
                   <small>
-                    {narrator.works} 部作品 · {narrator.editions} 个版本
+                    {t('media.narrators.workCount', { count: narrator.works })} ·{' '}
+                    {t('media.narrators.editionCount', { count: narrator.editions })}
                   </small>
                 </button>
               ))}
             </div>
           ) : (
             <>
-              <h2 className="media-person-works-heading">全部作品</h2>
+              <h2 className="media-person-works-heading">{t('media.narrators.allWorks')}</h2>
               <div className="media-grid">
                 {works.map((work) => (
                   <button
@@ -253,7 +261,7 @@ export function Narrators({
                     <MediaCover api={api} item={work} square={false} />
                     <strong>{work.title}</strong>
                     {showLibraryName && !libraryId && <small>{work.libraryName}</small>}
-                    <small>{work.editions.length} 个相关版本</small>
+                    <small>{t('media.narrators.relatedEditions', { count: work.editions.length })}</small>
                   </button>
                 ))}
               </div>
@@ -261,21 +269,19 @@ export function Narrators({
           )}
           {!busy && !total && !error && (
             <p className="media-empty">
-              {name === null
-                ? '未找到演播者。已有资料请重新扫描媒体库，并检查文件标签或侧车中的演播者信息。'
-                : '此演播者暂无关联作品。'}
+              {name === null ? t('media.narrators.emptyList') : t('media.narrators.emptyWorks')}
             </p>
           )}
           {total > 60 && (
-            <nav className="media-toolbar" aria-label="演播者分页">
+            <nav className="media-toolbar" aria-label={t('media.narrators.pages')}>
               <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 60))}>
-                上一页
+                {t('media.page.previous')}
               </button>
               <span>
                 {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
               </span>
               <button disabled={offset + 60 >= total} onClick={() => setOffset(offset + 60)}>
-                下一页
+                {t('media.page.next')}
               </button>
             </nav>
           )}

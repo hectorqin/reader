@@ -3,15 +3,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { MediaApi } from '../api/media-api.ts';
 import type { MediaPlayer } from '../services/player.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
+import { t, useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 interface LyricsData {
   synced: boolean;
   lines: Array<{ time: number | null; text: string }>;
   source: string;
 }
 export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) {
+  const { t: translate } = useI18n();
   const partId = player.currentPartId;
   const [data, setData] = useState<LyricsData | null>(null),
-    [error, setError] = useState(''),
+    [error, setError] = useState<LiveText>(''),
     [retry, setRetry] = useState(0),
     [position, setPosition] = useState(player.position),
     [follow, setFollow] = useState(true);
@@ -27,7 +30,7 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
         if (!abort.signal.aborted) setData(result);
       })
       .catch((error) => {
-        if (!abort.signal.aborted) setError(error instanceof Error ? error.message : '无法读取歌词');
+        if (!abort.signal.aborted) setError(errorLiveText(error, () => t('media.lyrics.loadFailed')));
       });
     return () => abort.abort();
   }, [api, partId, retry]);
@@ -69,18 +72,22 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
     };
   }, [activeTime, follow]);
   return (
-    <section className="media-lyrics" aria-label="歌词">
+    <section className="media-lyrics" aria-label={translate('media.lyrics.title')}>
       {error ? (
         <div className="media-lyrics-empty" role="alert">
           <Icon name="music" size={32} />
-          <h3>歌词暂时无法读取</h3>
-          <p>{error}</p>
-          <button onClick={() => setRetry(retry + 1)}>重试歌词</button>
+          <h3>{translate('media.lyrics.unavailable')}</h3>
+          <p>{resolveLiveText(error)}</p>
+          <button onClick={() => setRetry(retry + 1)}>{translate('media.lyrics.retry')}</button>
         </div>
       ) : !data ? (
         <>
-          <FloatingNotice message="正在读取歌词…" busy />
-          <div className="media-lyrics-empty media-lyrics-loading" role="status" aria-label="正在读取歌词">
+          <FloatingNotice message={translate('media.lyrics.loading')} busy />
+          <div
+            className="media-lyrics-empty media-lyrics-loading"
+            role="status"
+            aria-label={translate('media.lyrics.loadingLabel')}
+          >
             <i aria-hidden="true" />
             <i aria-hidden="true" />
             <i aria-hidden="true" />
@@ -89,19 +96,25 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
       ) : !data.lines.length ? (
         <div className="media-lyrics-empty">
           <Icon name="music" size={32} />
-          <h3>暂无歌词</h3>
-          <p>可在音频旁放置同名 .lrc 文件。</p>
+          <h3>{translate('media.lyrics.emptyTitle')}</h3>
+          <p>{translate('media.lyrics.emptyHint')}</p>
         </div>
       ) : (
         <>
           <div className="media-toolbar media-lyrics-toolbar">
-            <small title={data.source === 'sidecar' ? '本地歌词文件' : '内嵌歌词标签'}>
-              {data.synced ? '点击歌词跳转' : '纯文本歌词'}
+            <small
+              title={
+                data.source === 'sidecar'
+                  ? translate('media.lyrics.sourceSidecar')
+                  : translate('media.lyrics.sourceEmbedded')
+              }
+            >
+              {data.synced ? translate('media.lyrics.syncedHint') : translate('media.lyrics.plainHint')}
             </small>
             {data.synced && (
               <button
-                aria-label={follow ? '暂停跟随' : '跟随播放'}
-                title={follow ? '暂停跟随' : '跟随播放'}
+                aria-label={follow ? translate('media.lyrics.pauseFollow') : translate('media.lyrics.follow')}
+                title={follow ? translate('media.lyrics.pauseFollow') : translate('media.lyrics.follow')}
                 aria-pressed={follow}
                 onClick={() => setFollow(!follow)}
               >
@@ -113,7 +126,7 @@ export function Lyrics({ api, player }: { api: MediaApi; player: MediaPlayer }) 
             ref={viewport}
             className="media-lyrics-lines"
             tabIndex={0}
-            aria-label="歌词文本"
+            aria-label={translate('media.lyrics.linesLabel')}
             onWheel={() => setFollow(false)}
             onTouchStart={() => setFollow(false)}
             onKeyDown={(event) => {

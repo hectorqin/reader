@@ -5,8 +5,10 @@ import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { favoritesQuery } from '../queries/media.queries.ts';
 import { MediaFavorites, favoriteChannel, favoriteScope } from '../components/favorites.tsx';
 import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaFavoritesPage() {
+  const { t } = useI18n();
   const runtime = useRuntime(),
     navigate = useNavigate(),
     location = useLocation(),
@@ -33,7 +35,11 @@ export function MediaFavoritesPage() {
     if (pastEnd) patch({ offset: lastPage ? String(lastPage) : '' }, true);
   });
   return (
-    <MediaPageFrame className="media-secondary-page" title="我的收藏" backLabel="返回影视">
+    <MediaPageFrame
+      className="media-secondary-page"
+      title={t('nav.title.favorites')}
+      backLabel={t('media.favorites.back')}
+    >
       <QueryFeedback
         pending={query.isPending}
         error={query.error}

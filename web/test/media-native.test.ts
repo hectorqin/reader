@@ -3,7 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MediaPlayer } from '../src/features/media/services/player.ts';
 import type { MediaApi, Playback } from '../src/features/media/api/media-api.ts';
 
+const players: MediaPlayer[] = [];
+function createPlayer(api: MediaApi) {
+  const player = new MediaPlayer(api);
+  players.push(player);
+  return player;
+}
 afterEach(() => {
+  while (players.length) players.pop()!.destroy();
   delete window.ReaderMedia;
   vi.restoreAllMocks();
 });
@@ -16,7 +23,7 @@ it('uses discovered clipped duration when scan duration is absent, and bounds se
   window.ReaderMedia = port;
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-  const player = new MediaPlayer({
+  const player = createPlayer({
     nativeCredentials: () => ({ userId: 'user', baseUrl: 'https://server', accessToken: 'token' }),
   } as unknown as MediaApi);
   player.reconnectNative();
@@ -76,7 +83,7 @@ it.each([false, true])(
       playback,
       request,
     } as unknown as MediaApi;
-    const player = new MediaPlayer(api);
+    const player = createPlayer(api);
     player.setVisible(false);
     player.reconnectNative();
     port.onmessage!({
@@ -263,7 +270,7 @@ it('rejects a native session belonging to another account', async () => {
     onmessage: null as ((event: { data: string }) => void) | null,
   };
   window.ReaderMedia = port;
-  const player = new MediaPlayer({
+  const player = createPlayer({
     nativeCredentials: () => ({ userId: 'new-user', baseUrl: 'https://server', accessToken: 'token' }),
   } as unknown as MediaApi);
   player.reconnectNative();
@@ -310,7 +317,7 @@ it.each([false, true])(
       nativePlan: () => ({ ...plan, baseUrl: 'http://localhost', accessToken: 'fixture' }),
       request,
     } as unknown as MediaApi;
-    const player = new MediaPlayer(api);
+    const player = createPlayer(api);
     await player.play(
       [
         {

@@ -5,6 +5,8 @@ import {
   subtitleTextToVtt,
   SubtitleFormatError,
 } from '../services/subtitle-format.ts';
+import { subscribeLocale, t } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 interface Subtitle {
   id: string;
@@ -37,6 +39,11 @@ export class SubtitleControls extends EventTarget {
   readonly element = document.createElement('label');
   private readonly select = document.createElement('select');
   private readonly status = document.createElement('span');
+  private readonly caption = document.createTextNode('');
+  private notice: '' | 'listFailed' | 'loading' | 'loadFailed' | 'custom' = '';
+  private customNotice: LiveText = '';
+  private destroyed = false;
+  private readonly offLocale: () => void;
   private listing: AbortController | null = null;
   private loading: AbortController | null = null;
   private assetId = '';
@@ -57,8 +64,31 @@ export class SubtitleControls extends EventTarget {
     this.revision += 1;
     this.dispatchEvent(new Event('change'));
   }
+  private relabel() {
+    this.caption.data = t('media.subtitle.caption');
+    this.select.setAttribute('aria-label', t('media.subtitle.label'));
+    this.renderStatus();
+  }
+  private renderStatus() {
+    this.status.textContent =
+      this.notice === 'listFailed'
+        ? t('media.subtitle.listFailed')
+        : this.notice === 'loading'
+          ? t('common.state.loading')
+          : this.notice === 'loadFailed'
+            ? t('media.subtitle.loadFailed')
+            : this.notice === 'custom'
+              ? resolveLiveText(this.customNotice)
+              : '';
+  }
+  private setNotice(notice: '' | 'listFailed' | 'loading' | 'loadFailed' | 'custom', custom: LiveText = '') {
+    this.notice = notice;
+    this.customNotice = custom;
+    this.renderStatus();
+  }
   private readonly refreshEmbedded = () => {
     if (!this.active) return;
+    this.relabel();
     const selected = this.select.value;
     this.embedded = Array.from(this.video.textTracks).filter(
       (track) => track !== this.track?.track && (track.kind === 'subtitles' || track.kind === 'captions'),
@@ -69,31 +99,39 @@ export class SubtitleControls extends EventTarget {
       for (const track of this.embedded) if (track.mode !== 'disabled') track.mode = 'disabled';
     const off = document.createElement('option');
     off.value = '';
-    off.textContent = '关闭';
+    off.textContent = t('media.subtitle.off');
     this.select.replaceChildren(off);
     this.embedded.forEach((track, index) => {
       const option = document.createElement('option');
       option.value = `embedded:${index}`;
-      option.textContent = `${track.label || track.language || `字幕 ${index + 1}`} · 内嵌`;
+      option.textContent = t('media.subtitle.selectEmbedded', {
+        label: track.label || track.language || t('media.subtitle.numbered', { number: index + 1 }),
+      });
       this.select.append(option);
     });
     for (const item of this.items) {
       const option = document.createElement('option');
       option.value = item.id;
-      option.textContent = `${item.label} · ${item.format.toUpperCase()} · ${item.source === 'embedded' ? '内嵌提取' : '外置'}`;
+      option.textContent = t(
+        item.source === 'embedded' ? 'media.subtitle.selectExtracted' : 'media.subtitle.selectExternal',
+        { label: item.label, format: item.format.toUpperCase() },
+      );
       this.select.append(option);
     }
     for (const local of this.locals) {
       const option = document.createElement('option');
       option.value = local.id;
-      option.textContent = `${local.label} · ${local.format.toUpperCase()} · 本机`;
+      option.textContent = t('media.subtitle.selectLocal', {
+        label: local.label,
+        format: local.format.toUpperCase(),
+      });
       this.select.append(option);
     }
     const showingIndex = this.embedded.findIndex((track) => track.mode === 'showing');
     if (showingIndex >= 0) {
       this.loading?.abort();
       this.releaseTrack();
-      this.status.textContent = '';
+      this.setNotice('');
     }
     this.select.value =
       this.externalSelection ||
@@ -114,12 +152,24 @@ export class SubtitleControls extends EventTarget {
     super();
     this.element.className = 'media-subtitle-controls';
     this.element.hidden = true;
-    this.element.append(document.createTextNode('字幕 '), this.select, this.status);
-    this.select.setAttribute('aria-label', '字幕');
+    this.relabel();
+    this.element.append(this.caption, this.select, this.status);
     this.status.setAttribute('role', 'status');
     this.select.addEventListener('change', () => {
       void this.choose(this.select.value);
     });
+    this.offLocale = subscribeLocale(() => {
+      if (this.destroyed) return;
+      this.relabel();
+      if (this.active) this.refreshEmbedded();
+    });
+  }
+  /** Idempotently detaches global locale listeners and clears active subtitle resources. */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.offLocale();
+    this.clear();
   }
   async load(assetId: string) {
     this.clear();
@@ -146,7 +196,7 @@ export class SubtitleControls extends EventTarget {
     } catch {
       if (!controller.signal.aborted) {
         this.listFailed = true;
-        this.status.textContent = '外置字幕列表读取失败，请重新播放后重试。';
+        this.setNotice('listFailed');
         this.refreshEmbedded();
       }
     }
@@ -164,7 +214,7 @@ export class SubtitleControls extends EventTarget {
     this.externalSelection = [...this.items, ...this.locals].some((item) => item.id === id) ? id : '';
     this.loading?.abort();
     this.releaseTrack();
-    this.status.textContent = '';
+    this.setNotice('');
     const embedded = id.startsWith('embedded:') ? this.embedded[Number(id.slice(9))] : null;
     for (const track of this.embedded) track.mode = track === embedded ? 'showing' : 'disabled';
     this.notify();
@@ -179,7 +229,7 @@ export class SubtitleControls extends EventTarget {
     if (!item) return;
     const controller = new AbortController();
     this.loading = controller;
-    this.status.textContent = '加载中…';
+    this.setNotice('loading');
     this.notify();
     try {
       const result = await this.api.request<{ webvtt: string }>(
@@ -193,7 +243,10 @@ export class SubtitleControls extends EventTarget {
     } catch (error) {
       if (!controller.signal.aborted) {
         this.externalSelection = '';
-        this.status.textContent = error instanceof Error ? error.message : '字幕加载失败，可重新选择。';
+        this.setNotice(
+          'custom',
+          errorLiveText(error, () => t('media.subtitle.loadFailed')),
+        );
         this.select.value = '';
         this.notify();
       }
@@ -211,14 +264,14 @@ export class SubtitleControls extends EventTarget {
     track.addEventListener('load', () => {
       if (this.track !== track) return;
       track.track.mode = 'showing';
-      this.status.textContent = '';
+      this.setNotice('');
       this.shiftCues();
       this.notify();
     });
     track.addEventListener('error', () => {
       if (this.track === track) {
         this.externalSelection = '';
-        this.status.textContent = '字幕加载失败，可重新选择。';
+        this.setNotice('loadFailed');
         this.select.value = '';
         this.releaseTrack();
         this.notify();
@@ -257,18 +310,25 @@ export class SubtitleControls extends EventTarget {
   }
   get options(): SubtitleOption[] {
     return [
-      { value: '', label: '关闭', note: '' },
+      { value: '', label: t('media.subtitle.off'), note: '' },
       ...this.embedded.map((track, index) => ({
         value: `embedded:${index}`,
-        label: track.label || track.language || `字幕 ${index + 1}`,
-        note: '内嵌',
+        label: track.label || track.language || t('media.subtitle.numbered', { number: index + 1 }),
+        note: t('media.subtitle.noteEmbedded'),
       })),
       ...this.items.map((item) => ({
         value: item.id,
         label: item.label,
-        note: item.source === 'embedded' ? '内嵌' : `外挂 · ${item.format.toLowerCase()}`,
+        note:
+          item.source === 'embedded'
+            ? t('media.subtitle.noteEmbedded')
+            : t('media.subtitle.noteExternal', { format: item.format.toLowerCase() }),
       })),
-      ...this.locals.map((local) => ({ value: local.id, label: local.label, note: `本机 · ${local.format}` })),
+      ...this.locals.map((local) => ({
+        value: local.id,
+        label: local.label,
+        note: t('media.subtitle.noteLocal', { format: local.format }),
+      })),
     ];
   }
   /** Picks a row, exactly as choosing it in the `<select>` would. */
@@ -278,14 +338,14 @@ export class SubtitleControls extends EventTarget {
   }
   /** 添加外挂字幕: converts a device file to WebVTT here and selects it. Session-only. */
   async addLocal(file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<void> {
-    if (!this.active) throw new SubtitleFormatError('开始播放视频后才能添加字幕。');
+    if (!this.active) throw new SubtitleFormatError(() => t('media.subtitle.playFirst'));
     const format = subtitleFormatOf(file.name);
-    if (!format) throw new SubtitleFormatError('请选择 SRT、VTT 或 ASS 字幕文件。');
+    if (!format) throw new SubtitleFormatError(() => t('media.subtitle.pickFormat'));
     const webvtt = subtitleTextToVtt(decodeSubtitleBytes(new Uint8Array(await file.arrayBuffer())), format);
     if (!this.active) return;
     const local: LocalSubtitle = {
       id: `local:${this.locals.length + 1}`,
-      label: file.name.replace(/\.[^.]+$/, '') || '本机字幕',
+      label: file.name.replace(/\.[^.]+$/, '') || t('media.subtitle.localFallback'),
       format,
       webvtt,
     };
@@ -323,7 +383,7 @@ export class SubtitleControls extends EventTarget {
     this.locals = [];
     this.delayMs = 0;
     this.assetId = '';
-    this.status.textContent = '';
+    this.setNotice('');
     this.select.replaceChildren();
     this.select.hidden = false;
     this.element.hidden = true;

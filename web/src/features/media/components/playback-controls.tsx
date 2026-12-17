@@ -16,6 +16,8 @@ import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { PlaybackProblem } from './playback-problem.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 function PlayingArtwork({
   api,
@@ -32,12 +34,16 @@ function PlayingArtwork({
   player: MediaPlayer;
   lyrics: boolean;
 }) {
+  const { t } = useI18n();
   const field = (key: string) => item?.overrides[key] ?? item?.metadata[key];
   const edition = item?.editions?.find((entry) => entry.parts.some((part) => part.id === player.currentPartId)),
     chapter = edition?.parts.find((part) => part.id === player.currentPartId);
   const book = item?.kind === 'audiobook';
   const credit = book
-    ? [field('narrator') && String(field('narrator')) + ' 演播', field('author') && String(field('author')) + ' 著']
+    ? [
+        field('narrator') && t('media.credit.narrator', { name: String(field('narrator')) }),
+        field('author') && t('media.credit.author', { name: String(field('author')) }),
+      ]
         .filter(Boolean)
         .join(' · ')
     : [field('artist'), field('album')].filter(Boolean).join(' · ');
@@ -54,30 +60,35 @@ function PlayingArtwork({
         </>
       ) : (
         <div className="media-playing-artwork">
-          {!item && !failed && <FloatingNotice message="正在读取作品资料…" busy />}
+          {!item && !failed && <FloatingNotice message={t('media.controls.loadingMeta')} busy />}
           {item ? (
             <MediaCover api={api} item={item} square={!book} retryable />
           ) : (
             <div
               className="media-artwork-placeholder"
               role="status"
-              aria-label={failed ? '作品资料暂不可用' : '正在读取作品资料'}
+              aria-label={failed ? t('media.controls.metaUnavailable') : t('media.controls.loadingMetaLabel')}
             >
-              {failed ? '作品资料暂不可用' : null}
+              {failed ? t('media.controls.metaUnavailable') : null}
             </div>
           )}
           <div className="media-playing-copy">
             <div>
               {book && chapter && (
                 <p className="media-playing-chapter">
-                  第 {edition!.parts.indexOf(chapter) + 1} / {edition!.parts.length} 章 · {item.title}
+                  {t('media.controls.chapterPosition', {
+                    current: edition!.parts.indexOf(chapter) + 1,
+                    total: edition!.parts.length,
+                    title: item.title,
+                  })}
                 </p>
               )}
               <h2 className="media-playing-title">{title}</h2>
               {credit && <p>{credit}</p>}
               {failed && (
                 <p role="alert">
-                  作品资料读取失败。<button onClick={onRetry}>重新读取作品资料</button>
+                  {t('media.controls.metaFailedNotice')}
+                  <button onClick={onRetry}>{t('media.controls.retryMeta')}</button>
                 </p>
               )}
             </div>
@@ -103,9 +114,10 @@ function PlayingChapters({
   cause: unknown;
   onRetry: () => void;
 }) {
+  const { t } = useI18n();
   const [editionId, setEditionId] = useState('');
   const [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState(''),
+    [notice, setNotice] = useState<LiveText>(''),
     [position, setPosition] = useState<ChapterPosition>({ query: '', page: 0 });
   useEffect(() => {
     if (item)
@@ -123,16 +135,25 @@ function PlayingChapters({
     setNotice('');
     try {
       await action();
-      if (queue) setNotice('已加入待播队列。');
+      if (queue) setNotice(liveText(() => t('media.controls.addedToQueue')));
     } catch (error) {
-      setNotice((error instanceof Error ? error.message : '操作失败') + (queue ? ' 请先核对待播队列再重新添加。' : ''));
+      const base = errorLiveText(error, () => t('media.action.failed'));
+      setNotice(liveText(() => resolveLiveText(base) + (queue ? ' ' + t('media.controls.checkQueueHint') : '')));
     } finally {
       setBusy(false);
     }
   }
-  if (!item && !error) return <MediaLoading layout="tracks" label="正在读取章节…" />;
+  if (!item && !error) return <MediaLoading layout="tracks" label={t('media.controls.loadingChapters')} />;
   if (!item)
-    return <MediaScreenError error={cause} message={error} busy={false} onRetry={onRetry} retryLabel="重新读取章节" />;
+    return (
+      <MediaScreenError
+        error={cause}
+        message={error}
+        busy={false}
+        onRetry={onRetry}
+        retryLabel={t('media.controls.retryChapters')}
+      />
+    );
   return (
     <>
       <AudiobookChapters
@@ -163,7 +184,7 @@ function PlayingChapters({
         position={position}
         onPositionChange={setPosition}
       />
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status">{resolveLiveText(notice)}</p>}
     </>
   );
 }
@@ -181,6 +202,7 @@ function usePlayerChanges(player: MediaPlayer) {
 }
 
 function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolean }) {
+  const { t } = useI18n();
   usePlayerChanges(player);
   const [query, setQuery] = useState(''),
     [page, setPage] = useState(0);
@@ -193,23 +215,25 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
     currentPage = Math.min(page, last);
   const active = entries.find((entry) => entry.index === selected);
   return (
-    <section className="media-current-playlist" aria-label="当前播放列表">
+    <section className="media-current-playlist" aria-label={t('media.controls.currentPlaylist')}>
       <div className="media-playlist-toolbar">
-        <h2>当前队列</h2>
+        <h2>{t('media.controls.currentQueue')}</h2>
         <small>
-          {entries.length} 首 · 正在播放第{' '}
-          {Math.max(
-            0,
-            entries.findIndex((entry) => entry.current),
-          ) + 1}{' '}
-          首
+          {t('media.controls.queueSummary', {
+            count: entries.length,
+            current:
+              Math.max(
+                0,
+                entries.findIndex((entry) => entry.current),
+              ) + 1,
+          })}
         </small>
         <ActionMenu
           className="media-playlist-tools media-icon-button"
-          label="队列操作"
+          label={t('media.controls.queueActions')}
           items={[
             {
-              label: searchOpen ? '收起查找' : '查找曲目',
+              label: searchOpen ? t('media.controls.hideSearch') : t('media.album.findTrack'),
               icon: <Icon name="search" size={18} />,
               onSelect: () => {
                 setSearchOpen(!searchOpen);
@@ -220,7 +244,7 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
               },
             },
             {
-              label: editing ? '完成编辑' : '编辑队列',
+              label: editing ? t('media.queue.doneEditing') : t('media.queue.edit'),
               icon: <Icon name="edit" size={18} />,
               disabled: !player.canEditPlaylist,
               onSelect: () => setEditing(!editing),
@@ -232,7 +256,7 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
       {searchOpen && (
         <div className="media-playlist-search">
           <label>
-            查找曲目或章节
+            {t('media.controls.findTrackOrChapter')}
             <input
               type="search"
               value={query}
@@ -255,11 +279,11 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
               );
             }}
           >
-            定位当前播放
+            {t('media.controls.locateCurrent')}
           </button>
         </div>
       )}
-      {editing && <p>调整本次播放顺序，或移除其他条目；正在播放的内容不中断。已保存的待播队列不随此处修改。</p>}
+      {editing && <p>{t('media.controls.editHint')}</p>}
       <ol start={currentPage * 50 + 1}>
         {filtered.slice(currentPage * 50, currentPage * 50 + 50).map((entry) => (
           <li key={entry.index}>
@@ -280,16 +304,16 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
             {editing && (
               <div className="media-playlist-edit">
                 <button
-                  aria-label={`上移 ${entry.title}`}
-                  title="上移"
+                  aria-label={t('media.queue.moveUpItem', { title: entry.title })}
+                  title={t('media.queue.moveUp')}
                   disabled={!player.canEditPlaylist || entry.index === 0}
                   onClick={() => player.editPlaylist(entry.index, -1)}
                 >
                   <Icon name="arrow-up" size={16} />
                 </button>
                 <button
-                  aria-label={`下移 ${entry.title}`}
-                  title="下移"
+                  aria-label={t('media.queue.moveDownItem', { title: entry.title })}
+                  title={t('media.queue.moveDown')}
                   disabled={!player.canEditPlaylist || entry.index === entries.length - 1}
                   onClick={() => player.editPlaylist(entry.index, 1)}
                 >
@@ -305,8 +329,8 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
             {editing ? (
               <button
                 className="media-playlist-remove"
-                aria-label={`移除 ${entry.title}`}
-                title="移出当前播放列表"
+                aria-label={t('media.queue.removeItem', { title: entry.title })}
+                title={t('media.controls.removeFromCurrent')}
                 disabled={!player.canEditPlaylist || entry.current}
                 onClick={() => player.editPlaylist(entry.index, 0)}
               >
@@ -315,7 +339,7 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
             ) : (
               <button
                 className="media-playlist-more"
-                aria-label={`更多 ${entry.title} 操作`}
+                aria-label={t('media.controls.moreItemActions', { title: entry.title })}
                 onClick={() => setSelected(entry.index)}
               >
                 <Icon name="more" size={20} />
@@ -333,7 +357,7 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
               setSelected(null);
             }}
           >
-            播放这首
+            {t('media.controls.playThis')}
           </button>
           <button
             disabled={!player.canEditPlaylist || active.current}
@@ -342,21 +366,21 @@ function CurrentPlaylist({ player, modes }: { player: MediaPlayer; modes: boolea
               setSelected(null);
             }}
           >
-            移出播放队列
+            {t('media.controls.removeFromQueue')}
           </button>
         </AudioToolSheet>
       )}
-      {!filtered.length && <p>没有匹配的曲目或章节。</p>}
+      {!filtered.length && <p>{t('media.controls.noMatch')}</p>}
       {last > 0 && (
-        <nav aria-label="当前播放列表分页">
+        <nav aria-label={t('media.controls.playlistPages')}>
           <button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-            上一页
+            {t('media.page.previous')}
           </button>
           <span>
             {currentPage + 1} / {last + 1}
           </span>
           <button disabled={currentPage === last} onClick={() => setPage(currentPage + 1)}>
-            下一页
+            {t('media.page.next')}
           </button>
         </nav>
       )}
@@ -392,15 +416,16 @@ export function PlaybackControls({
   onBack?: () => void;
   onFavoriteChange?: (id: string, favorite: boolean) => void;
 }) {
+  const { t } = useI18n();
   usePlayerChanges(player);
   const [localPanel, setLocalPanel] = useState<PlaybackPanel>('main');
   const [detail, setDetail] = useState<Detail | null>(null),
-    [failed, setFailed] = useState(''),
+    [failed, setFailed] = useState<LiveText>(''),
     [cause, setCause] = useState<unknown>(),
     [retry, setRetry] = useState(0);
   const [tool, setTool] = useState<'more' | 'versions' | 'sleep' | null>(null),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState<LiveText>('');
   const itemId = player.currentItemId;
   useEffect(() => {
     const abort = new AbortController();
@@ -415,7 +440,7 @@ export function PlaybackControls({
         })
         .catch((error) => {
           if (!abort.signal.aborted) {
-            setFailed(error instanceof Error ? error.message : '作品资料读取失败');
+            setFailed(errorLiveText(error, () => t('media.controls.metaFailed')));
             setCause(error);
           }
         });
@@ -448,7 +473,13 @@ export function PlaybackControls({
   };
   const edition = item?.editions?.find((entry) => entry.parts.some((part) => part.id === player.currentPartId));
   const partLabel =
-    channel === 'audiobook' ? '本章' : channel === 'music' ? '本曲' : channel === 'video' ? '本集' : undefined;
+    channel === 'audiobook'
+      ? t('media.part.chapter')
+      : channel === 'music'
+        ? t('media.part.track')
+        : channel === 'video'
+          ? t('media.part.episode')
+          : undefined;
   function open(value: 'more' | 'versions' | 'sleep') {
     setNotice('');
     setTool(value);
@@ -463,18 +494,18 @@ export function PlaybackControls({
       await player.play(target.parts.map((part) => ({ part, title: item.title + ' · ' + part.title, video: false })));
       if (!player.error) setTool(null);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '版本切换失败，请重试。');
+      setNotice(errorLiveText(error, () => t('media.controls.versionSwitchFailed')));
     } finally {
       setBusy(false);
     }
   }
   if (!player.active) return null;
   const speed = (
-    <div className="media-speed-control" title="播放倍速">
+    <div className="media-speed-control" title={t('media.controls.playbackSpeed')}>
       <Icon name="speed" size={18} />
-      <span className="media-speed-label">倍速</span>
+      <span className="media-speed-label">{t('media.controls.speed')}</span>
       <MediaSelect
-        aria-label="倍速"
+        aria-label={t('media.controls.speed')}
         value={player.playbackRate}
         onChange={(e) => player.speed(Number(e.currentTarget.value))}
       >
@@ -492,31 +523,33 @@ export function PlaybackControls({
         <header className="media-heading media-audio-heading">
           <button
             className="media-back-button"
-            aria-label={requestedView === 'main' ? '← 返回浏览' : '← 返回播放'}
-            title={requestedView === 'main' ? '返回浏览' : '返回播放'}
+            aria-label={
+              requestedView === 'main' ? t('media.playerPage.backAria') : t('media.controls.backPlaybackAria')
+            }
+            title={requestedView === 'main' ? t('media.problem.back') : t('media.controls.backPlayback')}
             onClick={onBack}
           >
             <Icon name="chevron-left" size={20} />
           </button>
           <strong>
             {view === 'chapters'
-              ? '章节列表'
+              ? t('media.detail.chapterList')
               : view === 'lyrics'
-                ? '歌词'
+                ? t('media.lyrics.title')
                 : view === 'queue'
-                  ? '播放队列'
+                  ? t('media.controls.queueTitle')
                   : channel === 'music'
-                    ? '音乐播放'
+                    ? t('media.controls.musicPlayer')
                     : channel === 'audiobook'
-                      ? '有声书播放'
+                      ? t('media.controls.audiobookPlayer')
                       : channel === 'video'
-                        ? '视频播放'
-                        : '正在播放'}
+                        ? t('media.playerPage.video')
+                        : t('nav.title.nowPlaying')}
           </strong>
           <button
             className="media-icon-button"
-            aria-label="更多播放选项"
-            title="更多播放选项"
+            aria-label={t('media.controls.moreOptions')}
+            title={t('media.controls.moreOptions')}
             onClick={() => open('more')}
           >
             <Icon name="more" size={20} />
@@ -527,18 +560,18 @@ export function PlaybackControls({
         className="media-playback-status"
         data-panel={view}
         data-channel={channel ?? 'unknown'}
-        aria-label="播放控制"
+        aria-label={t('media.controls.sectionLabel')}
       >
         {(player.isVideo || !itemId) && (
           <header className="media-now-playing">
             <div>
-              <small>正在播放</small>
+              <small>{t('nav.title.nowPlaying')}</small>
               <strong>{player.title}</strong>
             </div>
             <button
               className="media-symbol-button"
-              aria-label="结束"
-              title="结束播放"
+              aria-label={t('media.controls.stopShort')}
+              title={t('media.controls.stop')}
               onClick={() => void player.stop()}
             >
               <Icon name="stop" size={18} />
@@ -550,12 +583,12 @@ export function PlaybackControls({
             player={player}
             {...(item?.editions.length ? { onVersions: () => open('versions') } : {})}
             {...(onBack ? { onBack } : {})}
-            backLabel={view === 'main' ? '返回浏览' : '返回播放'}
+            backLabel={view === 'main' ? t('media.problem.back') : t('media.controls.backPlayback')}
           />
         )}
         {!player.error && player.loadingStatus && <FloatingNotice message={player.loadingStatus} busy />}
         {player.canOpenNativeVideo && (
-          <button onClick={() => void player.openNativeVideo()}>打开 Android 视频播放器</button>
+          <button onClick={() => void player.openNativeVideo()}>{t('media.controls.openAndroidVideo')}</button>
         )}
         {view === 'chapters' ? (
           <PlayingChapters
@@ -563,7 +596,7 @@ export function PlaybackControls({
             player={player}
             api={api}
             item={item}
-            error={failed}
+            error={resolveLiveText(failed)}
             cause={cause}
             onRetry={() => setRetry((value) => value + 1)}
           />
@@ -589,8 +622,8 @@ export function PlaybackControls({
               {channel === 'audiobook' && (
                 <button
                   className="media-symbol-button media-skip"
-                  aria-label="快退 15 秒"
-                  title="快退 15 秒"
+                  aria-label={t('media.controls.rewind15')}
+                  title={t('media.controls.rewind15')}
                   disabled={player.playbackUnavailable}
                   onClick={() => player.skip(-15)}
                 >
@@ -602,8 +635,8 @@ export function PlaybackControls({
               {channel !== 'audiobook' && (
                 <button
                   className="media-symbol-button"
-                  aria-label="上一首 / 章"
-                  title="上一首 / 章"
+                  aria-label={t('media.controls.previous')}
+                  title={t('media.controls.previous')}
                   disabled={!player.canPrevious}
                   onClick={() => void player.move(-1)}
                 >
@@ -613,7 +646,13 @@ export function PlaybackControls({
               <button
                 disabled={player.playbackUnavailable}
                 className="media-toggle-play"
-                aria-label={player.playbackUnavailable ? '请重新选择播放' : player.paused ? '继续' : '暂停'}
+                aria-label={
+                  player.playbackUnavailable
+                    ? t('media.problem.reselect')
+                    : player.paused
+                      ? t('media.controls.resume')
+                      : t('media.controls.pause')
+                }
                 onClick={() => player.toggle()}
               >
                 {player.paused ? <Icon name="play" size={32} filled /> : <Icon name="pause" size={32} filled />}
@@ -621,8 +660,8 @@ export function PlaybackControls({
               {channel !== 'audiobook' && (
                 <button
                   className="media-symbol-button"
-                  aria-label="下一首 / 章"
-                  title="下一首 / 章"
+                  aria-label={t('media.controls.next')}
+                  title={t('media.controls.next')}
                   disabled={!player.canNext}
                   onClick={() => void player.move(1)}
                 >
@@ -632,8 +671,8 @@ export function PlaybackControls({
               {channel === 'music' && (
                 <button
                   className="media-symbol-button"
-                  aria-label="播放队列"
-                  title="播放队列"
+                  aria-label={t('media.controls.queueTitle')}
+                  title={t('media.controls.queueTitle')}
                   onClick={() => setView('queue')}
                 >
                   <Icon name="playlist" size={20} />
@@ -642,8 +681,8 @@ export function PlaybackControls({
               {channel === 'audiobook' && (
                 <button
                   className="media-symbol-button media-skip"
-                  aria-label="快进 30 秒"
-                  title="快进 30 秒"
+                  aria-label={t('media.controls.forward30')}
+                  title={t('media.controls.forward30')}
                   disabled={player.playbackUnavailable}
                   onClick={() => player.skip(30)}
                 >
@@ -665,47 +704,55 @@ export function PlaybackControls({
               )}
               <button
                 className="media-lyrics-toggle"
-                aria-label="睡眠定时"
+                aria-label={t('media.controls.sleepTimer')}
                 aria-haspopup="dialog"
                 onClick={() => open('sleep')}
               >
                 <Icon name="timer" size={18} />
                 <span>
                   {player.sleepAt
-                    ? player.sleepRemainingMinutes + ' 分钟'
+                    ? t('media.minutes', { count: player.sleepRemainingMinutes })
                     : player.sleepAfterPart && partLabel
-                      ? '播完' + partLabel
-                      : '定时'}
+                      ? t('media.sleep.afterPart', { part: partLabel })
+                      : t('media.controls.timerShort')}
                 </span>
               </button>
               {channel !== 'music' && (
                 <button
                   className="media-lyrics-toggle"
-                  aria-label={channel === 'audiobook' ? '全部章节' : '播放队列'}
+                  aria-label={channel === 'audiobook' ? t('media.chapters.all') : t('media.controls.queueTitle')}
                   onClick={() => setView(channel === 'audiobook' ? 'chapters' : 'queue')}
                 >
                   {channel === 'audiobook' ? <Icon name="book" size={18} /> : <Icon name="playlist" size={18} />}
-                  <span>{channel === 'audiobook' ? '章节' : '队列'}</span>
+                  <span>{channel === 'audiobook' ? t('media.controls.chaptersShort') : t('media.menu.queue')}</span>
                 </button>
               )}
               {channel === 'audiobook' ? (
-                <button className="media-lyrics-toggle" aria-label="播放版本" onClick={() => open('versions')}>
+                <button
+                  className="media-lyrics-toggle"
+                  aria-label={t('media.detail.playVersions')}
+                  onClick={() => open('versions')}
+                >
                   <Icon name="versions" size={18} />
-                  <span>版本</span>
+                  <span>{t('media.version')}</span>
                 </button>
               ) : channel === 'music' ? (
                 <button
                   className="media-lyrics-toggle"
-                  aria-label={lyrics ? '封面' : '歌词'}
+                  aria-label={lyrics ? t('media.controls.cover') : t('media.lyrics.title')}
                   aria-pressed={lyrics}
                   onClick={() => setView(lyrics ? 'main' : 'lyrics')}
                 >
                   <Icon name="lyrics" size={18} />
-                  <span>{lyrics ? '封面' : '歌词'}</span>
+                  <span>{lyrics ? t('media.controls.cover') : t('media.lyrics.title')}</span>
                 </button>
               ) : null}
               {!onBack && (
-                <button className="media-lyrics-toggle" aria-label="更多播放选项" onClick={() => open('more')}>
+                <button
+                  className="media-lyrics-toggle"
+                  aria-label={t('media.controls.moreOptions')}
+                  onClick={() => open('more')}
+                >
                   <Icon name="more" size={20} />
                 </button>
               )}
@@ -716,7 +763,13 @@ export function PlaybackControls({
           <AudioToolSheet
             key={tool}
             compact={tool === 'more'}
-            title={tool === 'sleep' ? '睡眠定时' : tool === 'more' ? '更多播放选项' : '播放版本'}
+            title={
+              tool === 'sleep'
+                ? t('media.controls.sleepTimer')
+                : tool === 'more'
+                  ? t('media.controls.moreOptions')
+                  : t('media.detail.playVersions')
+            }
             onClose={() => {
               if (!busy) setTool(null);
             }}
@@ -744,10 +797,10 @@ export function PlaybackControls({
                     <strong>{value.label}</strong>
                     <small>
                       {value.parts.some((part) => !part.available)
-                        ? '资源缺失'
+                        ? t('media.missingResource')
                         : value.id === edition?.id
-                          ? '当前版本'
-                          : value.parts.length + ' 个章节'}
+                          ? t('media.controls.currentVersion')
+                          : t('media.controls.chapterCount', { count: value.parts.length })}
                     </small>
                   </button>
                 ))}
@@ -756,75 +809,79 @@ export function PlaybackControls({
               <>
                 <section
                   className={`media-audio-section${channel === 'audiobook' ? ' media-audio-volume-only' : ''}`}
-                  aria-label={channel === 'audiobook' ? '音量' : '音量与倍速'}
+                  aria-label={channel === 'audiobook' ? t('media.player.volume') : t('media.controls.volumeAndSpeed')}
                 >
-                  <h3>{channel === 'audiobook' ? '音量' : '音量与倍速'}</h3>
+                  <h3>{channel === 'audiobook' ? t('media.player.volume') : t('media.controls.volumeAndSpeed')}</h3>
                   <VolumeControl player={player} />
                   {channel !== 'audiobook' && <div className="media-audio-speed">{speed}</div>}
                 </section>
-                <section className="media-audio-section" aria-label="播放">
-                  <h3>播放</h3>
+                <section className="media-audio-section" aria-label={t('media.play')}>
+                  <h3>{t('media.play')}</h3>
                   <div className="media-audio-shortcuts">
                     <button
-                      aria-label="上一首 / 章"
+                      aria-label={t('media.controls.previous')}
                       disabled={!player.canPrevious}
                       onClick={() => void player.move(-1)}
                     >
                       <Icon name="step-backward" size={18} />
-                      上一{channel === 'music' ? '首' : '章'}
+                      {channel === 'music' ? t('media.controls.prevTrack') : t('media.controls.prevChapter')}
                     </button>
-                    <button aria-label="下一首 / 章" disabled={!player.canNext} onClick={() => void player.move(1)}>
+                    <button
+                      aria-label={t('media.controls.next')}
+                      disabled={!player.canNext}
+                      onClick={() => void player.move(1)}
+                    >
                       <Icon name="step-forward" size={18} />
-                      下一{channel === 'music' ? '首' : '章'}
+                      {channel === 'music' ? t('media.controls.nextTrack') : t('media.controls.nextChapter')}
                     </button>
                   </div>
                   <div className="media-audio-shortcuts">
                     <button
-                      aria-label="快退 15 秒"
+                      aria-label={t('media.controls.rewind15')}
                       disabled={player.playbackUnavailable}
                       onClick={() => player.skip(-15)}
                     >
                       <Icon name="rewind" size={18} />
-                      15 秒
+                      {t('media.player.seconds', { count: 15 })}
                     </button>
                     <button
-                      aria-label="快进 30 秒"
+                      aria-label={t('media.controls.forward30')}
                       disabled={player.playbackUnavailable}
                       onClick={() => player.skip(30)}
                     >
                       <Icon name="fast-forward" size={18} />
-                      30 秒
+                      {t('media.player.seconds', { count: 30 })}
                     </button>
                   </div>
                 </section>
-                <section className="media-audio-section media-audio-queue" aria-label="队列">
-                  <h3>队列</h3>
+                <section className="media-audio-section media-audio-queue" aria-label={t('media.menu.queue')}>
+                  <h3>{t('media.menu.queue')}</h3>
                   {channel === 'audiobook' && (
                     <button
-                      aria-label="播放队列"
+                      aria-label={t('media.controls.queueTitle')}
                       onClick={() => {
                         setTool(null);
                         setView('queue');
                       }}
                     >
-                      当前播放队列
+                      {t('media.controls.currentPlayQueue')}
                     </button>
                   )}
                   <SavePlaylist api={api} player={player} />
                 </section>
-                <section className="media-audio-section" aria-label="其他">
-                  <h3>其他</h3>
+                <section className="media-audio-section" aria-label={t('media.controls.other')}>
+                  <h3>{t('media.controls.other')}</h3>
                   {player.support && <p className="media-audio-support">{player.support}</p>}
                   <button className="media-end-playback" onClick={() => void player.stop()}>
                     <Icon name="stop" size={16} />
-                    结束播放
+                    {t('media.controls.stop')}
                   </button>
                 </section>
               </>
             )}
             {(notice || player.error) && (
               <p role="alert" className="media-error">
-                {notice || player.error}
+                {resolveLiveText(notice) || player.error}
               </p>
             )}
           </AudioToolSheet>

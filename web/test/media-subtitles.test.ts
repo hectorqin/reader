@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SubtitleControls } from '../src/features/media/components/subtitles.ts';
 import type { MediaApi } from '../src/features/media/api/media-api.ts';
 
+const instances: SubtitleControls[] = [];
+function createControls(api: MediaApi, video: HTMLVideoElement) {
+  const controls = new SubtitleControls(api, video);
+  instances.push(controls);
+  return controls;
+}
 afterEach(() => {
+  while (instances.length) instances.pop()!.destroy();
   vi.unstubAllGlobals();
 });
 describe('external subtitle lifecycle', () => {
@@ -14,7 +21,7 @@ describe('external subtitle lifecycle', () => {
     const second = { kind: 'captions', label: 'English', language: 'en', mode: 'disabled' };
     const tracks = Object.assign(new EventTarget(), { length: 2, 0: first, 1: second });
     Object.defineProperty(video, 'textTracks', { value: tracks });
-    const controls = new SubtitleControls({ request } as unknown as MediaApi, video);
+    const controls = createControls({ request } as unknown as MediaApi, video);
     await controls.load('asset');
     const select = controls.element.querySelector('select')!;
     expect(select.options).toHaveLength(3);
@@ -40,7 +47,7 @@ describe('external subtitle lifecycle', () => {
       track = { kind: 'subtitles', label: '中文', language: 'zh', mode: 'disabled' };
     const tracks = Object.assign(new EventTarget(), { length: 1, 0: track });
     Object.defineProperty(video, 'textTracks', { value: tracks });
-    const controls = new SubtitleControls(
+    const controls = createControls(
       { request: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as MediaApi,
       video,
     );
@@ -68,7 +75,7 @@ describe('external subtitle lifecycle', () => {
     );
     const createObjectURL = vi.fn();
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
-    const controls = new SubtitleControls({ request } as unknown as MediaApi, video);
+    const controls = createControls({ request } as unknown as MediaApi, video);
     await controls.load('asset');
     const select = controls.element.querySelector('select')!;
     select.value = 'external';
@@ -95,7 +102,7 @@ describe('external subtitle lifecycle', () => {
         ? { items: [{ id: 'external', label: 'English', language: 'en', format: 'srt' }] }
         : new Promise(() => {}),
     );
-    const controls = new SubtitleControls({ request } as unknown as MediaApi, video);
+    const controls = createControls({ request } as unknown as MediaApi, video);
     await controls.load('asset');
     const select = controls.element.querySelector('select')!;
     select.value = 'external';
@@ -114,7 +121,7 @@ describe('external subtitle lifecycle', () => {
           finish = resolve;
         }),
     );
-    const controls = new SubtitleControls({ request } as unknown as MediaApi, document.createElement('video'));
+    const controls = createControls({ request } as unknown as MediaApi, document.createElement('video'));
     const loading = controls.load('old');
     controls.clear();
     finish({ items: [{ id: 'subtitle', label: '中文', language: 'zh', format: 'srt' }] });
@@ -133,7 +140,7 @@ describe('external subtitle lifecycle', () => {
     );
     const createObjectURL = vi.fn();
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
-    const controls = new SubtitleControls({ request } as unknown as MediaApi, document.createElement('video'));
+    const controls = createControls({ request } as unknown as MediaApi, document.createElement('video'));
     await controls.load('asset');
     const select = controls.element.querySelector('select')!;
     select.value = 's1';

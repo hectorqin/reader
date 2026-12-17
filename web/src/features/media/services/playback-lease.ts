@@ -1,4 +1,6 @@
 import type { MediaApi, Playback } from '../api/media-api.ts';
+import { t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 const EARLY_RENEWAL = 2 * 60_000;
 const RETRY_DELAY = 30_000;
@@ -34,7 +36,7 @@ export class PlaybackLease {
     if (this.pending) return this.pending;
     if (this.session.expiresAt - Date.now() > EARLY_RENEWAL) return;
     if (Date.now() < this.retryAfter) {
-      if (this.session.expiresAt <= Date.now()) throw new Error('播放连接已过期，正在等待重试');
+      if (this.session.expiresAt <= Date.now()) throw new LocalizedError(() => t('media.lease.expired'));
       return;
     }
     const controller = new AbortController();
@@ -42,7 +44,7 @@ export class PlaybackLease {
     const timeout = setTimeout(() => controller.abort(), 15_000);
     let onAbort!: () => void;
     const cancelled = new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(new Error('播放续期超时或已取消'));
+      onAbort = () => reject(new LocalizedError(() => t('media.lease.timeout')));
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
     this.pending = (async () => {
@@ -62,7 +64,7 @@ export class PlaybackLease {
           !Number.isFinite(response.expiresAt) ||
           response.expiresAt <= Date.now() + EARLY_RENEWAL
         )
-          throw new Error('无效的播放续期响应');
+          throw new LocalizedError(() => t('media.lease.invalid'));
         this.session.expiresAt = response.expiresAt;
         this.retryAfter = 0;
         this.schedule();
@@ -70,10 +72,7 @@ export class PlaybackLease {
         if (this.stopped) return;
         const status = (error as { status?: number }).status;
         const terminal = status === 401 || status === 403 || status === 404 || status === 409;
-        this.onFailure(
-          terminal ? '播放会话已失效或被其他设备接管，请重新选择播放。' : '播放连接续期失败，将自动重试。',
-          terminal,
-        );
+        this.onFailure(terminal ? t('media.lease.lost') : t('media.lease.retrying'), terminal);
         if (terminal) this.stop();
         else {
           this.retryAfter = Date.now() + RETRY_DELAY;

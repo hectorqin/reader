@@ -1,5 +1,6 @@
 import { Icon } from '../../../ui/icon.tsx';
 import { useState } from 'react';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export interface SavedQueueEntry {
   id: string;
@@ -35,6 +36,7 @@ export function SavedQueue({
   onRemove: (id: string) => void;
   onClear: () => void;
 }) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false),
     [searching, setSearching] = useState(false),
     [query, setQuery] = useState(''),
@@ -51,15 +53,15 @@ export function SavedQueue({
     current = Math.min(page, last),
     rows = filtered.slice(current * 50, current * 50 + 50);
   return (
-    <section className="media-saved-queue" aria-label="已保存的待播队列">
+    <section className="media-saved-queue" aria-label={t('media.savedQueue.label')}>
       <div className="media-saved-queue-toolbar">
-        <span>{entries.length} 项 · 已保存</span>
+        <span>{t('media.savedQueue.count', { count: entries.length })}</span>
         <div>
           <button
             className="media-icon-button"
-            aria-label="查找队列"
+            aria-label={t('media.savedQueue.search')}
             aria-pressed={searching}
-            title="查找队列"
+            title={t('media.savedQueue.search')}
             onClick={() => {
               setSearching(!searching);
               setQuery('');
@@ -70,8 +72,8 @@ export function SavedQueue({
           </button>
           <button
             className="media-icon-button"
-            aria-label={editing ? '完成编辑队列' : '编辑队列'}
-            title={editing ? '完成编辑' : '编辑队列'}
+            aria-label={editing ? t('media.savedQueue.doneEditingAria') : t('media.queue.edit')}
+            title={editing ? t('media.queue.doneEditing') : t('media.queue.edit')}
             aria-pressed={editing}
             onClick={() => setEditing(!editing)}
           >
@@ -79,8 +81,8 @@ export function SavedQueue({
           </button>
           <button
             className="media-icon-button"
-            aria-label="清空当前频道队列"
-            title="清空当前频道队列"
+            aria-label={t('media.savedQueue.clearChannel')}
+            title={t('media.savedQueue.clearChannel')}
             disabled={busy}
             onClick={onClear}
           >
@@ -92,8 +94,8 @@ export function SavedQueue({
         <input
           className="media-saved-queue-search"
           type="search"
-          aria-label="查找已保存队列"
-          placeholder="查找标题、章节或版本"
+          aria-label={t('media.savedQueue.searchInput')}
+          placeholder={t('media.savedQueue.searchPlaceholder')}
           value={query}
           onInput={(event) => {
             setQuery(event.currentTarget.value);
@@ -101,7 +103,7 @@ export function SavedQueue({
           }}
         />
       )}
-      <p className="media-saved-queue-note">点击条目从这里开始播放。编辑仅影响已保存队列。</p>
+      <p className="media-saved-queue-note">{t('media.savedQueue.note')}</p>
       <ol className={'media-saved-queue-list' + (editing ? ' is-editing' : '')}>
         {rows.map(({ entry, index }) => (
           <li className="media-saved-queue-row" key={entry.id}>
@@ -110,7 +112,7 @@ export function SavedQueue({
             </span>
             <button
               className="media-saved-queue-title"
-              aria-label={'播放 ' + entry.title}
+              aria-label={t('media.playTitle', { title: entry.title })}
               title={entry.title}
               disabled={busy || !entry.available}
               onClick={() => onPlay(index)}
@@ -120,10 +122,10 @@ export function SavedQueue({
                 {[
                   entry.partTitle !== entry.title ? entry.partTitle : '',
                   entry.editionLabel,
-                  !entry.available ? '资源不可用' : '',
+                  !entry.available ? t('media.history.unavailable') : '',
                 ]
                   .filter(Boolean)
-                  .join(' · ') || '本地资源'}
+                  .join(' · ') || t('media.savedQueue.localResource')}
               </small>
             </button>
             {!editing && <span className="media-saved-queue-duration">{duration(entry)}</span>}
@@ -132,8 +134,10 @@ export function SavedQueue({
                 {(['up', 'down'] as const).map((direction) => (
                   <button
                     key={direction}
-                    aria-label={(direction === 'up' ? '上移 ' : '下移 ') + entry.title}
-                    title={direction === 'up' ? '上移' : '下移'}
+                    aria-label={t(direction === 'up' ? 'media.queue.moveUpItem' : 'media.queue.moveDownItem', {
+                      title: entry.title,
+                    })}
+                    title={t(direction === 'up' ? 'media.queue.moveUp' : 'media.queue.moveDown')}
                     disabled={busy || (direction === 'up' ? index === 0 : index === entries.length - 1)}
                     onClick={() => onMove(index, direction)}
                   >
@@ -141,8 +145,8 @@ export function SavedQueue({
                   </button>
                 ))}
                 <button
-                  aria-label={'移除 ' + entry.title}
-                  title="移除"
+                  aria-label={t('media.queue.removeItem', { title: entry.title })}
+                  title={t('media.queue.remove')}
                   disabled={busy}
                   onClick={() => onRemove(entry.id)}
                 >
@@ -152,8 +156,8 @@ export function SavedQueue({
             ) : (
               <button
                 className="media-saved-queue-detail"
-                aria-label={'查看 ' + entry.title + ' 详情'}
-                title="作品详情"
+                aria-label={t('media.viewDetails', { title: entry.title })}
+                title={t('media.detail.title.default')}
                 onClick={() => onDetail(entry.itemId)}
               >
                 <Icon name="more" size={18} />
@@ -165,27 +169,27 @@ export function SavedQueue({
       {!rows.length && (
         <div className="media-personal-empty">
           <Icon name="playlist" size={32} />
-          <p>队列中没有符合条件的条目。</p>
+          <p>{t('media.savedQueue.noMatch')}</p>
           <button
             onClick={() => {
               setQuery('');
               setPage(0);
             }}
           >
-            清除查找
+            {t('media.savedQueue.clearSearch')}
           </button>
         </div>
       )}
       {last > 0 && (
-        <nav className="media-toolbar" aria-label="已保存队列分页">
+        <nav className="media-toolbar" aria-label={t('media.savedQueue.pages')}>
           <button disabled={current === 0} onClick={() => setPage(current - 1)}>
-            上一页
+            {t('media.page.previous')}
           </button>
           <span>
             {current + 1} / {last + 1}
           </span>
           <button disabled={current === last} onClick={() => setPage(current + 1)}>
-            下一页
+            {t('media.page.next')}
           </button>
         </nav>
       )}

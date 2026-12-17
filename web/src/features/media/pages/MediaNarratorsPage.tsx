@@ -12,6 +12,7 @@ import type { MediaChannel, Part } from '../api/media-api.ts';
 import { MediaSelect } from '../components/select.tsx';
 import { EmptyMediaLibrary } from '../components/empty-library.tsx';
 import { CatalogTabs } from '../components/channel-navigation.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /**
  * Dedicated narrator workspace. Narrators are backed by the specialised
@@ -19,6 +20,7 @@ import { CatalogTabs } from '../components/channel-navigation.tsx';
  * catalog query used by the other audiobook categories.
  */
 export function MediaNarratorsPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const currentLocation = useLocation();
@@ -70,7 +72,12 @@ export function MediaNarratorsPage() {
 
   const actions = (
     <>
-      <Link to="/media/search" className="media-icon-button" aria-label="搜索" title="搜索">
+      <Link
+        to="/media/search"
+        className="media-icon-button"
+        aria-label={t('common.search.submit')}
+        title={t('common.search.submit')}
+      >
         <Icon name="search" size={18} />
       </Link>
       <ChannelMenu channel="audiobook" />
@@ -79,7 +86,7 @@ export function MediaNarratorsPage() {
   return (
     <MediaPageFrame
       className="media-catalog-page"
-      title="有声书"
+      title={t('common.channel.audiobook')}
       actions={actions}
       emptyChannel={!libraries.isPending && !libraries.error && !libraryId}
     >
@@ -99,7 +106,7 @@ export function MediaNarratorsPage() {
           channel="audiobook"
           hasLibraries={false}
           admin={role === 'admin'}
-          category="演播者"
+          category={t('media.category.narrators')}
           onCreate={() => navigate('/media/audiobook/settings/libraries/new')}
           onManage={() => navigate('/media/audiobook/settings/libraries')}
         />
@@ -115,7 +122,7 @@ export function MediaNarratorsPage() {
           libraryControl={
             <MediaSelect
               variant="plain"
-              aria-label="媒体库"
+              aria-label={t('media.library')}
               value={libraryId}
               onChange={(event) => {
                 const value = event.currentTarget.value;

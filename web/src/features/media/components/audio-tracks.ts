@@ -1,4 +1,5 @@
 import type { MediaApi } from '../api/media-api.ts';
+import { t } from '../../../shared/i18n/index.ts';
 
 interface AudioTrack {
   label: string;
@@ -16,6 +17,9 @@ export class AudioTrackControls {
   readonly element = document.createElement('label');
   private readonly select = document.createElement('select');
   private readonly status = document.createElement('span');
+  private readonly caption = document.createTextNode('');
+  /** Which notice `status` shows, so a refresh can reword or drop it. */
+  private notice: '' | 'switchFailed' | 'notSwitchable' = '';
   private media: TrackMedia | null = null;
   private tracks: AudioTrackList | null = null;
   private request: AbortController | null = null;
@@ -23,9 +27,9 @@ export class AudioTrackControls {
   constructor(private readonly api: MediaApi) {
     this.element.className = 'media-subtitle-controls';
     this.element.hidden = true;
-    this.select.setAttribute('aria-label', '音轨');
+    this.relabel();
     this.status.setAttribute('role', 'status');
-    this.element.append(document.createTextNode('音轨 '), this.select, this.status);
+    this.element.append(this.caption, this.select, this.status);
     this.select.addEventListener('change', () => {
       const tracks = this.tracks,
         index = Number(this.select.value);
@@ -33,14 +37,22 @@ export class AudioTrackControls {
       try {
         tracks[index]!.enabled = true;
         for (let i = 0; i < tracks.length; i++) if (i !== index) tracks[i]!.enabled = false;
-        this.status.textContent = '';
+        this.notice = '';
       } catch {
-        this.status.textContent = '此设备无法切换该音轨，请选择其他版本或设备。';
+        this.notice = 'switchFailed';
       }
       this.refresh();
     });
   }
+  /** Labels follow the interface language each time the controls redraw. */
+  relabel() {
+    this.select.setAttribute('aria-label', t('media.audioTrack.label'));
+    this.caption.data = t('media.audioTrack.caption');
+    if (this.media) this.refresh();
+  }
   private refresh = () => {
+    this.select.setAttribute('aria-label', t('media.audioTrack.label'));
+    this.caption.data = t('media.audioTrack.caption');
     const candidate = this.media?.audioTracks;
     const next =
       candidate &&
@@ -59,16 +71,16 @@ export class AudioTrackControls {
       const track = tracks[i]!,
         option = document.createElement('option');
       option.value = String(i);
-      option.textContent = track.label || track.language || `音轨 ${i + 1}`;
+      option.textContent = track.label || track.language || t('media.audioTrack.numbered', { number: i + 1 });
       option.selected = track.enabled;
       this.select.append(option);
     }
     const selectable = (tracks?.length ?? 0) > 1;
     this.select.hidden = !selectable;
     this.element.hidden = !selectable && this.scannedCount < 2;
-    if (!selectable && this.scannedCount > 1)
-      this.status.textContent = '文件包含多个音轨，此浏览器未开放切换；可选择其他版本或设备。';
-    else if (selectable && this.status.textContent.startsWith('文件包含')) this.status.textContent = '';
+    if (!selectable && this.scannedCount > 1) this.notice = 'notSwitchable';
+    else if (selectable && this.notice === 'notSwitchable') this.notice = '';
+    this.status.textContent = this.notice ? t(`media.audioTrack.${this.notice}`) : '';
   };
   async load(media: HTMLMediaElement, assetId: string) {
     this.clear();
@@ -105,6 +117,7 @@ export class AudioTrackControls {
     this.media = null;
     this.scannedCount = 0;
     this.select.replaceChildren();
+    this.notice = '';
     this.status.textContent = '';
     this.element.hidden = true;
   }

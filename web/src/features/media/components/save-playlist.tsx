@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MediaApi } from '../api/media-api.ts';
 import type { MediaPlayer } from '../services/player.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { channelLabels } from '../hooks/use-media-channel.ts';
+import { errorLiveText, liveText, resolveLiveText, type LiveText } from '../services/localized-text.ts';
 
 interface Preview {
   revision: string;
@@ -10,10 +13,11 @@ interface Preview {
   partIds: string[];
 }
 export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlayer }) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<Preview | null>(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [error, setError] = useState<LiveText>(''),
+    [notice, setNotice] = useState<LiveText>('');
   const abort = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -40,7 +44,7 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
         );
         if (!signal.aborted) {
           setPreview(null);
-          setNotice('已保存，可在“更多 → 队列”中继续播放。');
+          setNotice(liveText(() => t('media.savePlaylist.saved')));
         }
       } else {
         const result = await api.request<Omit<Preview, 'partIds'>>('queue/preview', 'POST', { partIds }, signal);
@@ -48,7 +52,7 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
       }
     } catch (reason) {
       if (!signal.aborted) {
-        setError(reason instanceof Error ? reason.message : '保存失败，请重新预览后重试');
+        setError(errorLiveText(reason, () => t('media.savePlaylist.failed')));
         setPreview(null);
       }
     } finally {
@@ -56,32 +60,35 @@ export function SavePlaylist({ api, player }: { api: MediaApi; player: MediaPlay
     }
   }
   return (
-    <section aria-label="保存播放列表">
+    <section aria-label={t('media.savePlaylist.label')}>
       {!preview && (
         <button disabled={busy || !ids.length} onClick={() => void run(false)}>
-          保存为待播队列
+          {t('media.savePlaylist.button')}
         </button>
       )}
       {preview && (
         <>
           <p>
-            将当前 {preview.newCount} 项保存为{{ video: '影视', music: '音乐', audiobook: '有声书' }[preview.channel]}
-            待播队列，替换已有 {preview.existingCount} 项。其他频道和当前播放不变。
+            {t('media.savePlaylist.preview', {
+              newCount: preview.newCount,
+              channel: t(channelLabels[preview.channel]),
+              existingCount: preview.existingCount,
+            })}
           </p>
-          {changed && <p>当前列表已变化，请重新预览。</p>}
+          {changed && <p>{t('media.savePlaylist.changed')}</p>}
           <button disabled={busy || !!changed} onClick={() => void run(true)}>
-            确认保存队列
+            {t('media.savePlaylist.confirm')}
           </button>
           <button disabled={busy} onClick={() => void run(false)}>
-            重新预览
+            {t('media.savePlaylist.repreview')}
           </button>
           <button disabled={busy} onClick={() => setPreview(null)}>
-            取消保存
+            {t('media.savePlaylist.cancel')}
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert">{resolveLiveText(error)}</p>}
+      {notice && <p role="status">{resolveLiveText(notice)}</p>}
     </section>
   );
 }

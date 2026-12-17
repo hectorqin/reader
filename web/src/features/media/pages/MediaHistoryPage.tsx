@@ -8,8 +8,11 @@ import { channelLabels, useMediaChannel } from '../hooks/use-media-channel.ts';
 import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx';
 import { historyDay, historyPosition } from '../components/history-labels.ts';
 import { useScrollMemory } from '../hooks/use-scroll-memory.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 export function MediaHistoryPage() {
+  const { t } = useI18n();
   const runtime = useRuntime(),
     channel = useMediaChannel(),
     location = useLocation(),
@@ -37,7 +40,7 @@ export function MediaHistoryPage() {
           .find((edition) => edition.parts.some((part) => part.id === row.partId))
           ?.parts.filter((part) => part.available) ?? [];
       const index = parts.findIndex((part) => part.id === row.partId);
-      if (index < 0) throw new Error('资源已不可用，请在作品详情中选择其他版本。');
+      if (index < 0) throw new LocalizedError(() => t('media.history.unavailableError'));
       await runtime.player.play(
         parts.map((part) => ({ part, title: detail.title, video: channel === 'video' })),
         index,
@@ -45,7 +48,11 @@ export function MediaHistoryPage() {
     },
   });
   return (
-    <MediaPageFrame className="media-secondary-page" title="播放历史" subtitle={channelLabels[channel]}>
+    <MediaPageFrame
+      className="media-secondary-page"
+      title={t('media.history.title')}
+      subtitle={t(channelLabels[channel])}
+    >
       <section ref={list} className="media-history-page">
         <QueryFeedback
           pending={query.isPending}
@@ -72,17 +79,19 @@ export function MediaHistoryPage() {
                   <small>
                     {[row.partTitle, row.editionLabel].filter(Boolean).join(' · ')}
                     {row.completed
-                      ? ' · 已完成'
+                      ? ' · ' + t('media.history.completed')
                       : row.position !== undefined
                         ? ` · ${historyPosition(row.position, row.start)}`
                         : ''}
                   </small>
-                  {!row.available && <small className="media-history-unavailable">资源不可用</small>}
+                  {!row.available && (
+                    <small className="media-history-unavailable">{t('media.history.unavailable')}</small>
+                  )}
                 </div>
                 <button
                   className="media-history-play"
-                  aria-label="播放"
-                  title={row.available ? '播放' : '资源不可用'}
+                  aria-label={t('media.play')}
+                  title={row.available ? t('media.play') : t('media.history.unavailable')}
                   disabled={!row.available || play.isPending}
                   onClick={() => play.mutate(row)}
                 >
@@ -95,17 +104,17 @@ export function MediaHistoryPage() {
         {query.data && query.data.items.length === 0 && (
           <div className="media-personal-empty">
             <Icon name="clock" size={32} />
-            <p>暂无记录。</p>
+            <p>{t('media.noRecords')}</p>
           </div>
         )}
         {query.data && query.data.total > 60 && (
-          <nav className="media-toolbar media-pagination" aria-label="分页">
+          <nav className="media-toolbar media-pagination" aria-label={t('media.page.label')}>
             <button
               type="button"
               disabled={Number(params.get('offset') ?? 0) <= 0 || query.isFetching}
               onClick={() => page(Math.max(0, Number(params.get('offset') ?? 0) - 60))}
             >
-              上一页
+              {t('media.page.previous')}
             </button>
             <span>
               {Math.floor(Number(params.get('offset') ?? 0) / 60) + 1} / {Math.ceil(query.data.total / 60)}
@@ -115,7 +124,7 @@ export function MediaHistoryPage() {
               disabled={Number(params.get('offset') ?? 0) + 60 >= query.data.total || query.isFetching}
               onClick={() => page(Number(params.get('offset') ?? 0) + 60)}
             >
-              下一页
+              {t('media.page.next')}
             </button>
           </nav>
         )}

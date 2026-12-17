@@ -7,6 +7,8 @@ import { useSwipeTabs } from '../../../shared/ui/use-swipe-tabs.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { ApiError, describeError } from '../../../api/errors.ts';
 import { MediaScreenError } from './screen-error.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 /** `emptyChannel`: the channel has no library, so a swipe moves by channel (see swipeCatalogTarget). */
 export function MediaPageFrame({
@@ -30,6 +32,7 @@ export function MediaPageFrame({
   hideHeader?: boolean;
   emptyChannel?: boolean;
 }) {
+  const { t } = useI18n();
   const channel = useMediaChannel();
   const location = useLocation();
   const stateReturn =
@@ -37,7 +40,7 @@ export function MediaPageFrame({
       ? location.state.returnTo
       : undefined;
   const target = backTo ?? stateReturn ?? `/media/${channel}`;
-  const label = backLabel ?? (stateReturn ? '返回上一页' : '返回频道');
+  const label = backLabel ?? (stateReturn ? t('media.back.previous') : t('media.back.channel'));
   const rootClassName = ['media-screen', 'media-page', className].filter(Boolean).join(' ');
   const catalog = className?.split(/\s+/).includes('media-catalog-page') ?? false;
   const navigate = useNavigate();
@@ -98,14 +101,19 @@ export function QueryFeedback({
   error?: Error | null;
   retry?: () => void;
 }) {
-  if (pending) return <FloatingNotice message="正在加载…" busy />;
+  const { t } = useI18n();
+  if (pending) return <FloatingNotice message={t('common.state.loadingPage')} busy />;
   // Media-service states (starting, unavailable, offline, no permission) get MediaScreenError's words, not the raw error code.
   if (error)
     return error instanceof ApiError ? (
       <MediaScreenError error={error} message={error.message} busy={false} onRetry={retry ?? (() => undefined)} />
     ) : (
-      <Callout tone="error" title="加载失败" {...(retry ? { action: { label: '重试', onClick: retry } } : {})}>
-        {describeError(error)}
+      <Callout
+        tone="error"
+        title={t('media.loadFailed')}
+        {...(retry ? { action: { label: t('common.action.retry'), onClick: retry } } : {})}
+      >
+        {error instanceof LocalizedError ? error.localized() : describeError(error)}
       </Callout>
     );
   return null;

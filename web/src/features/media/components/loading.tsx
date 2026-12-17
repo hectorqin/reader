@@ -1,7 +1,8 @@
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function MediaLoading({
-  label = '正在读取媒体库…',
+  label,
   layout = 'grid',
   square = false,
   count,
@@ -11,6 +12,8 @@ export function MediaLoading({
   square?: boolean;
   count?: number;
 }) {
+  const { t } = useI18n();
+  label ??= t('media.loading.library');
   const notice = <FloatingNotice message={label} busy />;
   if (layout === 'detail')
     return (

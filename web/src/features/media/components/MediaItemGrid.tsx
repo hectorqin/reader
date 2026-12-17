@@ -5,6 +5,7 @@ import { useRuntime } from '../../../app/providers/runtime-context.tsx';
 import { favoriteChannel } from './favorites.tsx';
 import { itemLabel } from './item-label.ts';
 import type { MediaPreferences } from '../services/preferences.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** `density`: 封面密度 from 偏好设置 › 影音浏览 — compact is three columns on a phone, comfortable two. */
 export function MediaItemGrid({
@@ -17,7 +18,8 @@ export function MediaItemGrid({
   density?: MediaPreferences['density'];
 }) {
   const { mediaApi } = useRuntime();
-  if (!items.length) return <p className="media-empty muted">暂无内容</p>;
+  const { t } = useI18n();
+  if (!items.length) return <p className="media-empty muted">{t('common.state.empty')}</p>;
   return (
     <div className="media-grid" data-density={density} data-channel={channel}>
       {items.map((item) => {

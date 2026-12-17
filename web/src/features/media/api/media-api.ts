@@ -1,4 +1,6 @@
 import { statsParams, type ReaderApi, type TimeStatsQuery } from '../../../api/client.ts';
+import { t } from '../../../shared/i18n/index.ts';
+import { LocalizedError } from '../../../formats/localized-error.ts';
 
 export type MediaChannel = 'video' | 'music' | 'audiobook';
 export interface Library {
@@ -248,12 +250,13 @@ export class MediaApi {
   }
   nativeCredentials() {
     const login = this.reader.currentSession();
-    if (!login) throw new Error('请先登录');
+    if (!login) throw new LocalizedError(() => t('media.error.signInFirst'));
     return { baseUrl: this.reader.baseUrl.replace(/\/+$/, ''), accessToken: login.accessToken, userId: login.user.id };
   }
   streamUrl(session: Playback): string {
     // The server returns a same-origin relative URL, never a plugin-controlled URL.
-    if (!session.streamUrl.startsWith('/api/v1/media/streams/')) throw new Error('无效的播放地址');
+    if (!session.streamUrl.startsWith('/api/v1/media/streams/'))
+      throw new LocalizedError(() => t('media.error.invalidStream'));
     return this.reader.baseUrl.replace(/\/$/, '') + session.streamUrl;
   }
 }

@@ -1,5 +1,6 @@
 import { Icon } from '../../../ui/icon.tsx';
 import type { MediaPlayer } from '../services/player.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 /** `partLabel` names what one entry is ("本章", "本曲", "本集"); without it the stop-after-entry choice is not offered. */
 export function SleepTimerOptions({
@@ -11,6 +12,7 @@ export function SleepTimerOptions({
   onSelected?: () => void;
   partLabel?: string;
 }) {
+  const { t } = useI18n();
   const stopAfterPart = player.sleepAfterPart === true,
     timed = !!player.sleepAt,
     off = !timed && !stopAfterPart;
@@ -26,16 +28,16 @@ export function SleepTimerOptions({
     <div className="media-sleep-options">
       <p role="status">
         {stopAfterPart
-          ? '播完' + partLabel + '后自动暂停，并保留当前进度。'
+          ? t('media.sleep.afterPartStatus', { part: partLabel ?? '' })
           : timed
-            ? '将在 ' + player.sleepRemainingMinutes + ' 分钟后暂停播放'
-            : '选择播放多久后自动暂停'}
+            ? t('media.sleep.timedStatus', { count: player.sleepRemainingMinutes })
+            : t('media.sleep.prompt')}
       </p>
       <div className="media-sleep-presets">
         {[15, 30, 45, 60, 90, 120].map((minutes) => (
           <button key={minutes} onClick={() => choose(minutes)}>
             {minutes}
-            <small>分钟</small>
+            <small>{t('media.sleep.minutesUnit')}</small>
           </button>
         ))}
       </div>
@@ -47,17 +49,22 @@ export function SleepTimerOptions({
             disabled={!player.canSleepAfterPart}
             onClick={chooseAfterPart}
           >
-            播完{partLabel}
+            {t('media.sleep.afterPart', { part: partLabel })}
           </button>
         )}
-        <button className="media-sleep-off" aria-label="关闭定时" aria-pressed={off} onClick={() => choose(0)}>
+        <button
+          className="media-sleep-off"
+          aria-label={t('media.sleep.off')}
+          aria-pressed={off}
+          onClick={() => choose(0)}
+        >
           <Icon name="timer-off" size={18} />
-          <span>关闭定时</span>
+          <span>{t('media.sleep.off')}</span>
           {off && <Icon name="check" size={16} />}
         </button>
       </div>
       {partLabel && player.canSleepAfterPart === false && (
-        <p className="media-sleep-note">当前播放器不支持播完后暂停。</p>
+        <p className="media-sleep-note">{t('media.sleep.afterPartUnsupported')}</p>
       )}
     </div>
   );

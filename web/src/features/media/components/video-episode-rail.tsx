@@ -6,9 +6,12 @@ import type { MediaPlayer } from '../services/player.ts';
 import { seasonQueue, episodeDisplayTitle, type SeasonEpisode } from './season-playback.tsx';
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
+import { errorLiveText, resolveLiveText } from '../services/localized-text.ts';
 
 /** Independent of the queued range: opening an episode directly still exposes its season. */
 export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: Detail; player: MediaPlayer }) {
+  const { t } = useI18n();
   const [seasons, setSeasons] = useState<Item[]>([]),
     [seasonId, setSeasonId] = useState(item.parentId || ''),
     [episodes, setEpisodes] = useState<SeasonEpisode[]>([]),
@@ -18,7 +21,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
     [retry, setRetry] = useState(0),
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [noticeFrom, setNoticeFrom] = useState<number | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     void (async () => {
@@ -41,6 +44,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
     setError(undefined);
     setPage(0);
     setChoices({});
+    setNoticeFrom(null);
     void api
       .request<{ episodes: SeasonEpisode[] }>(
         'items/' + encodeURIComponent(seasonId) + '/season-playback',
@@ -62,7 +66,7 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
   async function play(index: number) {
     if (busy) return;
     const queue = seasonQueue(episodes, index, choices);
-    setNotice(queue.notice);
+    setNoticeFrom(queue.notice ? index : null);
     if (!queue.entries.length) return;
     setBusy(true);
     try {
@@ -73,14 +77,15 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
       setBusy(false);
     }
   }
+  const notice = noticeFrom !== null ? seasonQueue(episodes, noticeFrom, choices).notice : '';
   const pages = Math.ceil(episodes.length / 50);
   return (
-    <aside className="media-episode-rail" aria-label="剧集选集">
+    <aside className="media-episode-rail" aria-label={t('media.detail.title.season')}>
       <header>
-        <h2>选集</h2>
+        <h2>{t('media.episodes.title')}</h2>
         {seasons.length > 0 && (
           <MediaSelect
-            aria-label="选择播放季"
+            aria-label={t('media.episodeRail.chooseSeason')}
             value={seasonId}
             onChange={(event) => setSeasonId(event.currentTarget.value)}
           >
@@ -93,11 +98,11 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
         )}
       </header>
       {loading ? (
-        <MediaLoading layout="tracks" count={3} label="正在读取选集…" />
+        <MediaLoading layout="tracks" count={3} label={t('media.season.loading')} />
       ) : error ? (
         <MediaScreenError
           error={error}
-          message={error instanceof Error ? error.message : '选集暂不可用'}
+          message={resolveLiveText(errorLiveText(error, () => t('media.episodeRail.unavailable')))}
           busy={busy}
           onRetry={() => setRetry(retry + 1)}
         />
@@ -120,18 +125,24 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
                   <span>{String(page * 50 + index + 1).padStart(2, '0')}</span>
                   <span>
                     {episodeDisplayTitle(page * 50 + index, episode.title)}
-                    <small>{current ? '正在播放' : available.length ? '可播放' : '资源缺失'}</small>
+                    <small>
+                      {current
+                        ? t('nav.title.nowPlaying')
+                        : available.length
+                          ? t('media.playable')
+                          : t('media.missingResource')}
+                    </small>
                   </span>
                   {current && <Icon name="check" size={16} />}
                 </button>
                 {available.length > 1 && (
                   <MediaSelect
-                    aria-label={episode.title + ' 版本'}
+                    aria-label={t('media.versionFor', { title: episode.title })}
                     value={choices[episode.id] || ''}
                     onChange={(event) => setChoices({ ...choices, [episode.id]: event.currentTarget.value })}
                   >
                     <option key="empty" value="">
-                      选择版本
+                      {t('media.chooseVersion')}
                     </option>
                     {available.map((edition) => (
                       <option key={edition.id} value={edition.id}>
@@ -146,17 +157,17 @@ export function VideoEpisodeRail({ api, item, player }: { api: MediaApi; item: D
         </div>
       )}
       {notice && <p role="status">{notice}</p>}
-      {!loading && !error && !episodes.length && <p>本季尚无剧集。</p>}
+      {!loading && !error && !episodes.length && <p>{t('media.episodeRail.empty')}</p>}
       {pages > 1 && (
-        <nav aria-label="播放选集分页">
+        <nav aria-label={t('media.episodeRail.pages')}>
           <button disabled={!page} onClick={() => setPage(page - 1)}>
-            上一页
+            {t('media.page.previous')}
           </button>
           <span>
             {page + 1} / {pages}
           </span>
           <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-            下一页
+            {t('media.page.next')}
           </button>
         </nav>
       )}

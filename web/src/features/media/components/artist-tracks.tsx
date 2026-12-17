@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Item, MediaApi } from '../api/media-api.ts';
 import { MediaScreenError } from './screen-error.tsx';
 import { MediaLoading } from './loading.tsx';
+import { useI18n } from '../../../shared/i18n/index.ts';
 export function ArtistTracks({
   api,
   artist,
@@ -14,6 +15,7 @@ export function ArtistTracks({
   onPlay: (id: string) => Promise<void>;
   onDetail: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<Item[]>([]),
     [total, setTotal] = useState(0),
     [offset, setOffset] = useState(0),
@@ -53,14 +55,17 @@ export function ArtistTracks({
   }
   if (!loading && !error && !total) return null;
   return (
-    <section className="media-artist-tracks" aria-label="歌手曲目">
-      <h2>曲目{total > 0 && <small> · {total} 首</small>}</h2>
+    <section className="media-artist-tracks" aria-label={t('media.artist.tracks')}>
+      <h2>
+        {t('media.category.tracks')}
+        {total > 0 && <small> · {t('media.trackCount', { count: total })}</small>}
+      </h2>
       {loading ? (
         <MediaLoading layout="tracks" count={3} />
       ) : error ? (
         <MediaScreenError
           error={error}
-          message={error instanceof Error ? error.message : '曲目暂时无法读取'}
+          message={error instanceof Error ? error.message : t('media.artist.tracksFailed')}
           busy={busy}
           onRetry={() => setRetry(retry + 1)}
         />
@@ -73,7 +78,7 @@ export function ArtistTracks({
                 <button
                   className="media-track-copy"
                   disabled={busy}
-                  aria-label={'播放 ' + item.title}
+                  aria-label={t('media.playTitle', { title: item.title })}
                   onClick={() => void play(item.id)}
                 >
                   <strong>{item.title}</strong>
@@ -81,7 +86,7 @@ export function ArtistTracks({
                 </button>
                 <button
                   className="media-track-detail"
-                  aria-label={'查看 ' + item.title + ' 详情'}
+                  aria-label={t('media.viewDetails', { title: item.title })}
                   onClick={() => onDetail(item.id)}
                 >
                   <Icon name="more" size={18} />
@@ -90,15 +95,15 @@ export function ArtistTracks({
             ))}
           </div>
           {total > 60 && (
-            <nav className="media-toolbar" aria-label="歌手曲目分页">
+            <nav className="media-toolbar" aria-label={t('media.artist.tracksPages')}>
               <button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 60))}>
-                上一页
+                {t('media.page.previous')}
               </button>
               <span>
                 {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
               </span>
               <button disabled={offset + 60 >= total} onClick={() => setOffset(offset + 60)}>
-                下一页
+                {t('media.page.next')}
               </button>
             </nav>
           )}

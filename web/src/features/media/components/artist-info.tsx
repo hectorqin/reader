@@ -1,14 +1,16 @@
 import type { Item } from '../api/media-api.ts';
+import { useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 
-const types: Record<string, string> = {
-  Person: '个人',
-  Group: '组合',
-  Orchestra: '管弦乐团',
-  Choir: '合唱团',
-  Character: '虚构角色',
-  Other: '其他',
+const types: Record<string, Extract<MessageKey, `media.artist.type.${string}`>> = {
+  Person: 'media.artist.type.person',
+  Group: 'media.artist.type.group',
+  Orchestra: 'media.artist.type.orchestra',
+  Choir: 'media.artist.type.choir',
+  Character: 'media.artist.type.character',
+  Other: 'media.artist.type.other',
 };
 export function ArtistInfo({ item }: { item: Item }) {
+  const { t } = useI18n();
   if (item.kind !== 'artist') return null;
   const value = (key: string) => (typeof item.metadata[key] === 'string' ? String(item.metadata[key]).trim() : '');
   const type = value('artistType'),
@@ -16,24 +18,24 @@ export function ArtistInfo({ item }: { item: Item }) {
     note = value('artistDisambiguation');
   if (!type && !area && !note) return null;
   return (
-    <section className="media-artist-info" aria-label="艺人资料">
-      <h2>艺人资料</h2>
+    <section className="media-artist-info" aria-label={t('media.artist.info')}>
+      <h2>{t('media.artist.info')}</h2>
       <dl>
         {type && (
           <>
-            <dt>类型</dt>
-            <dd>{types[type] || type}</dd>
+            <dt>{t('media.artist.type')}</dt>
+            <dd>{Object.hasOwn(types, type) ? t(types[type]!) : type}</dd>
           </>
         )}
         {area && (
           <>
-            <dt>关联地区</dt>
+            <dt>{t('media.artist.area')}</dt>
             <dd>{area}</dd>
           </>
         )}
         {note && (
           <>
-            <dt>同名区分说明</dt>
+            <dt>{t('media.artist.disambiguation')}</dt>
             <dd>{note}</dd>
           </>
         )}

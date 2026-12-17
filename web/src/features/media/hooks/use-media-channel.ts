@@ -1,5 +1,6 @@
 import { useLocation, useParams } from 'react-router-dom';
 import type { MediaChannel } from '../api/media-api.ts';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 export function useMediaChannel(): MediaChannel {
   const { channel: param } = useParams();
   const { pathname } = useLocation();
@@ -7,20 +8,29 @@ export function useMediaChannel(): MediaChannel {
   const channel = param ?? /^\/media\/([^/]+)/.exec(pathname)?.[1];
   return channel === 'music' || channel === 'audiobook' ? channel : 'video';
 }
-export const channelLabels = { video: '影视', music: '音乐', audiobook: '有声书' };
-export const channelCategories = {
+/** Message keys of the channels' names: look them up with `t()` when rendering. */
+export const channelLabels = {
+  video: 'common.channel.video',
+  music: 'common.channel.music',
+  audiobook: 'common.channel.audiobook',
+} as const satisfies Record<MediaChannel, MessageKey>;
+/** Each channel's categories; `label` is a message key. */
+export const channelCategories: Record<
+  MediaChannel,
+  ReadonlyArray<{ path: string; kind: string; label: Extract<MessageKey, `media.category.${string}`> }>
+> = {
   video: [
-    { path: '', kind: 'video', label: '首页' },
-    { path: 'movies', kind: 'movie', label: '电影' },
-    { path: 'series', kind: 'series', label: '剧集' },
+    { path: '', kind: 'video', label: 'media.category.home' },
+    { path: 'movies', kind: 'movie', label: 'media.category.movies' },
+    { path: 'series', kind: 'series', label: 'media.category.series' },
   ],
   music: [
-    { path: 'albums', kind: 'album', label: '专辑' },
-    { path: 'artists', kind: 'artist', label: '歌手' },
-    { path: 'tracks', kind: 'track', label: '曲目' },
+    { path: 'albums', kind: 'album', label: 'media.category.albums' },
+    { path: 'artists', kind: 'artist', label: 'media.category.artists' },
+    { path: 'tracks', kind: 'track', label: 'media.category.tracks' },
   ],
   audiobook: [
-    { path: 'books', kind: 'audiobook', label: '有声书' },
-    { path: 'narrators', kind: 'narrator', label: '演播者' },
+    { path: 'books', kind: 'audiobook', label: 'media.category.audiobooks' },
+    { path: 'narrators', kind: 'narrator', label: 'media.category.narrators' },
   ],
 };
