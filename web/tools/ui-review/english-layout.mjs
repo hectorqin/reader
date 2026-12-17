@@ -11,8 +11,9 @@
  *      the bar's right edge;
  *   3. no Chinese is left in the visible interface. Chinese that the fixtures
  *      serve (book titles, authors, notes, media names) is data, not wording, and is
- *      allowed: every API response is recorded and a run of Chinese found in the page
- *      passes only if a response carried it. Text marked `lang="zh-CN"` (the
+ *      allowed: the Chinese values of successful API responses are recorded, and a
+ *      visible text passes only if cutting those whole values out of it leaves no
+ *      Chinese (residual-chinese.mjs). Text marked `lang="zh-CN"` (the
  *      简体中文 choice of the language picker) passes too.
  *
  * It first checks the language choice itself: an English browser with nothing
@@ -27,6 +28,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { chineseStrings, residualChinese } from './residual-chinese.mjs';
 import { createReviewServer } from './server.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -116,42 +118,28 @@ async function startMediaFixture() {
 const json = (route, body, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-/** Every string an API response carried: the fixture data the page may show. */
+/**
+ * The Chinese strings successful API responses carried: the fixture data a page
+ * may show. Failed responses are left out, so a Chinese error message the page
+ * repeats is reported rather than excused. See residual-chinese.mjs for how a
+ * text is checked against them.
+ */
 class DataStrings {
   strings = new Set();
   pending = new Set();
   watch(page) {
     page.on('response', (response) => {
-      if (!new URL(response.url()).pathname.startsWith('/api/')) return;
+      if (!new URL(response.url()).pathname.startsWith('/api/') || response.status() >= 400) return;
       const task = response
         .text()
-        .then((text) => {
-          try {
-            this.collect(JSON.parse(text));
-          } catch {
-            this.strings.add(text);
-          }
-        })
+        .then((text) => chineseStrings(JSON.parse(text), this.strings))
         .catch(() => undefined)
         .finally(() => this.pending.delete(task));
       this.pending.add(task);
     });
   }
-  collect(value) {
-    if (typeof value === 'string') this.strings.add(value);
-    else if (Array.isArray(value)) for (const item of value) this.collect(item);
-    else if (value && typeof value === 'object')
-      for (const [key, item] of Object.entries(value)) {
-        this.strings.add(key);
-        this.collect(item);
-      }
-  }
   async settle() {
     while (this.pending.size) await Promise.all([...this.pending]);
-  }
-  covers(run) {
-    for (const text of this.strings) if (text.includes(run)) return true;
-    return false;
   }
 }
 
@@ -298,7 +286,7 @@ function measure({ barSelector }) {
   }
 
   // 3. Chinese in the visible interface: text nodes and the attributes people hear or see.
-  const found = (run, where) => result.chinese.push({ run, where });
+  const found = (text, where) => result.chinese.push({ text, where });
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
@@ -306,17 +294,17 @@ function measure({ barSelector }) {
     CJK.lastIndex = 0;
     if (parent.closest('script, style, template, book-content, [lang="zh-CN"], [lang="zh"]') || !visible(parent))
       continue;
-    for (const [run] of node.textContent.matchAll(CJK)) found(run, describe(parent));
+    found(node.textContent, describe(parent));
   }
   for (const el of document.body.querySelectorAll('[aria-label], [title], [placeholder]')) {
     if (!visible(el) || el.closest('[lang="zh-CN"], book-content')) continue;
     for (const attribute of ['aria-label', 'title', 'placeholder']) {
       const value = el.getAttribute(attribute);
-      if (value) for (const [run] of value.matchAll(CJK)) found(run, `${describe(el)} [${attribute}]`);
+      if (value && /[\u4e00-\u9fff]/.test(value)) found(value, `${describe(el)} [${attribute}]`);
     }
   }
   for (const el of document.querySelectorAll('input:not([type=hidden]), textarea')) {
-    if (visible(el) && el.value) for (const [run] of el.value.matchAll(CJK)) found(run, `${describe(el)} [value]`);
+    if (visible(el) && /[\u4e00-\u9fff]/.test(el.value)) found(el.value, `${describe(el)} [value]`);
   }
   return result;
 }
@@ -330,7 +318,9 @@ class Review {
     await page.waitForTimeout(250);
     await data.settle();
     const metrics = await page.evaluate(measure, { barSelector: BAR_SELECTORS });
-    const residual = metrics.chinese.filter(({ run }) => !data.covers(run));
+    const residual = metrics.chinese.flatMap(({ text, where }) =>
+      residualChinese(text, data.strings).map((run) => ({ run, text, where })),
+    );
     const file = `${viewport.name}-${name}.png`;
     await page.screenshot({ path: join(output, file), fullPage: viewport.name === 'mobile' ? false : true });
     const problems = [
@@ -338,7 +328,7 @@ class Review {
         ? [`horizontal overflow ${metrics.scrollWidth} > ${metrics.innerWidth}: ${metrics.wide.join('; ')}`]
         : []),
       ...metrics.barProblems,
-      ...residual.map(({ run, where }) => `Chinese "${run}" in ${where}`),
+      ...residual.map(({ run, text, where }) => `Chinese "${run}" (in "${text.trim().slice(0, 60)}") in ${where}`),
     ];
     const check = {
       page: name,
@@ -349,7 +339,7 @@ class Review {
       scrollWidth: metrics.scrollWidth,
       bars: metrics.bars,
       truncated: metrics.truncated,
-      fixtureChinese: [...new Set(metrics.chinese.filter(({ run }) => data.covers(run)).map(({ run }) => run))].length,
+      fixtureChinese: metrics.chinese.length - new Set(residual.map(({ text }) => text)).size,
       problems,
     };
     if (check.lang !== 'en') problems.push(`<html lang> is ${check.lang}`);
