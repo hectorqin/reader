@@ -27,6 +27,7 @@
  * Every kind is drawn as a `Sheet` (ui/sheet.tsx), like every other overlay.
  */
 
+import { useI18n } from '../shared/i18n/index.ts';
 import { Button } from './toolkit.tsx';
 import { ConfirmSheet, Sheet } from './sheet.tsx';
 import { ActionSheet } from './action-menu.tsx';
@@ -105,6 +106,7 @@ function PromptDialog({
   value: string;
   onClose(value: string | null): void;
 }): JSX.Element {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement | null>(null);
   // Runs after the sheet has opened and focused the field, so the selection sticks.
   useLayoutEffect(() => {
@@ -119,9 +121,9 @@ function PromptDialog({
       initialFocus=".sheet-prompt-input"
       footer={
         <>
-          <Button onClick={() => onClose(null)}>取消</Button>
+          <Button onClick={() => onClose(null)}>{t('common.action.cancel')}</Button>
           <Button className="primary" onClick={submit}>
-            确定
+            {t('common.action.confirm')}
           </Button>
         </>
       }

@@ -18,16 +18,21 @@ import { Button, Callout, Icon } from '../../../ui/toolkit.tsx';
 import { SourceBookDetailSheet } from './SourceBookDetailSheet.tsx';
 import { BookMetadataSheet } from '../../../ui/book-metadata-sheet.tsx';
 import { ChangeCoverSheet, type CoverBook } from '../../../ui/change-cover-sheet.tsx';
+import { formatApiError, t, useI18n } from '../../../shared/i18n/index.ts';
 
 /** What a scan found, in the words of ui.md §4: what changed, or that nothing did. */
 export function describeScan(result: LibraryScanResult): string {
   const parts = [
-    result.added && `新增 ${result.added} 本`,
-    result.updated && `更新 ${result.updated} 本`,
-    result.removed && `${result.removed} 本文件已不在`,
+    result.added && t('sources.scan.added', { count: result.added }),
+    result.updated && t('sources.scan.updated', { count: result.updated }),
+    result.removed && t('sources.scan.removed', { count: result.removed }),
   ].filter(Boolean);
-  const failed = result.failed ? `${parts.length ? '；' : ''}${result.failed} 个文件读取失败` : '';
-  return parts.length || failed ? `书库已更新：${parts.join('、')}${failed}` : '书库已是最新';
+  const failed = result.failed
+    ? `${parts.length ? t('sources.scan.failedSeparator') : ''}${t('sources.scan.failed', { count: result.failed })}`
+    : '';
+  return parts.length || failed
+    ? t('sources.scan.changed', { changes: `${parts.join(t('sources.author.separator'))}${failed}` })
+    : t('sources.scan.upToDate');
 }
 
 /** One step of the trail: the page a crumb leads back to. */
@@ -53,6 +58,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
   const runtime = useRuntime(),
     navigate = useNavigate(),
     queryClient = useQueryClient();
+  const { t } = useI18n();
   // The source is part of the address (?source=), so 书库 links land on the local library
   // and a reload stays where it was.
   const [params, setParams] = useSearchParams();
@@ -127,9 +133,10 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       const next = await runtime.api.sourceCatalog(selectedId, ref ? { ref } : {});
       if (epoch.current !== run) return;
       setPage(next);
-      setTrail([...crumbs, { ...(ref ? { ref } : {}), title: next.title || (crumbs.length ? '…' : '发现') }]);
+      setTrail([...crumbs, { ...(ref ? { ref } : {}), title: next.title || '' }]);
     } catch (reason) {
-      if (epoch.current === run) setError(reason instanceof Error ? reason.message : '加载失败，请重试');
+      if (epoch.current === run)
+        setError(reason instanceof Error ? formatApiError(reason) : t('sources.explore.loadFailed'));
     } finally {
       if (epoch.current === run) setBusy(false);
     }
@@ -142,14 +149,17 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       const result = await runtime.api.upload(files, current?.ref ?? '', 'rename');
       notify(
         result.uploaded.length
-          ? `已上传 ${result.uploaded.length} 个文件到书库${result.skipped.length ? `；${result.skipped.length} 个已跳过` : ''}`
-          : '没有文件被上传：' + (result.skipped[0]?.reason ?? '格式不受支持'),
+          ? t('sources.explore.uploaded', { count: result.uploaded.length }) +
+              (result.skipped.length ? t('sources.explore.skipped', { count: result.skipped.length }) : '')
+          : t('sources.explore.nothingUploaded', {
+              reason: result.skipped[0]?.reason ?? t('sources.explore.unsupported'),
+            }),
         { kind: result.uploaded.length ? 'success' : 'error' },
       );
       for (const key of ['shelf', 'search', 'library-files']) void queryClient.invalidateQueries({ queryKey: [key] });
       await open(trail.slice(0, -1), current?.ref);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '上传失败，请重试');
+      setError(reason instanceof Error ? formatApiError(reason) : t('sources.explore.uploadFailed'));
     } finally {
       setUploading(false);
     }
@@ -166,7 +176,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       await open(trail.slice(0, -1), current?.ref);
       if (result) notify(describeScan(result), { kind: result.failed ? 'error' : 'success' });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '刷新失败，请重试');
+      setError(reason instanceof Error ? formatApiError(reason) : t('sources.explore.refreshFailed'));
     } finally {
       setRefreshing(false);
     }
@@ -182,7 +192,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       setDetail(null);
       setCovering({ id: book.id, title: book.title, format: book.format, manualFields: book.manualFields });
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : '读取书籍失败', { kind: 'error' });
+      notify(reason instanceof Error ? formatApiError(reason) : t('sources.explore.bookFailed'), { kind: 'error' });
     }
   };
   const changed = () => {
@@ -210,7 +220,8 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
         ...(cursor ? { nextCursor: cursor } : {}),
       });
     } catch (reason) {
-      if (epoch.current === run) setError(reason instanceof Error ? reason.message : '加载失败，请重试');
+      if (epoch.current === run)
+        setError(reason instanceof Error ? formatApiError(reason) : t('sources.explore.loadFailed'));
     } finally {
       setMore(false);
     }
@@ -245,12 +256,14 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
   const acquire = useMutation({
     mutationFn: ({ ref, option }: { ref: string; option?: string }) =>
       runtime.api.acquireSource(selectedId, ref, option),
-    onError: (reason) => notify(reason instanceof Error ? reason.message : '加入书架失败', { kind: 'error' }),
+    onError: (reason) =>
+      notify(reason instanceof Error ? formatApiError(reason) : t('sources.acquire.failed'), { kind: 'error' }),
   });
   const acquireEntry = (entry: SourceEntry, option?: string) =>
     acquire.mutate(option === undefined ? { ref: entry.ref } : { ref: entry.ref, option }, {
       onSuccess: (result) => {
-        if (result.kind === 'action-required') notify(result.action?.label ?? '请先完成授权', { kind: 'error' });
+        if (result.kind === 'action-required')
+          notify(result.action?.label ?? t('sources.acquire.authorize'), { kind: 'error' });
         else if (result.publicationId) {
           setAcquired((previous) => ({ ...previous, [entry.ref]: result.publicationId! }));
           setRemovedRefs((previous) => {
@@ -259,7 +272,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             next.delete(entry.ref);
             return next;
           });
-          notify(`已加入书架：《${entry.title}》`, { kind: 'success' });
+          notify(t('sources.acquire.done', { title: entry.title }), { kind: 'success' });
           invalidateAfterShelfChange();
         }
       },
@@ -284,9 +297,14 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       notify(describeShelfAction('remove', result), { kind: result.applied ? 'success' : 'error' });
       invalidateAfterShelfChange();
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : `${SHELF_ACTION_LABELS.remove}失败，请稍后重试。`, {
-        kind: 'error',
-      });
+      notify(
+        reason instanceof Error
+          ? formatApiError(reason)
+          : t('sources.shelf.removeFailed', { action: SHELF_ACTION_LABELS.remove }),
+        {
+          kind: 'error',
+        },
+      );
     } finally {
       setShelfBusyId(null);
     }
@@ -299,7 +317,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       invalidateAfterShelfChange();
       if (canBrowse && page) void open(trail.slice(0, -1), current?.ref);
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : '操作失败，请稍后重试。', { kind: 'error' });
+      notify(reason instanceof Error ? formatApiError(reason) : t('sources.explore.actionFailed'), { kind: 'error' });
     } finally {
       setShelfBusyId(null);
     }
@@ -309,13 +327,15 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
     try {
       await runtime.api.deleteSourceAcquired(selectedId, item.book.id);
       notify(
-        item.kind === 'chapters' ? `已删除章节缓存：《${item.book.title}》` : `已删除下载文件：《${item.book.title}》`,
+        item.kind === 'chapters'
+          ? t('sources.explore.deletedChapters', { title: item.book.title })
+          : t('sources.explore.deletedFile', { title: item.book.title }),
         { kind: 'success' },
       );
       invalidateAfterShelfChange();
       if (canBrowse && page) void open(trail.slice(0, -1), current?.ref);
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : '删除失败，请稍后重试。', { kind: 'error' });
+      notify(reason instanceof Error ? formatApiError(reason) : t('sources.explore.deleteFailed'), { kind: 'error' });
     } finally {
       setShelfBusyId(null);
     }
@@ -323,7 +343,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
   if (!sources.length)
     return (
       <section className="sources-card">
-        <p className="muted">还没有支持发现的书源。添加并启用带发现规则的书源库后，就能在这里按分类浏览。</p>
+        <p className="muted">{t('sources.explore.none')}</p>
       </section>
     );
   const links = page?.navigation ?? [],
@@ -340,7 +360,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       bookId = bookIdFor(entry);
     return bookId ? (
       <Button className={quiet ? '' : 'primary'} onClick={() => navigate(`/book/${encodeURIComponent(bookId)}`)}>
-        阅读
+        {t('sources.action.read')}
       </Button>
     ) : (
       <Button
@@ -348,7 +368,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
         disabled={option?.available === false || acquire.isPending}
         onClick={() => acquireEntry(entry, option?.id)}
       >
-        {option?.label ?? '加入书架'}
+        {option?.label ?? t('sources.action.addToShelf')}
       </Button>
     );
   };
@@ -368,11 +388,11 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             onSelect: () => void toggleAcquiredShelf(item, 'add'),
           },
       onShelf && {
-        label: '前往书架',
+        label: t('sources.action.goToShelf'),
         onSelect: () => navigate('/shelf'),
       },
       item.canDeleteFile && {
-        label: item.kind === 'chapters' ? '删除章节缓存' : '删除已下载文件',
+        label: item.kind === 'chapters' ? t('sources.explore.deleteChapters') : t('sources.explore.deleteFile'),
         danger: true,
         disabled: busyItem,
         onSelect: () => setDeleteTarget(item),
@@ -385,18 +405,18 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
         {/* One bar: which source, what the local library adds, and how the books are laid out. */}
         <div className="explore-tools">
           <SearchableSelect
-            label="选择来源"
+            label={t('sources.pickSource')}
             value={selectedId}
             options={sources.map((source) => ({
               value: source.id,
-              label: source.name + (source.isDefault ? '（默认）' : ''),
+              label: source.name + (source.isDefault ? t('sources.defaultSuffix') : ''),
             }))}
             onChange={setSourceId}
           />
           {canUpload && (
             <label className={'button' + (uploading || busy ? ' is-disabled' : '')}>
               <Icon name="upload" size={18} />
-              <span>{uploading ? '上传中…' : '上传书籍'}</span>
+              <span>{uploading ? t('sources.explore.uploading') : t('sources.explore.upload')}</span>
               <input
                 hidden
                 type="file"
@@ -415,12 +435,18 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
               type="button"
               className="button"
               disabled={refreshing || busy || uploading}
-              aria-label={admin ? '扫描书库并刷新' : '刷新书库'}
-              title={admin ? '扫描书库并刷新' : '刷新书库'}
+              aria-label={admin ? t('sources.explore.scanAndRefresh') : t('sources.explore.refreshLibrary')}
+              title={admin ? t('sources.explore.scanAndRefresh') : t('sources.explore.refreshLibrary')}
               onClick={() => void refresh()}
             >
               <Icon name="refresh" size={18} />
-              <span>{refreshing ? (admin ? '扫描中…' : '刷新中…') : '刷新'}</span>
+              <span>
+                {refreshing
+                  ? admin
+                    ? t('sources.explore.scanning')
+                    : t('sources.explore.refreshing')
+                  : t('sources.action.refresh')}
+              </span>
             </button>
           )}
           {local && admin && (
@@ -429,14 +455,14 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
               to={current?.ref ? `/library/files?path=${encodeURIComponent(current.ref)}` : '/library/files'}
             >
               <Icon name="folder" size={18} />
-              <span>文件管理</span>
+              <span>{t('sources.explore.files')}</span>
             </Link>
           )}
-          <div className="segmented explore-layout" role="group" aria-label="布局">
+          <div className="segmented explore-layout" role="group" aria-label={t('sources.explore.layout')}>
             {(
               [
-                ['list', '列表'],
-                ['grid', '网格'],
+                ['list', t('sources.explore.layout.list')],
+                ['grid', t('sources.explore.layout.grid')],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -454,36 +480,39 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
         </div>
         {!local && hasAcquiredApi && (
           <div className="explore-view-bar">
-            <div className="segmented explore-view-switch" role="group" aria-label="来源视图">
+            <div className="segmented explore-view-switch" role="group" aria-label={t('sources.explore.viewLabel')}>
               {canBrowse && (
                 <button type="button" aria-pressed={view === 'remote'} onClick={() => setExploreView('remote')}>
-                  远端目录
+                  {t('sources.explore.remote')}
                 </button>
               )}
               <button type="button" aria-pressed={view === 'acquired'} onClick={() => setExploreView('acquired')}>
-                {acquiredTotal > 0 ? `已获取 (${acquiredTotal})` : '已获取'}
+                {acquiredTotal > 0
+                  ? t('sources.explore.acquiredCount', { count: acquiredTotal })
+                  : t('sources.explore.acquired')}
               </button>
             </div>
           </div>
         )}
         {view === 'remote' ? (
           <>
-            <nav className="explore-trail" aria-label="当前位置">
-              {trail.map((crumb, index) =>
-                index === trail.length - 1 ? (
+            <nav className="explore-trail" aria-label={t('sources.explore.trail')}>
+              {trail.map((crumb, index) => {
+                const label = crumb.title || (index ? '…' : t('sources.explore.title'));
+                return index === trail.length - 1 ? (
                   <strong key={index} aria-current="page">
-                    {crumb.title}
+                    {label}
                   </strong>
                 ) : (
                   <span key={index}>
                     <button type="button" disabled={busy} onClick={() => void open(trail.slice(0, index), crumb.ref)}>
-                      {crumb.title}
+                      {label}
                     </button>
                     <Icon name="chevron-right" size={14} />
                   </span>
-                ),
-              )}
-              {!trail.length && <strong>发现</strong>}
+                );
+              })}
+              {!trail.length && <strong>{t('sources.explore.title')}</strong>}
             </nav>
             {error && (
               <Callout tone="error" onDismiss={() => setError('')}>
@@ -492,15 +521,15 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             )}
             {busy && !page && (
               <p className="muted" role="status">
-                正在加载…
+                {t('sources.explore.loading')}
               </p>
             )}
             {links.length > 16 && (
               <input
                 className="explore-filter"
                 type="search"
-                aria-label="筛选"
-                placeholder={`在 ${links.length} 项中筛选`}
+                aria-label={t('sources.explore.filter')}
+                placeholder={t('sources.explore.filterPlaceholder', { count: links.length })}
                 value={filter}
                 onChange={(event) => setFilter(event.currentTarget.value)}
               />
@@ -518,7 +547,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                     {link.title}
                   </button>
                 ))}
-                {!shown.length && <p className="muted">没有匹配的项</p>}
+                {!shown.length && <p className="muted">{t('sources.explore.noMatch')}</p>}
               </div>
             )}
             {page &&
@@ -530,12 +559,12 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                       <button
                         type="button"
                         className="explore-card-open"
-                        aria-label={`${entry.title} 详情`}
+                        aria-label={t('sources.explore.cardDetails', { title: entry.title })}
                         onClick={() => setDetail(entry)}
                       >
                         <LazyCover url={coverUrl(selectedId, entry)} title={entry.title} />
                         <strong>{entry.title}</strong>
-                        <small>{entry.authors?.join(' / ') || '作者未知'}</small>
+                        <small>{entry.authors?.join(' / ') || t('sources.author.unknown')}</small>
                       </button>
                       {action(entry, true)}
                     </article>
@@ -549,13 +578,13 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                       <div className="explore-book-text">
                         <strong>{entry.title}</strong>
                         <small>
-                          {entry.authors?.join(' / ') || '作者未知'}
+                          {entry.authors?.join(' / ') || t('sources.author.unknown')}
                           {entry.latestChapter ? ` · ${entry.latestChapter}` : ''}
                         </small>
                         {entry.description && <p>{entry.description}</p>}
                       </div>
                       <div className="explore-book-actions">
-                        <Button onClick={() => setDetail(entry)}>详情</Button>
+                        <Button onClick={() => setDetail(entry)}>{t('sources.action.details')}</Button>
                         {action(entry)}
                       </div>
                     </article>
@@ -565,27 +594,31 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             {page && !busy && !links.length && !page.items.length && (
               <div className="catalog-empty">
                 <strong>
-                  {local ? '这个文件夹里还没有书' : acquiredTotal > 0 ? '远端目录当前为空' : '这里还没有内容'}
+                  {local
+                    ? t('sources.explore.emptyFolder')
+                    : acquiredTotal > 0
+                      ? t('sources.explore.remoteEmpty')
+                      : t('sources.explore.nothingHere')}
                 </strong>
                 <p>
                   {local
                     ? canUpload
-                      ? '用上方的“上传书籍”添加，或把文件放进书库目录后等待扫描。'
-                      : '把文件放进书库目录后，扫描完成就会出现在这里。'
+                      ? t('sources.explore.uploadHint')
+                      : t('sources.explore.scanHint')
                     : acquiredTotal > 0
-                      ? `你已从该来源获取了 ${acquiredTotal} 本书，可在“已获取”视图中阅读或管理。`
-                      : '远端目录暂无可浏览条目，可切换到“搜书”按书名检索，或换一个分类试试。'}
+                      ? t('sources.explore.acquiredHint', { count: acquiredTotal })
+                      : t('sources.explore.remoteHint')}
                 </p>
                 {!local && (
                   <div className="catalog-empty-actions">
                     {acquiredTotal > 0 && hasAcquiredApi && (
                       <Button className="primary" onClick={() => setExploreView('acquired')}>
-                        查看已获取 ({acquiredTotal})
+                        {t('sources.explore.viewAcquired', { count: acquiredTotal })}
                       </Button>
                     )}
                     {selected?.descriptor?.capabilities.includes('search') && (
                       <Link className="button" to={`/sources?source=${encodeURIComponent(selectedId)}`}>
-                        去搜书
+                        {t('sources.explore.goSearch')}
                       </Link>
                     )}
                   </div>
@@ -595,7 +628,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             {page?.nextCursor && (
               <div className="catalog-pagination">
                 <button className="button" type="button" disabled={more || busy} onClick={() => void loadMore()}>
-                  {more ? '正在加载…' : '加载更多'}
+                  {more ? t('sources.explore.loading') : t('sources.explore.loadMore')}
                 </button>
               </div>
             )}
@@ -605,28 +638,30 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
             {acquiredQuery.error && (
               <Callout
                 tone="error"
-                title="加载已获取书籍失败"
-                action={{ label: '重试', onClick: () => void acquiredQuery.refetch() }}
+                title={t('sources.explore.acquiredFailed')}
+                action={{ label: t('common.action.retry'), onClick: () => void acquiredQuery.refetch() }}
               >
                 {describeError(acquiredQuery.error)}
               </Callout>
             )}
             {acquiredQuery.isPending && (
               <p className="muted" role="status">
-                正在加载已获取书籍…
+                {t('sources.explore.acquiredLoading')}
               </p>
             )}
             {!acquiredQuery.isPending && !acquiredQuery.error && acquiredItems.length === 0 && (
               <div className="catalog-empty">
-                <strong>还没有从这个来源获取书籍</strong>
-                <p>从“搜书”或“远端目录”加入书架后，这里会集中展示该来源已获取的书籍，便于阅读、下架或清理文件。</p>
+                <strong>{t('sources.explore.acquiredEmpty')}</strong>
+                <p>{t('sources.explore.acquiredEmptyHint')}</p>
                 <div className="catalog-empty-actions">
                   {selected?.descriptor?.capabilities.includes('search') && (
                     <Link className="button primary" to={`/sources?source=${encodeURIComponent(selectedId)}`}>
-                      去搜书
+                      {t('sources.explore.goSearch')}
                     </Link>
                   )}
-                  {canBrowse && <Button onClick={() => setExploreView('remote')}>浏览远端目录</Button>}
+                  {canBrowse && (
+                    <Button onClick={() => setExploreView('remote')}>{t('sources.explore.browseRemote')}</Button>
+                  )}
                 </div>
               </div>
             )}
@@ -649,12 +684,15 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                           <LazyCover url={item.book.coverUrl} title={item.book.title} />
                           <strong>{item.book.title}</strong>
                           <small>
-                            {item.book.author || '作者未知'} · {onShelf ? '在书架' : '已移出书架'}
+                            {item.book.author || t('sources.author.unknown')} ·{' '}
+                            {onShelf ? t('sources.explore.onShelf') : t('sources.explore.offShelf')}
                           </small>
                         </button>
                         <div className="explore-acquired-card-actions">
                           {onShelf ? (
-                            <Button onClick={() => navigate(`/book/${encodeURIComponent(item.book.id)}`)}>阅读</Button>
+                            <Button onClick={() => navigate(`/book/${encodeURIComponent(item.book.id)}`)}>
+                              {t('sources.action.read')}
+                            </Button>
                           ) : (
                             <Button
                               className="primary"
@@ -665,8 +703,8 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                             </Button>
                           )}
                           <ActionMenu
-                            label={`${item.book.title} 管理`}
-                            title={`《${item.book.title}》`}
+                            label={t('sources.explore.manageBook', { title: item.book.title })}
+                            title={t('sources.bookTitle', { title: item.book.title })}
                             items={acquiredMenu(item)}
                           />
                         </div>
@@ -684,10 +722,10 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                         <div className="explore-book-text">
                           <strong>{item.book.title}</strong>
                           <small>
-                            {item.book.author || '作者未知'} ·{' '}
-                            {item.kind === 'chapters' ? '连载' : item.book.format.toUpperCase()} ·{' '}
+                            {item.book.author || t('sources.author.unknown')} ·{' '}
+                            {item.kind === 'chapters' ? t('sources.explore.serial') : item.book.format.toUpperCase()} ·{' '}
                             <span className={onShelf ? 'explore-shelf-tag is-on' : 'explore-shelf-tag'}>
-                              {onShelf ? '在书架' : '已移出书架'}
+                              {onShelf ? t('sources.explore.onShelf') : t('sources.explore.offShelf')}
                             </span>
                           </small>
                           {item.book.description && <p>{item.book.description}</p>}
@@ -698,7 +736,7 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                               className="primary"
                               onClick={() => navigate(`/book/${encodeURIComponent(item.book.id)}`)}
                             >
-                              阅读
+                              {t('sources.action.read')}
                             </Button>
                           ) : (
                             <Button
@@ -710,8 +748,8 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
                             </Button>
                           )}
                           <ActionMenu
-                            label={`${item.book.title} 管理`}
-                            title={`《${item.book.title}》`}
+                            label={t('sources.explore.manageBook', { title: item.book.title })}
+                            title={t('sources.bookTitle', { title: item.book.title })}
                             items={acquiredMenu(item)}
                           />
                         </div>
@@ -760,13 +798,25 @@ export function SourceExplore({ sources }: { sources: SourceInstance[] }) {
       )}
       {deleteTarget && (
         <ConfirmSheet
-          title={deleteTarget.kind === 'chapters' ? '删除章节缓存？' : '删除已下载文件？'}
+          title={
+            deleteTarget.kind === 'chapters'
+              ? t('sources.explore.deleteChaptersTitle')
+              : t('sources.explore.deleteFileTitle')
+          }
           text={
             deleteTarget.kind === 'chapters'
-              ? `将删除《${deleteTarget.book.title}》在该来源下的章节缓存、书架条目与阅读记录。若只想暂时隐藏，请改用“${SHELF_ACTION_LABELS.remove}”。`
-              : `将删除《${deleteTarget.book.title}》在该来源下的已下载文件与书架条目（如其他账号未引用该文件，将一并从磁盘清理）。若只想保留文件仅从书架隐藏，请改用“${SHELF_ACTION_LABELS.remove}”。`
+              ? t('sources.explore.deleteChaptersText', {
+                  title: deleteTarget.book.title,
+                  action: SHELF_ACTION_LABELS.remove,
+                })
+              : t('sources.explore.deleteFileText', {
+                  title: deleteTarget.book.title,
+                  action: SHELF_ACTION_LABELS.remove,
+                })
           }
-          confirmText={deleteTarget.kind === 'chapters' ? '删除缓存' : '删除文件'}
+          confirmText={
+            deleteTarget.kind === 'chapters' ? t('sources.explore.deleteCache') : t('sources.explore.deleteFileConfirm')
+          }
           danger
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => {

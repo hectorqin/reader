@@ -4,6 +4,7 @@ import type { ReaderApi } from '../api/client.ts';
 import type { ManagedUser, RegistrationSettings } from '../api/types.ts';
 import { ConfirmSheet } from './sheet.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
+import { formatApiError, formatDateTime, t, useI18n } from '../shared/i18n/index.ts';
 
 /**
  * Administration of the server's accounts, split by job: 用户管理 and 注册与邀请
@@ -17,7 +18,8 @@ function useAdminWork<T>(load: () => Promise<T>) {
     [error, setError] = useState(''),
     [message, setMessage] = useState('');
   const [confirmation, setConfirmation] = useState<{ text: string; run: () => Promise<unknown> } | null>(null);
-  async function work(action: () => Promise<unknown>, success = '已保存') {
+  /** `success` is what to report once it is done; `''` reports nothing, and leaving it out says it was saved. */
+  async function work(action: () => Promise<unknown>, success?: string) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -26,9 +28,9 @@ function useAdminWork<T>(load: () => Promise<T>) {
       await action();
       setData(await load());
       setConfirmation(null);
-      setMessage(success);
+      setMessage(success ?? t('admin.saved'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败');
+      setError(formatApiError(e));
     } finally {
       setBusy(false);
     }
@@ -56,6 +58,7 @@ function useAdminWork<T>(load: () => Promise<T>) {
 }
 
 export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () => void }) {
+  const { t } = useI18n();
   const { data, busy, work, confirm, notice } = useAdminWork(async () => (await api.adminUsers()).users);
   const users: ManagedUser[] = data ?? [];
   const [form, setForm] = useState(false),
@@ -89,11 +92,11 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
   return (
     <div className="user-management">
       {notice}
-      {!globalMedia && <p role="status">全站影音已关闭；用户影音权限将在重新开启后生效。</p>}
+      {!globalMedia && <p role="status">{t('admin.users.mediaOffGlobal')}</p>}
       <div className="user-manager-actions">
         <input
-          aria-label="筛选用户"
-          placeholder="搜索用户名或显示名"
+          aria-label={t('admin.users.filter')}
+          placeholder={t('admin.users.filterPlaceholder')}
           value={query}
           onInput={(e) => setQuery(e.currentTarget.value)}
         />
@@ -106,7 +109,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
             setPassword('');
           }}
         >
-          新增用户
+          {t('admin.users.add')}
         </button>
       </div>
       {form && (
@@ -128,11 +131,11 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
               setDisplayName('');
               setRole('member');
               setMediaEnabled(undefined);
-            }, '用户已创建');
+            }, t('admin.users.created'));
           }}
         >
           <label>
-            用户名
+            {t('admin.users.username')}
             <input
               required
               minLength={3}
@@ -142,7 +145,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
             />
           </label>
           <label>
-            初始密码
+            {t('admin.users.initialPassword')}
             <input
               required
               type="password"
@@ -154,18 +157,18 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
             />
           </label>
           <label>
-            显示名
+            {t('admin.users.displayName')}
             <input maxLength={100} value={displayName} onInput={(e) => setDisplayName(e.currentTarget.value)} />
           </label>
           <label>
-            账号角色
+            {t('admin.users.role')}
             <Select value={role} onChange={(e) => setRole(e.currentTarget.value as 'admin' | 'member')}>
-              <option value="member">普通用户</option>
-              <option value="admin">管理员</option>
+              <option value="member">{t('admin.users.roleMember')}</option>
+              <option value="admin">{t('admin.users.roleAdmin')}</option>
             </Select>
           </label>
           <label className="business-setting-toggle">
-            允许使用影音
+            {t('admin.users.allowMedia')}
             <input
               type="checkbox"
               checked={mediaEnabled ?? defaultMedia}
@@ -173,7 +176,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
             />
           </label>
           <button className="button primary" disabled={busy}>
-            创建账号
+            {t('admin.users.create')}
           </button>
         </form>
       )}
@@ -186,12 +189,12 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
               await api.adminResetPassword(reset.id, password);
               setReset(null);
               setPassword('');
-            }, '密码已重置，旧会话已失效');
+            }, t('admin.users.passwordReset'));
           }}
         >
-          <p>重置 {reset.username} 的密码，所有旧会话将立即失效。</p>
+          <p>{t('admin.users.resetText', { username: reset.username })}</p>
           <label>
-            新密码
+            {t('admin.users.newPassword')}
             <input
               type="password"
               required
@@ -203,7 +206,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
             />
           </label>
           <button className="button primary" disabled={busy}>
-            确认重置密码
+            {t('admin.users.confirmReset')}
           </button>
           <button
             type="button"
@@ -214,11 +217,11 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
               setPassword('');
             }}
           >
-            取消重置
+            {t('admin.users.cancelReset')}
           </button>
         </form>
       )}
-      <p className="muted">共 {users.length} 个账号</p>
+      <p className="muted">{t('admin.users.count', { count: users.length })}</p>
       <ul className="user-manager-list">
         {users
           .filter((user) => (user.username + ' ' + user.displayName).toLowerCase().includes(query.toLowerCase()))
@@ -229,22 +232,30 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
                 <span className="muted">
                   {' '}
                   @{user.username}
-                  {user.id === self ? ' · 当前账号' : ''}
+                  {user.id === self ? t('admin.users.self') : ''}
                 </span>
               </div>
               <p>
-                {user.role === 'admin' ? '管理员' : '普通用户'} · {user.disabled ? '已停用' : '正常'}
+                {t('admin.users.statusLine', {
+                  role: t(user.role === 'admin' ? 'admin.users.roleAdmin' : 'admin.users.roleMember'),
+                  status: t(user.disabled ? 'admin.users.disabled' : 'admin.users.active'),
+                })}
               </p>
               <p>
-                影音：{user.mediaEnabled === false ? '未启用' : '已启用'}
-                {!globalMedia ? '（全站已关闭）' : ''}
+                {t('admin.users.media', {
+                  state: t(user.mediaEnabled === false ? 'admin.users.mediaOff' : 'admin.users.mediaOn'),
+                })}
+                {!globalMedia ? t('admin.users.mediaGlobalOff') : ''}
               </p>
               <button
                 className="button"
                 disabled={busy}
                 onClick={() =>
                   confirm({
-                    text: `${user.mediaEnabled === false ? '允许' : '禁止'} ${user.username} 使用影音？${user.mediaEnabled === false ? '原有媒体库权限仍然有效。' : '播放将停止，影音数据保留，阅读不受影响。'}`,
+                    text: t(
+                      user.mediaEnabled === false ? 'admin.users.allowMediaConfirm' : 'admin.users.denyMediaConfirm',
+                      { username: user.username },
+                    ),
                     run: async () => {
                       await api.adminUpdateUser(user.id, { mediaEnabled: user.mediaEnabled === false });
                       onSaved?.();
@@ -252,7 +263,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
                   })
                 }
               >
-                {user.mediaEnabled === false ? '启用影音' : '关闭影音'}
+                {t(user.mediaEnabled === false ? 'admin.users.enableMedia' : 'admin.users.disableMedia')}
               </button>
               {user.id !== self && (
                 <div className="user-manager-actions">
@@ -261,24 +272,28 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
                     disabled={busy}
                     onClick={() =>
                       confirm({
-                        text: `确定${user.disabled ? '启用' : '停用'} ${user.username}？${user.disabled ? '' : '旧会话将立即失效。'}`,
+                        text: t(user.disabled ? 'admin.users.enableConfirm' : 'admin.users.disableConfirm', {
+                          username: user.username,
+                        }),
                         run: () => api.adminUpdateUser(user.id, { disabled: !user.disabled }),
                       })
                     }
                   >
-                    {user.disabled ? '启用' : '停用'}
+                    {t(user.disabled ? 'admin.users.enable' : 'admin.users.disable')}
                   </button>
                   <button
                     className="button"
                     disabled={busy}
                     onClick={() =>
                       confirm({
-                        text: `将 ${user.username} ${user.role === 'admin' ? '改为普通用户' : '设为管理员（可管理全部用户及实例设置）'}？`,
+                        text: t(user.role === 'admin' ? 'admin.users.demoteConfirm' : 'admin.users.promoteConfirm', {
+                          username: user.username,
+                        }),
                         run: () => api.adminUpdateUser(user.id, { role: user.role === 'admin' ? 'member' : 'admin' }),
                       })
                     }
                   >
-                    {user.role === 'admin' ? '移除管理员' : '设为管理员'}
+                    {t(user.role === 'admin' ? 'admin.users.removeAdmin' : 'admin.users.makeAdmin')}
                   </button>
                   <button
                     className="button"
@@ -289,7 +304,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
                       setPassword('');
                     }}
                   >
-                    重置密码
+                    {t('admin.users.resetPassword')}
                   </button>
                 </div>
               )}
@@ -301,6 +316,7 @@ export function UserManagement({ api, onSaved }: { api: ReaderApi; onSaved?: () 
 }
 
 export function RegistrationManagement({ api }: { api: ReaderApi }) {
+  const { t } = useI18n();
   const {
     data: settings,
     busy,
@@ -318,42 +334,50 @@ export function RegistrationManagement({ api }: { api: ReaderApi }) {
       {settings && (
         <>
           <label className="user-manager-mode">
-            注册方式
+            {t('admin.registration.mode')}
             <Select
-              aria-label="注册方式"
+              aria-label={t('admin.registration.mode')}
               value={settings.mode}
               disabled={busy}
               onChange={(e) => {
                 const mode = e.currentTarget.value as RegistrationSettings['mode'];
                 confirm({
-                  text: `将注册方式修改为${mode === 'closed' ? '关闭注册' : mode === 'open' ? '开放注册（任何访问者都可创建账号）' : '仅邀请码注册'}？`,
+                  text: t('admin.registration.confirm', {
+                    mode: t(
+                      mode === 'closed'
+                        ? 'admin.registration.closedDetail'
+                        : mode === 'open'
+                          ? 'admin.registration.openDetail'
+                          : 'admin.registration.inviteDetail',
+                    ),
+                  }),
                   run: () => api.setRegistrationMode(mode),
                 });
               }}
             >
-              <option value="closed">关闭注册</option>
-              <option value="open">开放注册</option>
-              <option value="invite">仅邀请码注册</option>
+              <option value="closed">{t('admin.registration.closed')}</option>
+              <option value="open">{t('admin.registration.open')}</option>
+              <option value="invite">{t('admin.registration.invite')}</option>
             </Select>
           </label>
-          <p className="muted">关闭注册时仍可由管理员创建账号。设置立即生效并在重启后保留。</p>
+          <p className="muted">{t('admin.registration.note')}</p>
           <details>
-            <summary>创建邀请码</summary>
+            <summary>{t('admin.registration.createInvite')}</summary>
             <form
               className="user-manager-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void work(async () => {
                   setCode((await api.createInvite({ label, maxUses, days })).code);
-                }, '邀请码已创建');
+                }, t('admin.registration.inviteCreated'));
               }}
             >
               <label>
-                备注
+                {t('admin.registration.label')}
                 <input maxLength={80} value={label} onInput={(e) => setLabel(e.currentTarget.value)} />
               </label>
               <label>
-                可用次数
+                {t('admin.registration.maxUses')}
                 <input
                   type="number"
                   required
@@ -364,7 +388,7 @@ export function RegistrationManagement({ api }: { api: ReaderApi }) {
                 />
               </label>
               <label>
-                有效天数
+                {t('admin.registration.days')}
                 <input
                   type="number"
                   required
@@ -375,40 +399,50 @@ export function RegistrationManagement({ api }: { api: ReaderApi }) {
                 />
               </label>
               <button className="button primary" disabled={busy}>
-                生成邀请码
+                {t('admin.registration.generate')}
               </button>
             </form>
           </details>
           {code && (
             <label className="user-manager-mode">
-              新邀请码（仅本次显示，请复制保存）
-              <input aria-label="新邀请码" readOnly value={code} onFocus={(e) => e.currentTarget.select()} />
+              {t('admin.registration.newCode')}
+              <input
+                aria-label={t('admin.registration.newCodeLabel')}
+                readOnly
+                value={code}
+                onFocus={(e) => e.currentTarget.select()}
+              />
             </label>
           )}
           <ul className="user-manager-list">
             {settings.invites.map((invite) => (
               <li key={invite.id}>
-                <strong>{invite.label || '未备注邀请码'}</strong>
+                <strong>{invite.label || t('admin.registration.unnamed')}</strong>
                 <p>
-                  已用 {invite.usedCount} / {invite.maxUses} 次 ·{' '}
-                  {invite.disabled
-                    ? '已停用'
-                    : invite.expiresAt <= Date.now()
-                      ? '已过期'
-                      : invite.usedCount >= invite.maxUses
-                        ? '已用完'
-                        : '可用'}
+                  {t('admin.registration.usage', {
+                    used: invite.usedCount,
+                    max: invite.maxUses,
+                    state: t(
+                      invite.disabled
+                        ? 'admin.registration.state.disabled'
+                        : invite.expiresAt <= Date.now()
+                          ? 'admin.registration.state.expired'
+                          : invite.usedCount >= invite.maxUses
+                            ? 'admin.registration.state.exhausted'
+                            : 'admin.registration.state.available',
+                    ),
+                  })}
                 </p>
-                <p className="muted">有效至 {new Date(invite.expiresAt).toLocaleString()}</p>
+                <p className="muted">{t('admin.registration.expires', { time: formatDateTime(invite.expiresAt) })}</p>
                 {!invite.disabled && (
                   <button
                     className="button"
                     disabled={busy}
                     onClick={() =>
-                      confirm({ text: '停用此邀请码？已注册账号不受影响。', run: () => api.disableInvite(invite.id) })
+                      confirm({ text: t('admin.registration.disableConfirm'), run: () => api.disableInvite(invite.id) })
                     }
                   >
-                    停用邀请码
+                    {t('admin.registration.disable')}
                   </button>
                 )}
               </li>

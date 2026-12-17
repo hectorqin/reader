@@ -8,20 +8,22 @@ import { ActionMenu } from '../../../ui/action-menu.tsx';
 import { ConfirmSheet, Sheet } from '../../../ui/sheet.tsx';
 import { Button, Callout, Segmented, SwitchRow } from '../../../ui/toolkit.tsx';
 import { notify } from '../../../ui/notifications.ts';
+import { formatApiError, t, useI18n } from '../../../shared/i18n/index.ts';
 import '../styles/plugins.css';
 
 function message(reason: unknown, fallback: string): string {
-  return reason instanceof Error && reason.message ? reason.message : fallback;
+  return reason instanceof Error && reason.message ? formatApiError(reason) : fallback;
 }
 
 function status(plugin: SourcePlugin): { label: string; tone?: 'on' | 'error' } {
-  if (plugin.error) return { label: '加载失败', tone: 'error' };
-  if (!plugin.enabled) return { label: '已停用' };
-  return { label: '已启用', tone: 'on' };
+  if (plugin.error) return { label: t('sources.plugins.status.failed'), tone: 'error' };
+  if (!plugin.enabled) return { label: t('sources.plugins.status.disabled') };
+  return { label: t('sources.plugins.status.enabled'), tone: 'on' };
 }
 
 /** 插件管理 tab of the sources hub, laid out like 书源管理: the installed plugins, and a sheet to install another. Admin only. */
 export function PluginManager() {
+  const { t } = useI18n();
   const plugins = usePlugins();
   const mutations = useSourceMutations();
   const [installing, setInstalling] = useState(false);
@@ -31,18 +33,22 @@ export function PluginManager() {
     mutations.enablePlugin.mutate(
       { id: plugin.pluginId, enabled: !plugin.enabled },
       {
-        onError: (reason) => notify(message(reason, plugin.enabled ? '停用失败' : '启用失败'), { kind: 'error' }),
+        onError: (reason) =>
+          notify(
+            message(reason, plugin.enabled ? t('sources.plugins.disableFailed') : t('sources.plugins.enableFailed')),
+            { kind: 'error' },
+          ),
       },
     );
   const uninstall = (plugin: SourcePlugin) =>
     mutations.uninstallPlugin.mutate(plugin.pluginId, {
       onSuccess: () => {
         setRemoving(null);
-        notify(`已卸载 ${plugin.name || plugin.pluginId}`, { kind: 'success' });
+        notify(t('sources.plugins.uninstalled', { name: plugin.name || plugin.pluginId }), { kind: 'success' });
       },
       onError: (reason) => {
         setRemoving(null);
-        notify(message(reason, '卸载失败'), { kind: 'error' });
+        notify(message(reason, t('sources.plugins.uninstallFailed')), { kind: 'error' });
       },
     });
 
@@ -50,20 +56,20 @@ export function PluginManager() {
     <section className="sources-card sources-list plugin-manager">
       <div className="sources-list-heading">
         <h2>
-          已安装插件 <span className="source-count">{list.length}</span>
+          {t('sources.plugins.installedHeading')} <span className="source-count">{list.length}</span>
         </h2>
         <button className="button source-add" type="button" onClick={() => setInstalling(true)}>
           <Icon name="upload" size={16} />
-          安装插件
+          {t('sources.plugins.install')}
         </button>
       </div>
-      {plugins.isPending && <FloatingNotice message="正在加载插件列表…" busy />}
+      {plugins.isPending && <FloatingNotice message={t('sources.plugins.loading')} busy />}
       {plugins.error && (
         <Callout
           tone="error"
-          title="读取失败"
+          title={t('sources.plugins.loadFailed')}
           action={{
-            label: '重试',
+            label: t('common.action.retry'),
             onClick: () => {
               void plugins.refetch();
             },
@@ -72,7 +78,7 @@ export function PluginManager() {
           {describeError(plugins.error)}
         </Callout>
       )}
-      {plugins.data && !list.length && <p className="muted">还没有安装插件。插件可以接入新的书源类型。</p>}
+      {plugins.data && !list.length && <p className="muted">{t('sources.plugins.empty')}</p>}
       {list.map((plugin) => {
         const state = status(plugin);
         const name = plugin.name || plugin.pluginId;
@@ -82,10 +88,13 @@ export function PluginManager() {
               <div className="source-entry-info">
                 <strong>
                   {name}
-                  {plugin.builtin && <span className="source-default-badge">内置</span>}
+                  {plugin.builtin && <span className="source-default-badge">{t('sources.plugins.builtin')}</span>}
                 </strong>
                 <small>
-                  {[plugin.version ? `v${plugin.version}` : '未知版本', plugin.name ? plugin.pluginId : '']
+                  {[
+                    plugin.version ? `v${plugin.version}` : t('sources.plugins.unknownVersion'),
+                    plugin.name ? plugin.pluginId : '',
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </small>
@@ -103,15 +112,15 @@ export function PluginManager() {
               {!plugin.builtin && (
                 <div className="source-entry-actions">
                   <ActionMenu
-                    label={`${name} 的操作`}
+                    label={t('sources.plugins.actions', { name })}
                     items={[
                       {
-                        label: plugin.enabled ? '停用' : '启用',
+                        label: plugin.enabled ? t('sources.plugins.disable') : t('sources.plugins.enable'),
                         disabled: mutations.enablePlugin.isPending,
                         onSelect: () => toggle(plugin),
                       },
                       {
-                        label: '卸载…',
+                        label: t('sources.plugins.uninstallMenu'),
                         danger: true,
                         disabled: mutations.uninstallPlugin.isPending,
                         onSelect: () => setRemoving(plugin),
@@ -128,10 +137,10 @@ export function PluginManager() {
       {removing && (
         <ConfirmSheet
           danger
-          title="卸载插件？"
-          confirmText="卸载"
+          title={t('sources.plugins.uninstallTitle')}
+          confirmText={t('sources.plugins.uninstall')}
           busy={mutations.uninstallPlugin.isPending}
-          text={`卸载「${removing.name || removing.pluginId}」后，使用它的书源将无法再搜索和更新`}
+          text={t('sources.plugins.uninstallText', { name: removing.name || removing.pluginId })}
           onCancel={() => setRemoving(null)}
           onConfirm={() => uninstall(removing)}
         />
@@ -141,6 +150,7 @@ export function PluginManager() {
 }
 
 function InstallPluginSheet({ onClose }: { onClose(): void }) {
+  const { t } = useI18n();
   const mutations = useSourceMutations();
   const [mode, setMode] = useState<'npm' | 'file'>('npm');
   const [packageName, setPackageName] = useState('');
@@ -157,24 +167,27 @@ function InstallPluginSheet({ onClose }: { onClose(): void }) {
         mode === 'file' && file
           ? await mutations.uploadPlugin.mutateAsync(file)
           : await mutations.installPlugin.mutateAsync(packageName.trim());
-      notify(`已安装 ${plugin?.name || plugin?.pluginId || '插件'}`, { kind: 'success' });
+      notify(
+        t('sources.plugins.installed', { name: plugin?.name || plugin?.pluginId || t('sources.plugins.fallbackName') }),
+        { kind: 'success' },
+      );
       onClose();
     } catch (reason) {
-      setError(message(reason, '插件安装失败'));
+      setError(message(reason, t('sources.plugins.installFailed')));
     }
   };
   return (
     <Sheet
-      title="安装插件"
+      title={t('sources.plugins.install')}
       busy={busy}
       onClose={onClose}
       footer={
         <>
           <Button disabled={busy} onClick={onClose}>
-            取消
+            {t('common.action.cancel')}
           </Button>
           <Button className="primary" type="submit" form="plugin-install-form" disabled={busy || !ready}>
-            {busy ? '安装中…' : '安装并启用'}
+            {busy ? t('sources.plugins.installing') : t('sources.plugins.installAndEnable')}
           </Button>
         </>
       }
@@ -188,34 +201,34 @@ function InstallPluginSheet({ onClose }: { onClose(): void }) {
         }}
       >
         <Segmented
-          label="安装方式"
+          label={t('sources.plugins.mode')}
           value={mode}
           onChange={(value) => {
             setMode(value);
             setError('');
           }}
           options={[
-            { value: 'npm', label: 'npm 包' },
-            { value: 'file', label: '本地文件' },
+            { value: 'npm', label: t('sources.plugins.mode.npm') },
+            { value: 'file', label: t('sources.plugins.mode.file') },
           ]}
         />
         {mode === 'npm' ? (
           <label className="sheet-field">
-            npm 包名
+            {t('sources.plugins.npmName')}
             <input
               type="text"
-              placeholder="例如 reader-source-example"
+              placeholder={t('sources.plugins.npmPlaceholder')}
               autoComplete="off"
               spellCheck={false}
               value={packageName}
               disabled={busy}
               onChange={(event) => setPackageName(event.currentTarget.value)}
             />
-            <small>服务端需要能访问 npm 仓库</small>
+            <small>{t('sources.plugins.npmHint')}</small>
           </label>
         ) : (
           <label className="sheet-field">
-            插件包（.tgz）
+            {t('sources.plugins.package')}
             <input
               type="file"
               accept=".tgz,application/gzip,application/x-gzip"
@@ -225,8 +238,8 @@ function InstallPluginSheet({ onClose }: { onClose(): void }) {
           </label>
         )}
         <SwitchRow
-          label="我信任这个插件"
-          hint="插件以服务端权限运行，只安装来源可靠的插件"
+          label={t('sources.plugins.trust')}
+          hint={t('sources.plugins.trustHint')}
           checked={trusted}
           onChange={setTrusted}
         />

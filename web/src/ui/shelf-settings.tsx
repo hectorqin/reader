@@ -23,14 +23,22 @@
  */
 
 import type { AppSettings } from '../store/settings.ts';
+import { t, useI18n } from '../shared/i18n/index.ts';
 import { Button, SectionTitle, Segmented, SwitchRow } from './toolkit.tsx';
 import { Sheet } from './sheet.tsx';
 import type { JSX } from 'react';
 
-export const DENSITY_LABELS: Record<AppSettings['shelfDensity'], string> = {
-  compact: '紧凑',
-  cozy: '适中',
-  comfortable: '宽松',
+/** Read through getters, so each use is worded in the current language. */
+export const DENSITY_LABELS: Readonly<Record<AppSettings['shelfDensity'], string>> = {
+  get compact() {
+    return t('shelf.density.compact');
+  },
+  get cozy() {
+    return t('shelf.density.standard');
+  },
+  get comfortable() {
+    return t('shelf.density.comfortable');
+  },
 };
 
 /**
@@ -41,12 +49,15 @@ export const DENSITY_LABELS: Record<AppSettings['shelfDensity'], string> = {
  * and not the other is a setting the reader can store but never select. The order
  * is the shelf's, so the two controls read the same way round.
  */
-export const SHELF_SORTS: Array<{ value: AppSettings['shelfSort']; label: string }> = [
-  { value: 'recent', label: '最近阅读' },
-  { value: 'added', label: '最近入库' },
-  { value: 'title', label: '书名' },
-  { value: 'author', label: '作者' },
-];
+export const SHELF_SORTS: ReadonlyArray<{ readonly value: AppSettings['shelfSort']; readonly label: string }> = (
+  ['recent', 'added', 'title', 'author'] as const
+).map((value) => ({
+  value,
+  // A getter, so a switch of language re-words the list without rebuilding it.
+  get label() {
+    return t(`shelf.sort.${value}`);
+  },
+}));
 
 export interface ShelfSettingsOptions {
   settings: AppSettings;
@@ -64,11 +75,12 @@ export function ShelfSettingsFields({
   settings,
   onPatch,
 }: Pick<ShelfSettingsOptions, 'settings' | 'onPatch'>): JSX.Element {
+  const { t } = useI18n();
   return (
     <>
-      <SectionTitle>封面大小</SectionTitle>
+      <SectionTitle>{t('shelf.settings.coverSize')}</SectionTitle>
       <Segmented
-        label="封面大小"
+        label={t('shelf.settings.coverSize')}
         options={[
           { value: 'compact', label: DENSITY_LABELS.compact },
           { value: 'cozy', label: DENSITY_LABELS.cozy },
@@ -78,25 +90,25 @@ export function ShelfSettingsFields({
         onChange={(value) => onPatch({ shelfDensity: value })}
       />
 
-      <SectionTitle>显示</SectionTitle>
+      <SectionTitle>{t('shelf.settings.display')}</SectionTitle>
       <SwitchRow
-        label="显示作者"
-        hint="关闭后每本书只显示书名，封面可以更小"
+        label={t('shelf.settings.showAuthor')}
+        hint={t('shelf.settings.showAuthorHint')}
         checked={settings.shelfShowAuthor}
         onChange={(checked) => onPatch({ shelfShowAuthor: checked })}
       />
       <SwitchRow
-        label="显示阅读进度"
-        hint="在封面底部画一条进度条"
+        label={t('shelf.settings.showProgress')}
+        hint={t('shelf.settings.showProgressHint')}
         checked={settings.shelfShowProgress}
         onChange={(checked) => onPatch({ shelfShowProgress: checked })}
       />
 
-      <SectionTitle>默认排序</SectionTitle>
-      <div className="notice">书架上的排序按钮会记住最后一次选择，这里设置的是首次打开时的默认值</div>
+      <SectionTitle>{t('shelf.settings.defaultSort')}</SectionTitle>
+      <div className="notice">{t('shelf.settings.sortNote')}</div>
       <Segmented
-        label="默认排序"
-        options={SHELF_SORTS}
+        label={t('shelf.settings.defaultSort')}
+        options={SHELF_SORTS.map(({ value, label }) => ({ value, label }))}
         value={settings.shelfSort}
         onChange={(value) => onPatch({ shelfSort: value })}
       />
@@ -110,12 +122,13 @@ export function ShelfSettingsSheet({
   onClose,
   onOpenExternalReader,
 }: ShelfSettingsOptions): JSX.Element {
+  const { t } = useI18n();
   return (
-    <Sheet className="shelf-settings" title="书架设置" onClose={onClose}>
+    <Sheet className="shelf-settings" title={t('shelf.settings.title')} onClose={onClose}>
       <ShelfSettingsFields settings={settings} onPatch={onPatch} />
-      <SectionTitle>外部阅读器</SectionTitle>
-      <div className="notice">通过 OPDS，让其他阅读器只读访问你的书架</div>
-      <Button onClick={onOpenExternalReader}>连接外部阅读器</Button>
+      <SectionTitle>{t('shelf.settings.externalReader')}</SectionTitle>
+      <div className="notice">{t('settings.opds.hint')}</div>
+      <Button onClick={onOpenExternalReader}>{t('settings.opds.title')}</Button>
     </Sheet>
   );
 }

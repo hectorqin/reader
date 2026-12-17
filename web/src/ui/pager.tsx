@@ -39,6 +39,7 @@
  * thumb on the way to page two.
  */
 
+import { useI18n } from '../shared/i18n/index.ts';
 import { Icon } from './toolkit.tsx';
 import type { JSX } from 'react';
 
@@ -50,11 +51,12 @@ export interface PagerProps {
   onGo(page: number): void;
   /** Which list this pages. `shelf` and `manager` are the two the stylesheet knows. */
   className: 'shelf-pager' | 'manager-pager';
-  /** Accessible name, e.g. 翻页. */
+  /** Accessible name; defaults to the shared pager name. */
   label?: string;
 }
 
 export function Pager({ page, pageCount, busy, onGo, className, label }: PagerProps): JSX.Element {
+  const { t } = useI18n();
   const numbers: Array<number | 'gap'> = [];
   const push = (value: number | 'gap'): void => {
     if (numbers.at(-1) !== value) numbers.push(value);
@@ -66,11 +68,11 @@ export function Pager({ page, pageCount, busy, onGo, className, label }: PagerPr
     else push('gap');
   }
   return (
-    <nav className={className} aria-label={label ?? '翻页'}>
+    <nav className={className} aria-label={label ?? t('common.pager.label')}>
       <button
         type="button"
         className="pager-step"
-        aria-label="上一页"
+        aria-label={t('common.pager.previous')}
         disabled={busy || page <= 1}
         onClick={() => onGo(page - 1)}
       >
@@ -86,7 +88,7 @@ export function Pager({ page, pageCount, busy, onGo, className, label }: PagerPr
             type="button"
             key={value}
             className="pager-page"
-            aria-label={`第 ${value} 页`}
+            aria-label={t('common.pager.page', { page: value })}
             aria-current={value === page ? 'page' : undefined}
             disabled={busy}
             onClick={() => onGo(value)}
@@ -98,7 +100,7 @@ export function Pager({ page, pageCount, busy, onGo, className, label }: PagerPr
       <button
         type="button"
         className="pager-step"
-        aria-label="下一页"
+        aria-label={t('common.pager.next')}
         disabled={busy || page >= pageCount}
         onClick={() => onGo(page + 1)}
       >

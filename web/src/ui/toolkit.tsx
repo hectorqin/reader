@@ -14,6 +14,7 @@ import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent } from 'react'
  * a callback as props, so the rendered state cannot drift from the stored state.
  */
 
+import { useI18n } from '../shared/i18n/index.ts';
 import { Icon, type IconName } from './icon.tsx';
 import { type ReactNode, type JSX, useId } from 'react';
 
@@ -184,6 +185,7 @@ export interface CalloutProps {
  * `FloatingNotice` (docs/ui.md §3.6), which does not move the page.
  */
 export function Callout({ children, tone = 'info', title, action, onDismiss, className }: CalloutProps): JSX.Element {
+  const { t } = useI18n();
   const classes = ['notice', 'callout', `is-${tone}`, className].filter(Boolean).join(' ');
   return (
     <div className={classes} role={tone === 'error' ? 'alert' : 'status'}>
@@ -192,7 +194,7 @@ export function Callout({ children, tone = 'info', title, action, onDismiss, cla
         <span>{children}</span>
       </div>
       {action ? <Button onClick={action.onClick}>{action.label}</Button> : null}
-      {onDismiss ? <IconButton icon="close" label="关闭提示" onClick={onDismiss} /> : null}
+      {onDismiss ? <IconButton icon="close" label={t('common.notice.dismiss')} onClick={onDismiss} /> : null}
     </div>
   );
 }

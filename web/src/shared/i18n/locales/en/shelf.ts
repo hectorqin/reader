@@ -60,4 +60,15 @@ export const shelf = {
   'shelf.sort.added': 'Added',
   'shelf.sort.title': 'Title',
   'shelf.sort.author': 'Author',
+  'shelf.settings.title': 'Shelf settings',
+  'shelf.settings.coverSize': 'Cover size',
+  'shelf.settings.display': 'Display',
+  'shelf.settings.showAuthor': 'Show author',
+  'shelf.settings.showAuthorHint': 'When off, each book shows only its title, so covers can be smaller',
+  'shelf.settings.showProgress': 'Show reading progress',
+  'shelf.settings.showProgressHint': 'Draw a progress bar along the bottom of each cover',
+  'shelf.settings.defaultSort': 'Default sort',
+  'shelf.settings.sortNote':
+    'The sort buttons on the shelf remember your last choice; this sets the default for the first visit',
+  'shelf.settings.externalReader': 'External readers',
 } satisfies DomainMessages<'shelf'>;

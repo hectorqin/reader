@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { formatApiError, useI18n } from '../shared/i18n/index.ts';
 import { FloatingNotice } from './floating-notice.tsx';
 import { Callout } from './toolkit.tsx';
 import { Select as ThemedSelect } from './select.tsx';
@@ -44,6 +45,7 @@ export function BusinessSettings({
   showMedia?: boolean;
   modulesStatus?: ReactNode;
 }) {
+  const { t } = useI18n();
   const Select = selectControl ?? ThemedSelect;
   const [groups, setGroups] = useState<SettingsView[]>([]),
     [selected, setSelected] = useState(group || 'tts');
@@ -70,7 +72,8 @@ export function BusinessSettings({
         if (!controller.signal.aborted) setGroups(result.groups);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : '读取配置失败');
+        if (!controller.signal.aborted)
+          setError(error instanceof Error ? formatApiError(error) : t('admin.business.loadFailed'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
@@ -109,7 +112,7 @@ export function BusinessSettings({
     try {
       await action();
     } catch (error) {
-      setError(error instanceof Error ? error.message : '操作失败');
+      setError(formatApiError(error));
     } finally {
       setBusy(false);
     }
@@ -122,17 +125,22 @@ export function BusinessSettings({
         revision: current.revision,
       });
       setGroups((items) => items.map((item) => (item.group === selected ? result : item)));
-      setMessage('配置已保存');
+      setMessage(t('admin.business.saved'));
       onSaved?.();
     });
   return (
-    <section className="business-settings" aria-label={current?.label || '业务配置'}>
-      <FloatingNotice message={busy ? '正在处理…' : error || message} busy={busy} error={!!error} kind="success" />
+    <section className="business-settings" aria-label={current?.label || t('admin.business.label')}>
+      <FloatingNotice
+        message={busy ? t('common.state.processing') : error || message}
+        busy={busy}
+        error={!!error}
+        kind="success"
+      />
       {!group && visibleGroups.length > 0 && (
         <label className="user-manager-mode">
-          配置分类
+          {t('admin.business.category')}
           <Select
-            aria-label="配置分类"
+            aria-label={t('admin.business.category')}
             value={selected}
             disabled={busy}
             onChange={(event: ChangeEvent<HTMLSelectElement>) => setSelected(event.currentTarget.value)}
@@ -149,20 +157,16 @@ export function BusinessSettings({
       {!current && !busy && (
         <Callout
           tone={error ? 'error' : 'warning'}
-          title="没有读到可配置的项目"
-          action={{ label: '重新读取配置', onClick: () => setRetry((value) => value + 1) }}
+          title={t('admin.business.emptyTitle')}
+          action={{ label: t('admin.business.reloadConfig'), onClick: () => setRetry((value) => value + 1) }}
         >
-          {error ? '读取失败后这里是空的，可以重新读取。' : '服务器没有返回任何配置分类，可能是版本较旧或正在启动。'}
+          {t(error ? 'admin.business.emptyAfterError' : 'admin.business.emptyNoGroups')}
         </Callout>
       )}
       {current && (
         <>
           {selected === 'modules' && modulesStatus}
-          <p className="muted">
-            {selected === 'modules'
-              ? '保存后立即生效，无需重启。关闭影音将停止播放及后台任务，保留全部影音数据。'
-              : '保存后生效，无需重启。进行中的任务保留原配置，新任务使用更新后的配置。'}
-          </p>
+          <p className="muted">{t(selected === 'modules' ? 'admin.business.modulesNote' : 'admin.business.note')}</p>
           <form
             className="user-manager-form"
             onSubmit={(event) => {
@@ -197,7 +201,7 @@ export function BusinessSettings({
                         setValues({ ...values, model: event.currentTarget.value })
                       }
                     >
-                      <option value="">请获取并选择模型</option>
+                      <option value="">{t('admin.business.pickModel')}</option>
                       {Array.from(new Set([String(values.model || ''), ...models]))
                         .filter(Boolean)
                         .map((model) => (
@@ -243,7 +247,9 @@ export function BusinessSettings({
                       maxLength={4096}
                       autoComplete={field.type === 'password' ? 'new-password' : 'off'}
                       placeholder={
-                        field.type === 'password' && current.secrets[field.key] ? '已保存，留空不修改' : undefined
+                        field.type === 'password' && current.secrets[field.key]
+                          ? t('admin.business.secretSaved')
+                          : undefined
                       }
                       onInput={(event) =>
                         setValues({
@@ -258,11 +264,13 @@ export function BusinessSettings({
                   {field.type === 'password' && (
                     <>
                       <small className="muted">
-                        {values[field.key] === ''
-                          ? '保存时将清除凭据'
-                          : current.secrets[field.key]
-                            ? '已有凭据，仅替换时填写'
-                            : '尚未配置凭据'}
+                        {t(
+                          values[field.key] === ''
+                            ? 'admin.business.secretWillClear'
+                            : current.secrets[field.key]
+                              ? 'admin.business.secretExists'
+                              : 'admin.business.secretMissing',
+                        )}
                       </small>
                       <button
                         className="button business-secret-clear"
@@ -270,7 +278,7 @@ export function BusinessSettings({
                         disabled={busy}
                         onClick={() => setValues({ ...values, [field.key]: '' })}
                       >
-                        清除{field.label}
+                        {t('admin.business.clearSecret', { label: field.label })}
                       </button>
                     </>
                   )}
@@ -285,7 +293,7 @@ export function BusinessSettings({
             )}
             <div className="user-manager-actions">
               <button className="button primary" disabled={busy}>
-                保存配置
+                {t('admin.business.save')}
               </button>
               {selected === 'ai' && api.businessAiModels && (
                 <button
@@ -299,11 +307,11 @@ export function BusinessSettings({
                         apiKey: String(values.apiKey || ''),
                       });
                       setModels(result);
-                      setMessage(`已获取 ${result.length} 个模型`);
+                      setMessage(t('admin.business.modelsFetched', { count: result.length }));
                     })
                   }
                 >
-                  获取模型
+                  {t('admin.business.fetchModels')}
                 </button>
               )}
               {['tmdb', 'musicbrainz', 'tts', 'webdav'].includes(selected) && (
@@ -318,23 +326,23 @@ export function BusinessSettings({
                         voices?: Array<{ id: string; name: string }>;
                       }>(selected + '/test', 'POST', { values });
                       setVoices(result.voices || []);
-                      setMessage(`连接成功，耗时 ${result.elapsedMs} 毫秒（尚未保存表单）`);
+                      setMessage(t('admin.business.testOk', { ms: result.elapsedMs }));
                     })
                   }
                 >
-                  {selected === 'tts' ? '检测连接并获取音色' : '测试连接'}
+                  {t(selected === 'tts' ? 'admin.business.testTts' : 'admin.business.test')}
                 </button>
               )}
               <button type="button" className="button" disabled={busy} onClick={() => setRetry((value) => value + 1)}>
-                重新加载
+                {t('common.action.reload')}
               </button>
             </div>
           </form>
           {confirmMedia && (
             <ConfirmSheet
               danger
-              title="关闭影音模块"
-              text="关闭后所有用户将进入纯阅读模式，正在播放、扫描和刮削的任务将停止。媒体库、收藏与播放记录会保留，书籍阅读和朗读不受影响。"
+              title={t('admin.business.mediaOffTitle')}
+              text={t('admin.business.mediaOffText')}
               onCancel={() => setConfirmMedia(false)}
               onConfirm={() => {
                 setConfirmMedia(false);
@@ -342,14 +350,16 @@ export function BusinessSettings({
               }}
             />
           )}
-          {selected === 'ai' && models.length > 0 && <p className="muted">可用模型：{models.join('、')}</p>}
+          {selected === 'ai' && models.length > 0 && (
+            <p className="muted">{t('admin.business.models', { models: models.join(t('common.listSeparator')) })}</p>
+          )}
           {selected === 'ai' && api.businessAiUsage && (
             <AiUsagePanel load={(days) => api.businessAiUsage!(days)} Select={Select} />
           )}
           {selected === 'tts' && (
             <div className="user-manager-form">
               <label>
-                试听音色
+                {t('admin.business.ttsVoice')}
                 <input
                   list="business-tts-voices"
                   value={voice}
@@ -369,55 +379,52 @@ export function BusinessSettings({
                 onClick={() =>
                   void work(async () => {
                     setAudio(URL.createObjectURL(await api.businessTtsPreview(values, voice)));
-                    setMessage('试听音频已就绪');
+                    setMessage(t('admin.business.ttsReady'));
                   })
                 }
               >
-                生成试听音频
+                {t('admin.business.ttsGenerate')}
               </button>
-              {audio && <audio controls src={audio} aria-label="HTTP 朗读试听" />}
+              {audio && <audio controls src={audio} aria-label={t('admin.business.ttsAudio')} />}
               <button className="button" disabled={busy} onClick={() => setClear(true)}>
-                清理音频缓存
+                {t('admin.business.ttsClear')}
               </button>
             </div>
           )}
           {clear && (
             <ConfirmSheet
               danger
-              text="清理服务器音频缓存？下次朗读将重新合成。"
+              text={t('admin.business.ttsClearConfirm')}
               onCancel={() => setClear(false)}
               onConfirm={() => {
                 setClear(false);
                 void work(async () => {
                   await api.businessSettingsRequest('tts/clear-cache', 'POST');
-                  setMessage('音频缓存已清理');
+                  setMessage(t('admin.business.ttsCleared'));
                 });
               }}
             />
           )}
           {selected === 'webdav' && (
             <details>
-              <summary>上传已验证的离线备份</summary>
-              <p>
-                先停服制作完整备份，再启动服务上传。这里不会在线复制运行中的数据库。目录须能从服务器内访问；上传使用已保存的
-                WebDAV 配置。
-              </p>
+              <summary>{t('admin.business.backup.summary')}</summary>
+              <p>{t('admin.business.backup.text')}</p>
               <form
                 className="user-manager-form"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void work(async () => {
                     await api.businessSettingsRequest('webdav/upload', 'POST', { directory, name });
-                    setMessage('备份已上传并验证');
+                    setMessage(t('admin.business.backup.uploaded'));
                   });
                 }}
               >
                 <label>
-                  服务器上的备份目录
+                  {t('admin.business.backup.directory')}
                   <input required value={directory} onInput={(event) => setDirectory(event.currentTarget.value)} />
                 </label>
                 <label>
-                  远端文件名（.zip）
+                  {t('admin.business.backup.name')}
                   <input
                     required
                     pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*\.zip"
@@ -426,7 +433,7 @@ export function BusinessSettings({
                   />
                 </label>
                 <button className="button" disabled={busy}>
-                  验证并上传备份
+                  {t('admin.business.backup.submit')}
                 </button>
               </form>
             </details>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ReaderApi } from '../api/client.ts';
 import type { McpCredential, McpScope } from '../api/sources.ts';
+import { formatApiError, formatDate, useI18n } from '../shared/i18n/index.ts';
 import { Button } from './toolkit.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
 import { Select } from './select.tsx';
@@ -10,6 +11,7 @@ import { Select } from './select.tsx';
  * Cursor, OpenClaw, etc.). Mirrors `OpdsAccess` under 我的 (/me/mcp).
  */
 export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut(): void }) {
+  const { t } = useI18n();
   const [items, setItems] = useState<McpCredential[]>([]);
   const [name, setName] = useState('');
   const [scope, setScope] = useState<McpScope>('read');
@@ -31,7 +33,7 @@ export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut():
     } catch (reason) {
       if (active.current) {
         if (reason instanceof ApiError && reason.isAuthFailure) onSignedOut();
-        else setError(reason instanceof Error ? reason.message : '操作失败');
+        else setError(formatApiError(reason));
       }
     } finally {
       running.current = false;
@@ -76,35 +78,39 @@ export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut():
         if (active.current) setCopied('');
       }, 2000);
     } catch {
-      setError('当前环境不支持一键复制，请手动选择复制');
+      setError(t('settings.mcp.copyFailed'));
     }
   };
 
   return (
     <div className="sheet-form opds-access">
-      <FloatingNotice message={busy ? '正在处理…' : copied ? `已复制${copied}` : error} busy={busy} error={!!error} />
-      <p className="sheet-text">
-        通过标准 MCP（Streamable HTTP）让 Claude、Cursor、OpenClaw 等 AI 助手直连当前账号的书架、章节正文与读书笔记。
-      </p>
+      <FloatingNotice
+        message={busy ? t('common.state.processing') : copied ? t('settings.mcp.copied', { label: copied }) : error}
+        busy={busy}
+        error={!!error}
+      />
+      <p className="sheet-text">{t('settings.mcp.intro')}</p>
       <label className="sheet-field">
-        MCP 端点地址
+        {t('settings.mcp.endpoint')}
         <input readOnly value={url} />
       </label>
-      <p className="sheet-text">凭据有效期一年，可随时撤销；建议优先使用只读权限，仅在需要 AI 写入笔记时开启读写。</p>
+      <p className="sheet-text">{t('settings.mcp.note')}</p>
       {created && (
         <div className="sheet-form" role="status">
-          <p className="sheet-text">Token 仅展示这一次，请先保存。关闭后无法重新查看。</p>
+          <p className="sheet-text">{t('settings.mcp.tokenOnce')}</p>
           <label className="sheet-field">
-            Bearer Token（{created.scope === 'write' ? '读写' : '只读'}）
+            {t('settings.mcp.token', {
+              scope: t(created.scope === 'write' ? 'settings.mcp.scopeWrite' : 'settings.mcp.scopeRead'),
+            })}
             <input readOnly value={created.token} autoComplete="off" />
           </label>
           <label className="sheet-field">
-            客户端配置示例（JSON）
+            {t('settings.mcp.snippet')}
             <textarea readOnly rows={8} value={snippet} />
           </label>
           <div>
-            <Button type="button" onClick={() => void copyText('配置 JSON', snippet)}>
-              复制配置 JSON
+            <Button type="button" onClick={() => void copyText(t('settings.mcp.snippetName'), snippet)}>
+              {t('settings.mcp.copySnippet')}
             </Button>
           </div>
         </div>
@@ -123,25 +129,25 @@ export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut():
         }}
       >
         <label className="sheet-field">
-          客户端名称
+          {t('settings.access.clientName')}
           <input
             required
             maxLength={80}
             value={name}
             disabled={busy}
             onInput={(event) => setName(event.currentTarget.value)}
-            placeholder="例如：Cursor / Claude Code"
+            placeholder={t('settings.mcp.clientPlaceholder')}
           />
         </label>
         <label className="sheet-field">
-          权限范围
+          {t('settings.mcp.scope')}
           <Select value={scope} disabled={busy} onChange={(event) => setScope(event.currentTarget.value as McpScope)}>
-            <option value="read">只读（检索书架、分片读正文、查笔记）</option>
-            <option value="write">读写（包含只读能力 + 允许写入读书笔记）</option>
+            <option value="read">{t('settings.mcp.scopeReadDetail')}</option>
+            <option value="write">{t('settings.mcp.scopeWriteDetail')}</option>
           </Select>
         </label>
         <Button type="submit" disabled={busy || !name.trim()}>
-          创建 MCP 凭据
+          {t('settings.mcp.create')}
         </Button>
       </form>
       {items.map((item) => (
@@ -149,7 +155,10 @@ export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut():
           <div>
             <strong>{item.name}</strong>
             <small>
-              {item.scope === 'write' ? '读写' : '只读'} · 到期：{new Date(item.expiresAt).toLocaleDateString()}
+              {t('settings.mcp.itemMeta', {
+                scope: t(item.scope === 'write' ? 'settings.mcp.scopeWrite' : 'settings.mcp.scopeRead'),
+                date: formatDate(item.expiresAt),
+              })}
             </small>
           </div>
           <Button
@@ -163,7 +172,7 @@ export function McpAccess({ api, onSignedOut }: { api: ReaderApi; onSignedOut():
               })
             }
           >
-            撤销 {item.name}
+            {t('settings.access.revoke', { name: item.name })}
           </Button>
         </article>
       ))}

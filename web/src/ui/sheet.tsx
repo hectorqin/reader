@@ -28,6 +28,7 @@
  */
 
 import { type JSX, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { useI18n } from '../shared/i18n/index.ts';
 import { Button, IconButton } from './toolkit.tsx';
 import { placeNotifications } from './notifications.ts';
 import { startSheetDrag } from './sheet-drag.ts';
@@ -68,6 +69,7 @@ export function Sheet({
   initialFocus,
   role = 'dialog',
 }: SheetProps): JSX.Element {
+  const { t } = useI18n();
   const host =
     typeof window !== 'undefined'
       ? window.ReaderAndroid
@@ -179,7 +181,13 @@ export function Sheet({
         <h2>{title}</h2>
         {subtitle ? <span className="sheet-subtitle">{subtitle}</span> : null}
         {actions}
-        <IconButton className="sheet-close" icon="close" label="关闭" disabled={busy} onClick={requestClose} />
+        <IconButton
+          className="sheet-close"
+          icon="close"
+          label={t('common.action.close')}
+          disabled={busy}
+          onClick={requestClose}
+        />
       </header>
       <div className="sheet-body">{children}</div>
       {footer ? <footer className="sheet-footer">{footer}</footer> : null}
@@ -292,18 +300,19 @@ export interface ConfirmSheetProps {
  * Focus starts on 取消, so an Enter pressed out of habit does not delete anything.
  */
 export function ConfirmSheet({
-  title = '确认操作',
+  title,
   text,
-  confirmText = '确认',
-  cancelText = '取消',
+  confirmText,
+  cancelText,
   danger = false,
   busy = false,
   onConfirm,
   onCancel,
 }: ConfirmSheetProps): JSX.Element {
+  const { t } = useI18n();
   return (
     <Sheet
-      title={title}
+      title={title ?? t('common.confirm.title')}
       size="compact"
       role="alertdialog"
       busy={busy}
@@ -312,10 +321,10 @@ export function ConfirmSheet({
       footer={
         <>
           <Button className="sheet-cancel" disabled={busy} onClick={onCancel}>
-            {cancelText}
+            {cancelText ?? t('common.action.cancel')}
           </Button>
           <Button className={danger ? 'primary danger' : 'primary'} disabled={busy} onClick={onConfirm}>
-            {confirmText}
+            {confirmText ?? t('common.confirm.ok')}
           </Button>
         </>
       }
