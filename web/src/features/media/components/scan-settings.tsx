@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MediaApi } from '../api/media-api.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 interface SettingsView {
   group: string;
@@ -16,9 +17,10 @@ export const scanSettingKeys = ['mediaAutoScan', 'mediaScrape', 'mediaEmbedded',
  * a switch saves on its own, with the settings revision guarding concurrent edits.
  */
 export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettingsRequest'> }) {
+  const { t } = useI18n();
   const [view, setView] = useState<SettingsView | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState(''),
+  const [error, setError] = useState<{ cause: unknown } | null>(null),
     [busy, setBusy] = useState(false),
     [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -44,7 +46,7 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
   async function toggle(key: string) {
     if (!view || busy) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       setView(
         await api.businessSettingsRequest<SettingsView>('scanning', 'PATCH', {
@@ -53,23 +55,28 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
         }),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '设置保存失败');
+      setError({ cause });
     } finally {
       setBusy(false);
     }
   }
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.scanSettings.saveFailed');
   return (
-    <aside className="media-scan-settings" aria-label="扫描与元数据">
-      <h2>扫描与元数据</h2>
+    <aside className="media-scan-settings" aria-label={t('mediaAdmin.scanSettings.title')}>
+      <h2>{t('mediaAdmin.scanSettings.title')}</h2>
       {status === 'loading' && (
         <p className="media-scan-settings-note" role="status">
-          正在读取设置…
+          {t('mediaAdmin.scanSettings.loading')}
         </p>
       )}
       {status === 'error' && (
         <div className="media-error" role="alert">
-          <p>扫描设置读取失败。</p>
-          <button onClick={() => setRetry((value) => value + 1)}>重试</button>
+          <p>{t('mediaAdmin.scanSettings.loadFailed')}</p>
+          <button onClick={() => setRetry((value) => value + 1)}>{t('common.action.retry')}</button>
         </div>
       )}
       {view && (
@@ -95,12 +102,12 @@ export function MediaScanSettings({ api }: { api: Pick<MediaApi, 'businessSettin
           })}
         </div>
       )}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
-      <p className="media-scan-settings-note">元数据优先使用本地 NFO 与内嵌标签，缺失时再联网刮削。</p>
+      <p className="media-scan-settings-note">{t('mediaAdmin.scanSettings.note')}</p>
     </aside>
   );
 }

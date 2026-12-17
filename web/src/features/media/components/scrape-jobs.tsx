@@ -4,6 +4,7 @@ import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { MediaSelect } from './select.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { Item, Library, MediaApi, MediaChannel } from '../api/media-api.ts';
+import { formatApiError, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 interface Job {
   id: string;
   provider: string;
@@ -22,33 +23,33 @@ interface Provider {
   configured: boolean;
   kinds: string[];
 }
-const names: Record<string, string> = {
-  movie: '电影',
-  series: '剧集',
-  season: '季',
-  episode: '集',
-  album: '专辑',
-  artist: '歌手',
-  track: '曲目',
-  audiobook: '有声书',
-  pending: '等待',
-  running: '处理中',
-  matched: '已匹配',
-  review: '待审阅',
-  unmatched: '无匹配',
-  unchanged: '已有匹配',
-  failed: '失败',
-  complete: '处理结束',
-  cancelled: '已取消',
-  interrupted: '已中断',
-};
-const explanations: Record<string, string> = {
-  review: '尚未自动保存匹配，请打开作品核对候选。历史任务也可能没有候选。',
-  unmatched: '本次未找到候选，可打开作品调整搜索词或更换来源。',
-  failed: '本项处理失败，可核对原因后重试。',
-  cancelled: '本项未完成，已保存的匹配不会撤销。',
-  interrupted: '本项因服务或账号状态变化而中断，可在恢复后重试。',
-};
+const names = {
+  movie: 'mediaAdmin.scrapeJobs.name.movie',
+  series: 'mediaAdmin.scrapeJobs.name.series',
+  season: 'mediaAdmin.scrapeJobs.name.season',
+  episode: 'mediaAdmin.scrapeJobs.name.episode',
+  album: 'mediaAdmin.scrapeJobs.name.album',
+  artist: 'mediaAdmin.scrapeJobs.name.artist',
+  track: 'mediaAdmin.scrapeJobs.name.track',
+  audiobook: 'mediaAdmin.scrapeJobs.name.audiobook',
+  pending: 'mediaAdmin.scrapeJobs.name.pending',
+  running: 'mediaAdmin.scrapeJobs.name.running',
+  matched: 'mediaAdmin.scrapeJobs.name.matched',
+  review: 'mediaAdmin.scrapeJobs.name.review',
+  unmatched: 'mediaAdmin.scrapeJobs.name.unmatched',
+  unchanged: 'mediaAdmin.scrapeJobs.name.unchanged',
+  failed: 'mediaAdmin.scrapeJobs.name.failed',
+  complete: 'mediaAdmin.scrapeJobs.name.complete',
+  cancelled: 'mediaAdmin.scrapeJobs.name.cancelled',
+  interrupted: 'mediaAdmin.scrapeJobs.name.interrupted',
+} as const satisfies Record<string, MessageKey>;
+const explanations = {
+  review: 'mediaAdmin.scrapeJobs.explain.review',
+  unmatched: 'mediaAdmin.scrapeJobs.explain.unmatched',
+  failed: 'mediaAdmin.scrapeJobs.explain.failed',
+  cancelled: 'mediaAdmin.scrapeJobs.explain.cancelled',
+  interrupted: 'mediaAdmin.scrapeJobs.explain.interrupted',
+} as const satisfies Record<string, MessageKey>;
 function JobResults({
   job,
   api,
@@ -58,6 +59,8 @@ function JobResults({
   api: MediaApi;
   navigate: (channel: MediaChannel, id: string) => void;
 }) {
+  const { t } = useI18n();
+  const nameOf = (key: string) => (Object.hasOwn(names, key) ? t(names[key as keyof typeof names]) : key);
   const [filter, setFilter] = useState('all'),
     [page, setPage] = useState(0);
   const [result, setResult] = useState<{ items: Job['items']; total: number } | null>(null),
@@ -113,50 +116,55 @@ function JobResults({
     ready = !job.counts || status === 'ready';
   const rows = job.counts ? (result?.items ?? []) : legacyRows.slice(current * 50, current * 50 + 50);
   return (
-    <section className="media-job-results" aria-label="任务结果">
+    <section className="media-job-results" aria-label={t('mediaAdmin.scrapeJobs.resultsLabel')}>
       <div className="media-toolbar media-job-result-filters">
         <label>
-          结果状态{' '}
+          {t('mediaAdmin.scrapeJobs.resultState')}{' '}
           <MediaSelect
-            aria-label="结果状态"
+            aria-label={t('mediaAdmin.scrapeJobs.resultState')}
             value={filter}
             onChange={(event) => {
               setFilter(event.currentTarget.value);
               setPage(0);
             }}
           >
-            <option value="all">全部 · {jobTotal(job)}</option>
+            <option value="all">{t('mediaAdmin.scrapeJobs.filterAll', { count: jobTotal(job) })}</option>
             {states.map((state) => (
               <option key={state} value={state}>
-                {names[state]} · {countState(job, state)}
+                {nameOf(state)} · {countState(job, state)}
               </option>
             ))}
           </MediaSelect>
         </label>
-        <span>{total} 项</span>
+        <span>{t('common.itemCount', { count: total })}</span>
       </div>
-      {job.counts && status === 'loading' && <FloatingNotice message="正在读取任务结果…" busy />}
+      {job.counts && status === 'loading' && (
+        <FloatingNotice message={t('mediaAdmin.scrapeJobs.loadingResults')} busy />
+      )}
       {job.counts && status === 'error' && (
         <p role="alert">
-          任务结果读取失败。<button onClick={() => setRetry((value) => value + 1)}>重新读取结果</button>
+          {t('mediaAdmin.scrapeJobs.resultsFailed')}
+          <button onClick={() => setRetry((value) => value + 1)}>{t('mediaAdmin.scrapeJobs.retryResults')}</button>
         </p>
       )}
-      {ready && !rows.length && <p role="status">当前没有此状态的结果。</p>}
+      {ready && !rows.length && <p role="status">{t('mediaAdmin.scrapeJobs.noResultsForState')}</p>}
       {ready &&
         rows.map((row) => (
           <div className="media-row media-task-result" key={row.itemId}>
             <span>
-              {row.title || '作品已移除'}
+              {row.title || t('mediaAdmin.scrapeJobs.itemRemoved')}
               <small>
-                {names[row.state] || row.state}
-                {row.error ? ' · ' + (row.error === 'server-restarted' ? '服务重启，处理已中断' : row.error) : ''}
+                {nameOf(row.state)}
+                {row.error
+                  ? ' · ' + (row.error === 'server-restarted' ? t('mediaAdmin.scrapeJobs.serverRestarted') : row.error)
+                  : ''}
               </small>
             </span>
             {row.channel && row.title && (
               <button
                 className="media-task-icon"
-                aria-label="查看作品"
-                title="查看作品"
+                aria-label={t('mediaAdmin.scrapeJobs.viewItem')}
+                title={t('mediaAdmin.scrapeJobs.viewItem')}
                 onClick={() => navigate(row.channel!, row.itemId)}
               >
                 <Icon name="chevron-right" size={18} />
@@ -164,17 +172,19 @@ function JobResults({
             )}
           </div>
         ))}
-      {explanations[filter] && <p className="media-task-note">{explanations[filter]}</p>}
+      {Object.hasOwn(explanations, filter) && (
+        <p className="media-task-note">{t(explanations[filter as keyof typeof explanations])}</p>
+      )}
       {last > 0 && (
-        <nav className="media-toolbar" aria-label="任务结果分页">
+        <nav className="media-toolbar" aria-label={t('mediaAdmin.scrapeJobs.resultsPages')}>
           <button disabled={!ready || current === 0} onClick={() => setPage(current - 1)}>
-            上一页结果
+            {t('mediaAdmin.scrapeJobs.previousResults')}
           </button>
           <span>
             {current + 1} / {last + 1}
           </span>
           <button disabled={!ready || current === last} onClick={() => setPage(current + 1)}>
-            下一页结果
+            {t('mediaAdmin.scrapeJobs.nextResults')}
           </button>
         </nav>
       )}
@@ -192,6 +202,8 @@ export function ScrapeJobs({
   /** Preselected library, e.g. the one the task page was opened for. */ initialLibraryId?: string;
   navigate: (channel: MediaChannel, id: string) => void;
 }) {
+  const { t, locale } = useI18n();
+  const nameOf = (key: string) => (Object.hasOwn(names, key) ? t(names[key as keyof typeof names]) : key);
   const createForm = useRef<HTMLDetailsElement>(null),
     history = useRef<HTMLElement>(null);
   const [libraryId, setLibraryId] = useState(
@@ -208,7 +220,16 @@ export function ScrapeJobs({
   const [items, setItems] = useState<Item[]>([]),
     [selected, setSelected] = useState<string[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]),
-    [error, setError] = useState(''),
+    [error, setError] = useState<
+      | null
+      | { kind: 'batchLimit' }
+      | {
+          kind: 'cause';
+          cause: unknown;
+          fallback:
+            'mediaAdmin.pages.requestFailed' | 'mediaAdmin.actionFailed' | 'mediaAdmin.scrapeJobs.selectAllFailed';
+        }
+    >(null),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0),
@@ -238,7 +259,7 @@ export function ScrapeJobs({
         }
       })
       .catch((e) => {
-        if (live) setError(e instanceof Error ? e.message : '请求失败，请稍后重试。');
+        if (live) setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.pages.requestFailed' });
       });
     return () => {
       live = false;
@@ -271,7 +292,8 @@ export function ScrapeJobs({
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '请求失败，请稍后重试。');
+        if (!controller.signal.aborted)
+          setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.pages.requestFailed' });
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -306,7 +328,7 @@ export function ScrapeJobs({
   }, [api, refresh, jobsRetry]);
   async function action(path: string, body: unknown, method = 'POST') {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await api.request(path, method, body);
       setSelected([]);
@@ -316,7 +338,7 @@ export function ScrapeJobs({
         history.current?.focus();
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败');
+      setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.actionFailed' });
     } finally {
       setBusy(false);
     }
@@ -324,7 +346,7 @@ export function ScrapeJobs({
   async function selectAllResults() {
     if (selectingAll || loading || !libraryId || !kind) return;
     setSelectingAll(true);
-    setError('');
+    setError(null);
     try {
       const ids: string[] = [];
       let cursor = 0;
@@ -338,30 +360,42 @@ export function ScrapeJobs({
         cursor += page.items.length;
       }
       setSelected(ids);
-      if (total > 500) setError('服务端单批最多处理 500 项，已选择前 500 项。');
+      if (total > 500) setError({ kind: 'batchLimit' });
     } catch (e) {
-      setError(e instanceof Error ? e.message : '无法选择全部作品');
+      setError({ kind: 'cause', cause: e, fallback: 'mediaAdmin.scrapeJobs.selectAllFailed' });
     } finally {
       setSelectingAll(false);
     }
   }
+  const errorText = !error
+    ? ''
+    : error.kind === 'batchLimit'
+      ? t('mediaAdmin.scrapeJobs.batchLimitReached')
+      : error.cause instanceof Error
+        ? formatApiError(error.cause)
+        : t(error.fallback);
   const running = jobs.some((job) => job.state === 'running');
   const visibleItems = query.trim()
     ? items.filter((item) => item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     : items;
   const taskHistory = (
-    <section ref={history} tabIndex={-1} className="media-task-history" aria-label="最近刮削任务">
-      <h2 className="media-task-section-title">最近任务</h2>
-      {jobsState === 'loading' && <FloatingNotice message="正在读取任务状态…" busy />}
+    <section
+      ref={history}
+      tabIndex={-1}
+      className="media-task-history"
+      aria-label={t('mediaAdmin.scrapeJobs.recentAria')}
+    >
+      <h2 className="media-task-section-title">{t('mediaAdmin.scrapeJobs.recentTitle')}</h2>
+      {jobsState === 'loading' && <FloatingNotice message={t('mediaAdmin.scrapeJobs.loadingJobs')} busy />}
       {jobsState === 'error' && (
         <p role="alert">
-          任务状态读取失败。{jobs.length ? '下方为上次读取的结果，可能已变化。' : ''}请重新读取后操作。
+          {jobs.length ? t('mediaAdmin.scrapeJobs.jobsFailedStale') : t('mediaAdmin.scrapeJobs.jobsFailed')}
           <button disabled={busy} onClick={() => setJobsRetry((value) => value + 1)}>
-            重新读取任务
+            {t('mediaAdmin.scrapeJobs.retryJobs')}
           </button>
         </p>
       )}
-      {jobsState === 'ready' && !jobs.length && <p className="media-task-empty">暂无批量刮削任务。</p>}
+      {jobsState === 'ready' && !jobs.length && <p className="media-task-empty">{t('mediaAdmin.scrapeJobs.empty')}</p>}
       {jobs.map((job) => {
         const total = jobTotal(job),
           ended = Math.max(0, total - countState(job, 'running') - countState(job, 'pending')),
@@ -377,15 +411,23 @@ export function ScrapeJobs({
             }}
           >
             <summary
-              aria-label={
-                job.provider + ' · ' + (names[job.state] || job.state) + ' · 已结束 ' + ended + '/' + total + ' 项'
-              }
+              aria-label={t('mediaAdmin.scrapeJobs.jobSummaryAria', {
+                provider: job.provider,
+                state: nameOf(job.state),
+                ended,
+                total,
+              })}
             >
               <span className="media-task-copy">
-                <strong>{providers.find((p) => p.id === job.provider)?.label || job.provider} · 元数据匹配</strong>
+                <strong>
+                  {t('mediaAdmin.scrapeJobs.jobTitle', {
+                    provider: providers.find((p) => p.id === job.provider)?.label || job.provider,
+                  })}
+                </strong>
                 <small>
-                  已结束 {ended}/{total} 项{review ? ' · 待确认 ' + review : ''}
-                  {failed ? ' · 失败 ' + failed : ''}
+                  {t('mediaAdmin.scrapeJobs.jobEnded', { ended, total })}
+                  {review ? t('mediaAdmin.scrapeJobs.jobReviewSuffix', { count: review }) : ''}
+                  {failed ? t('mediaAdmin.scrapeJobs.jobFailedSuffix', { count: failed }) : ''}
                 </small>
               </span>
               <span
@@ -393,43 +435,46 @@ export function ScrapeJobs({
                 data-state={job.state === 'running' ? 'running' : failed ? 'failed' : review ? 'review' : job.state}
               >
                 {job.state === 'running'
-                  ? '进行中'
+                  ? t('mediaAdmin.aiJobs.state.running')
                   : failed
-                    ? '有失败项'
+                    ? t('mediaAdmin.scrapeJobs.badgeHasFailed')
                     : review
-                      ? '待确认'
-                      : names[job.state] || job.state}
+                      ? t('mediaAdmin.scrapeJobs.badgeNeedsReview')
+                      : nameOf(job.state)}
               </span>
               <Icon name="chevron-down" size={16} className="media-task-chevron" />
               {job.state === 'running' && (
-                <progress className="media-task-progress" aria-label="匹配进度" max={total || 1} value={ended} />
+                <progress
+                  className="media-task-progress"
+                  aria-label={t('mediaAdmin.scrapeJobs.matchProgress')}
+                  max={total || 1}
+                  value={ended}
+                />
               )}
             </summary>
             {typeof job.created_at === 'number' && Number.isFinite(job.created_at) && (
               <p>
-                创建时间：
+                {t('mediaAdmin.scrapeJobs.createdAt')}
                 <time dateTime={new Date(job.created_at).toISOString()}>
-                  {new Date(job.created_at).toLocaleString('zh-CN', { hour12: false })}
+                  {new Date(job.created_at).toLocaleString(locale, { hour12: false })}
                 </time>
               </p>
             )}
             <p>
               {Object.entries(names)
-                .flatMap(([state, label]) => {
+                .flatMap(([state, key]) => {
                   const count = countState(job, state);
-                  return count ? [`${label} ${count}`] : [];
+                  return count ? [`${t(key)} ${count}`] : [];
                 })
                 .join(' · ')}
             </p>
-            {job.state === 'complete' && (
-              <p>任务处理已结束，请核对下方结果；待审阅、无匹配和失败项尚未保存新的匹配。</p>
-            )}
+            {job.state === 'complete' && <p>{t('mediaAdmin.scrapeJobs.completeNote')}</p>}
             {job.state === 'running' ? (
               <button
                 disabled={busy || jobsState !== 'ready'}
                 onClick={() => void action('scrape-jobs/' + job.id + '/cancel', {})}
               >
-                取消任务
+                {t('mediaAdmin.scrapeJobs.cancelJob')}
               </button>
             ) : (
               <button
@@ -450,12 +495,12 @@ export function ScrapeJobs({
                       }))
                 }
               >
-                重试未完成项
+                {t('mediaAdmin.scrapeJobs.retryIncomplete')}
               </button>
             )}
             {job.state !== 'running' && (
               <button disabled={busy || jobsState !== 'ready'} onClick={() => setDeleteId(job.id)}>
-                删除任务
+                {t('mediaAdmin.scrapeJobs.deleteJob')}
               </button>
             )}
             {openJobs.includes(job.id) && <JobResults job={job} api={api} navigate={navigate} />}
@@ -465,32 +510,29 @@ export function ScrapeJobs({
     </section>
   );
   return (
-    <section className="media-scrape-manager" aria-label="批量刮削管理">
-      {error && (
+    <section className="media-scrape-manager" aria-label={t('mediaAdmin.scrapeJobs.managerAria')}>
+      {errorText && (
         <p role="alert">
-          {error}
+          {errorText}
           <button
             onClick={() => {
-              setError('');
+              setError(null);
               setRefresh((value) => value + 1);
               if (!providers.length) setProviderRetry((value) => value + 1);
             }}
           >
-            刷新
+            {t('mediaAdmin.scrapeJobs.refresh')}
           </button>
         </p>
       )}
       <details ref={createForm} className="media-task-create" open>
-        <summary>新建批量匹配</summary>
-        <p className="media-task-lead">
-          将所选作品标题发送给来源，唯一较强匹配经详情复核后保存；已有匹配保留，歧义结果转人工审阅。季集按已确认父剧和编号获取候选，需逐项核对后确认。每批最多
-          500 项。
-        </p>
+        <summary>{t('mediaAdmin.scrapeJobs.createTitle')}</summary>
+        <p className="media-task-lead">{t('mediaAdmin.scrapeJobs.createLead')}</p>
         <div className="media-form">
           <label>
-            媒体库
+            {t('mediaAdmin.pages.libraryLabel')}
             <MediaSelect
-              aria-label="媒体库"
+              aria-label={t('mediaAdmin.pages.libraryLabel')}
               value={libraryId}
               disabled={busy}
               onChange={(e) => {
@@ -508,9 +550,9 @@ export function ScrapeJobs({
             </MediaSelect>
           </label>
           <label>
-            刮削来源
+            {t('mediaAdmin.matcher.providerAria')}
             <MediaSelect
-              aria-label="刮削来源"
+              aria-label={t('mediaAdmin.matcher.providerAria')}
               value={provider}
               disabled={busy}
               onChange={(e) => {
@@ -522,21 +564,20 @@ export function ScrapeJobs({
             >
               {!provider && (
                 <option key="empty" value="">
-                  无可用来源
+                  {t('mediaAdmin.scrapeJobs.noProviderOption')}
                 </option>
               )}
               {compatibleProviders.map((p) => (
                 <option key={p.id} value={p.id} disabled={!p.configured}>
-                  {p.label}
-                  {p.configured ? '' : '（未配置）'}
+                  {p.configured ? p.label : t('mediaAdmin.matcher.providerUnconfigured', { label: p.label })}
                 </option>
               ))}
             </MediaSelect>
           </label>
           <label>
-            内容类型
+            {t('mediaAdmin.create.kind')}
             <MediaSelect
-              aria-label="内容类型"
+              aria-label={t('mediaAdmin.create.kind')}
               value={kind}
               disabled={busy || !allowed.length}
               onChange={(e) => {
@@ -547,48 +588,52 @@ export function ScrapeJobs({
             >
               {!allowed.length && (
                 <option key="empty" value="">
-                  暂无可匹配类型
+                  {t('mediaAdmin.scrapeJobs.noKindOption')}
                 </option>
               )}
               {allowed.map((value) => (
                 <option key={value} value={value}>
-                  {names[value]}
+                  {nameOf(value)}
                 </option>
               ))}
             </MediaSelect>
           </label>
           <label>
-            匹配方式
+            {t('mediaAdmin.scrapeJobs.matchMode')}
             <MediaSelect
-              aria-label="匹配方式"
+              aria-label={t('mediaAdmin.scrapeJobs.matchMode')}
               value={matchMode}
               disabled={busy}
               onChange={(e) => setMatchMode(e.currentTarget.value as 'strong' | 'first' | 'manual')}
             >
-              <option value="strong">自动匹配唯一强候选</option>
-              <option value="first">默认采用第一条候选</option>
-              <option value="manual">手动确认每项匹配</option>
+              <option value="strong">{t('mediaAdmin.scrapeJobs.modeStrong')}</option>
+              <option value="first">{t('mediaAdmin.scrapeJobs.modeFirst')}</option>
+              <option value="manual">{t('mediaAdmin.scrapeJobs.modeManual')}</option>
             </MediaSelect>
           </label>
         </div>
         {!provider && (
           <p role="status">
-            当前媒体库没有已配置的匹配来源。请管理员配置支持此类内容的来源后重试。
+            {t('mediaAdmin.scrapeJobs.noProviderNote')}
             <button
               disabled={busy}
               onClick={() => {
-                setError('');
+                setError(null);
                 setProviderRetry((value) => value + 1);
               }}
             >
-              重新检查来源
+              {t('mediaAdmin.matcher.recheckProviders')}
             </button>
           </p>
         )}
         <div className="media-scrape-selection-toolbar">
           <label className="media-scrape-search">
-            筛选作品
-            <input value={query} placeholder="输入标题过滤本页" onInput={(e) => setQuery(e.currentTarget.value)} />
+            {t('mediaAdmin.scrapeJobs.filterItems')}
+            <input
+              value={query}
+              placeholder={t('mediaAdmin.scrapeJobs.filterPlaceholder')}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+            />
           </label>
           <div>
             <button
@@ -601,10 +646,10 @@ export function ScrapeJobs({
                 )
               }
             >
-              选择本页
+              {t('mediaAdmin.scrapeJobs.selectPage')}
             </button>
             <button disabled={busy || loading || selectingAll} onClick={() => void selectAllResults()}>
-              {selectingAll ? '正在选择…' : '选择全部结果'}
+              {selectingAll ? t('mediaAdmin.scrapeJobs.selectingAll') : t('mediaAdmin.scrapeJobs.selectAll')}
             </button>
             <button
               disabled={busy || loading || !visibleItems.some((item) => selected.includes(item.id))}
@@ -612,15 +657,15 @@ export function ScrapeJobs({
                 setSelected((current) => current.filter((id) => !visibleItems.some((item) => item.id === id)))
               }
             >
-              取消本页
+              {t('mediaAdmin.scrapeJobs.deselectPage')}
             </button>
             <button disabled={busy || !selected.length} onClick={() => setSelected([])}>
-              清除选择
+              {t('mediaAdmin.scrapeJobs.clearSelection')}
             </button>
           </div>
         </div>
         {loading ? (
-          <FloatingNotice message="正在加载作品…" busy />
+          <FloatingNotice message={t('mediaAdmin.scrapeJobs.loadingItems')} busy />
         ) : (
           <div className="media-scrape-item-list">
             {visibleItems.map((item) => (
@@ -638,26 +683,27 @@ export function ScrapeJobs({
                 <span>{item.title}</span>
               </label>
             ))}
-            {!visibleItems.length && <p role="status">本页没有匹配的作品。</p>}
+            {!visibleItems.length && <p role="status">{t('mediaAdmin.scrapeJobs.noMatchingItems')}</p>}
           </div>
         )}
         {total > 60 && (
-          <nav className="media-scrape-selection-pager" aria-label="作品分页">
+          <nav className="media-scrape-selection-pager" aria-label={t('mediaAdmin.scrapeJobs.itemsPages')}>
             <button disabled={loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - 60))}>
-              上一页
+              {t('mediaAdmin.order.previous')}
             </button>
             <span>
               {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
             </span>
             <button disabled={loading || offset + 60 >= total} onClick={() => setOffset((value) => value + 60)}>
-              下一页
+              {t('mediaAdmin.order.next')}
             </button>
           </nav>
         )}
         <div className="media-scrape-selection-footer">
           <span>
-            共 {total} 项 · <strong>已选 {selected.length}</strong>
-            {running ? ' · 有任务进行中' : ''}
+            {t('mediaAdmin.scrapeJobs.totalItems', { count: total })} ·{' '}
+            <strong>{t('mediaAdmin.scrapeJobs.selectedCount', { count: selected.length })}</strong>
+            {running ? t('mediaAdmin.scrapeJobs.runningSuffix') : ''}
           </span>
           <button
             className="media-primary"
@@ -672,7 +718,7 @@ export function ScrapeJobs({
               })
             }
           >
-            开始批量匹配
+            {t('mediaAdmin.scrapeJobs.startBatch')}
           </button>
         </div>
       </details>
@@ -680,10 +726,10 @@ export function ScrapeJobs({
       {deleteId && (
         <ConfirmSheet
           danger
-          title="删除刮削任务"
-          text="仅删除这条任务及结果记录，已保存的媒体资料和匹配候选保留。"
-          confirmText="删除记录"
-          cancelText="取消"
+          title={t('mediaAdmin.scrapeJobs.deleteTitle')}
+          text={t('mediaAdmin.scrapeJobs.deleteText')}
+          confirmText={t('mediaAdmin.scrapeJobs.deleteConfirm')}
+          cancelText={t('common.action.cancel')}
           onCancel={() => setDeleteId('')}
           onConfirm={() => {
             const id = deleteId;

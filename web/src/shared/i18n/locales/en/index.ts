@@ -6,6 +6,7 @@ import { errors } from './errors.ts';
 import { home } from './home.ts';
 import { library } from './library.ts';
 import { media } from './media.ts';
+import { mediaAdmin } from './media-admin.ts';
 import { nav } from './nav.ts';
 import { notes } from './notes.ts';
 import { reader } from './reader.ts';
@@ -30,6 +31,7 @@ export const en = {
   ...stats,
   ...sources,
   ...media,
+  ...mediaAdmin,
   ...settings,
   ...admin,
   ...errors,

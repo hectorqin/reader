@@ -11,6 +11,7 @@ import { ResourceInfo } from './resource-info.tsx';
 import { MediaLoading } from './loading.tsx';
 import { MediaScreenError } from './screen-error.tsx';
 import { ApiError } from '../../../api/errors.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 interface Entry {
   name: string;
   path: string;
@@ -63,21 +64,27 @@ function FileWork({
   onDetail: () => void;
   onRefresh: () => void;
 }) {
+  const { t } = useI18n();
   const edition = item.editions.find((value) => value.id === selected) || item.editions[0];
   return (
     <section className="media-folder-work">
       <div className="media-folder-work-heading">
         <h3>{item.title}</h3>
-        <button aria-label="完整作品详情" title="完整作品详情" disabled={busy} onClick={onDetail}>
+        <button
+          aria-label={t('mediaAdmin.folders.fullDetails')}
+          title={t('mediaAdmin.folders.fullDetails')}
+          disabled={busy}
+          onClick={onDetail}
+        >
           <Icon name="external" size={18} />
-          <span>作品详情</span>
+          <span>{t('mediaAdmin.folders.details')}</span>
         </button>
       </div>
       {item.editions.length > 1 && (
         <label className="media-edition-picker">
-          此文件的版本
+          {t('mediaAdmin.folders.fileVersion')}
           <MediaSelect
-            aria-label={item.title + ' 文件版本'}
+            aria-label={t('mediaAdmin.folders.fileVersionLabel', { title: item.title })}
             value={edition?.id}
             disabled={busy}
             onChange={(event) => onSelect(event.currentTarget.value)}
@@ -132,6 +139,7 @@ export function MediaFolders({
   onDetail: (id: string, location: FolderLocation) => void;
   actionsHost?: HTMLElement | null;
 }) {
+  const { t } = useI18n();
   const [path, setPath] = useState(initialLocation?.path ?? ''),
     [offset, setOffset] = useState(initialLocation?.offset ?? 0),
     [assetId, setAssetId] = useState<string | null>(initialLocation?.assetId ?? null),
@@ -140,13 +148,15 @@ export function MediaFolders({
     [chapters, setChapters] = useState(initialLocation?.chapters ?? {});
   const [listing, setListing] = useState<Listing | null>(null),
     [file, setFile] = useState<FileDetail | null>(null),
-    [error, setError] = useState(''),
+    [hasError, setHasError] = useState(false),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState<'mediaAdmin.folders.queued' | ''>('');
   const [loading, setLoading] = useState(true),
     [cause, setCause] = useState<unknown>(),
-    [actionError, setActionError] = useState('');
-  const [cleanupNotice, setCleanupNotice] = useState('');
+    [actionError, setActionError] = useState<{ cause: unknown; queue: boolean } | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<
+    null | { kind: 'applied' } | { kind: 'cleaned'; count: number; returnedUp: boolean }
+  >(null);
   const generation = useRef(0);
   const folderRoot = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -155,9 +165,9 @@ export function MediaFolders({
     setLoading(true);
     setListing(null);
     setFile(null);
-    setError('');
+    setHasError(false);
     setCause(undefined);
-    setActionError('');
+    setActionError(null);
     setNotice('');
     setBusy(false);
     void (async () => {
@@ -185,7 +195,7 @@ export function MediaFolders({
         }
       } catch (error) {
         if (!abort.signal.aborted) {
-          setError(error instanceof Error ? error.message : '无法读取文件夹');
+          setHasError(true);
           setCause(error);
         }
       } finally {
@@ -201,7 +211,7 @@ export function MediaFolders({
     onLocationChange?.({ path, offset, assetId, editions, chapters });
   }, [path, offset, assetId]);
   function open(next: string) {
-    setCleanupNotice('');
+    setCleanupNotice(null);
     setPath(next);
     setOffset(0);
     setAssetId(null);
@@ -210,25 +220,39 @@ export function MediaFolders({
     if (busy) return;
     const current = generation.current;
     setBusy(true);
-    setActionError('');
+    setActionError(null);
     setNotice('');
     try {
       await run();
-      if (current === generation.current) setNotice(queue ? '已加入队列' : '');
+      if (current === generation.current) setNotice(queue ? 'mediaAdmin.folders.queued' : '');
     } catch (error) {
-      if (current === generation.current)
-        setActionError(
-          (error instanceof ApiError && error.kind === 'offline'
-            ? '无法连接服务器'
-            : error instanceof Error
-              ? error.message
-              : '操作失败') +
-            (queue ? '。加入结果尚未确认，请先到待播队列核对，再决定是否重新添加。' : '。可以重新选择章节播放。'),
-        );
+      if (current === generation.current) setActionError({ cause: error, queue });
     } finally {
       if (current === generation.current) setBusy(false);
     }
   }
+  const error = hasError ? (cause instanceof Error ? formatApiError(cause) : t('mediaAdmin.folders.readFailed')) : '';
+  const noticeText = notice ? t(notice) : '';
+  const actionErrorText = !actionError
+    ? ''
+    : (() => {
+        const text =
+          actionError.cause instanceof ApiError && actionError.cause.kind === 'offline'
+            ? t('mediaAdmin.folders.offline')
+            : actionError.cause instanceof Error
+              ? formatApiError(actionError.cause)
+              : t('mediaAdmin.actionFailed');
+        return actionError.queue
+          ? t('mediaAdmin.folders.queueFailed', { error: text })
+          : t('mediaAdmin.folders.playFailed', { error: text });
+      })();
+  const cleanupNoticeText = !cleanupNotice
+    ? ''
+    : cleanupNotice.kind === 'applied'
+      ? t('mediaAdmin.folders.applied')
+      : cleanupNotice.returnedUp
+        ? t('mediaAdmin.folders.cleanedUp', { count: cleanupNotice.count })
+        : t('mediaAdmin.folders.cleaned', { count: cleanupNotice.count });
   const startRecognition = useRef<(() => void) | null>(null),
     startCleanup = useRef<(() => void) | null>(null);
   const managementActions =
@@ -236,16 +260,16 @@ export function MediaFolders({
       <>
         <ActionMenu
           className="media-folder-actions media-icon-button"
-          label="文件管理操作"
+          label={t('mediaAdmin.folders.actions')}
           items={[
             video && {
-              label: '识别规则与预览',
+              label: t('mediaAdmin.recognition.open'),
               icon: <Icon name="settings" size={16} />,
               disabled: busy || loading,
               onSelect: () => startRecognition.current?.(),
             },
             {
-              label: '清理失效资源',
+              label: t('mediaAdmin.cleanup.action'),
               icon: <Icon name="trash" size={16} />,
               danger: true,
               disabled: busy || loading,
@@ -263,7 +287,7 @@ export function MediaFolders({
             startRef={startRecognition}
             onBusy={setBusy}
             onApplied={() => {
-              setCleanupNotice('已应用识别结果，原文件与播放进度保留。');
+              setCleanupNotice({ kind: 'applied' });
               setRetry((value) => value + 1);
             }}
           />
@@ -277,12 +301,7 @@ export function MediaFolders({
           startRef={startCleanup}
           onBusy={setBusy}
           onCleaned={(result) => {
-            setCleanupNotice(
-              '已清理 ' +
-                result.assets +
-                ' 个失效资源记录' +
-                (result.returnPath !== path ? '，已返回上级有效目录。' : '。'),
-            );
+            setCleanupNotice({ kind: 'cleaned', count: result.assets, returnedUp: result.returnPath !== path });
             setPath(result.returnPath);
             setOffset(0);
             setRetry((value) => value + 1);
@@ -292,11 +311,11 @@ export function MediaFolders({
     ) : null;
   const segments = path ? path.split('/') : [];
   return (
-    <section ref={folderRoot} className="media-folders" aria-label="影音文件夹">
+    <section ref={folderRoot} className="media-folders" aria-label={t('mediaAdmin.folders.label')}>
       {actionsHost && managementActions ? createPortal(managementActions, actionsHost) : managementActions}
-      <nav className="media-folder-path" aria-label="目录位置">
+      <nav className="media-folder-path" aria-label={t('mediaAdmin.folders.path')}>
         <button disabled={busy} onClick={() => open('')}>
-          库内根目录
+          {t('mediaAdmin.folders.root')}
         </button>
         {segments.map((segment, index) => (
           <button key={index} disabled={busy} onClick={() => open(segments.slice(0, index + 1).join('/'))}>
@@ -308,11 +327,13 @@ export function MediaFolders({
         <button
           className="media-folder-back"
           disabled={busy}
-          aria-label={'← ' + (assetId ? '返回文件列表' : '上级目录')}
+          aria-label={t('mediaAdmin.folders.backLabel', {
+            label: assetId ? t('mediaAdmin.folders.backToFiles') : t('mediaAdmin.folders.parent'),
+          })}
           onClick={() => (assetId ? setAssetId(null) : open(segments.slice(0, -1).join('/')))}
         >
           <Icon name="chevron-left" size={16} />
-          {assetId ? '返回文件列表' : '上级目录'}
+          {assetId ? t('mediaAdmin.folders.backToFiles') : t('mediaAdmin.folders.parent')}
         </button>
       )}
       {error && (
@@ -321,24 +342,24 @@ export function MediaFolders({
           error={cause}
           message={error}
           busy={loading}
-          retryLabel="重新加载"
+          retryLabel={t('mediaAdmin.folders.reload')}
           onRetry={() => setRetry((value) => value + 1)}
         />
       )}
-      {actionError && (
+      {actionErrorText && (
         <div className="media-error" role="alert">
-          {actionError}
+          {actionErrorText}
         </div>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {noticeText && <p role="status">{noticeText}</p>}
       {loading && (
         <MediaLoading
           layout={assetId ? 'tracks' : 'list'}
           square
-          label={assetId ? '正在读取文件与章节…' : '正在读取目录…'}
+          label={assetId ? t('mediaAdmin.folders.loadingFile') : t('mediaAdmin.folders.loadingFolder')}
         />
       )}
-      {cleanupNotice && <p role="status">{cleanupNotice}</p>}
+      {cleanupNoticeText && <p role="status">{cleanupNoticeText}</p>}
       {listing && (
         <div className="media-folder-listing">
           <div>
@@ -353,8 +374,16 @@ export function MediaFolders({
                     <strong>{entry.name}</strong>
                     <small>
                       {entry.kind === 'folder'
-                        ? `${entry.files} 个媒体文件 · ${entry.availableFiles} 个可用`
-                        : `${(entry.size / 1024 / 1024).toFixed(1)} MB · ${entry.availableFiles ? '文件可用' : '文件缺失'}`}
+                        ? t('mediaAdmin.folders.folderMeta', {
+                            files: t('mediaAdmin.folders.mediaFiles', { count: entry.files }),
+                            available: t('mediaAdmin.folders.availableFiles', { count: entry.availableFiles }),
+                          })
+                        : t('mediaAdmin.folders.fileMeta', {
+                            size: (entry.size / 1024 / 1024).toFixed(1),
+                            status: entry.availableFiles
+                              ? t('mediaAdmin.folders.fileAvailable')
+                              : t('mediaAdmin.resource.fileMissing'),
+                          })}
                     </small>
                   </span>
                   <Icon name="chevron-right" size={16} />
@@ -362,21 +391,21 @@ export function MediaFolders({
               </div>
             ))}
           </div>
-          {!listing.total && <p className="media-empty">暂无已扫描媒体文件，请先扫描媒体库。</p>}
+          {!listing.total && <p className="media-empty">{t('mediaAdmin.folders.empty')}</p>}
           {listing.total > 60 && (
-            <nav className="media-toolbar" aria-label="文件分页">
+            <nav className="media-toolbar" aria-label={t('mediaAdmin.folders.pages')}>
               <button disabled={busy || !offset} onClick={() => setOffset(Math.max(0, offset - 60))}>
-                上一页
+                {t('mediaAdmin.order.previous')}
               </button>
               <span>
                 {Math.floor(offset / 60) + 1} / {Math.ceil(listing.total / 60)}
               </span>
               <button disabled={busy || offset + 60 >= listing.total} onClick={() => setOffset(offset + 60)}>
-                下一页
+                {t('mediaAdmin.order.next')}
               </button>
             </nav>
           )}
-          <p className="media-folder-note">按最近扫描结果显示媒体文件；不包含空目录及其他文件。原始目录只读。</p>
+          <p className="media-folder-note">{t('mediaAdmin.folders.note')}</p>
         </div>
       )}
       {file && (
@@ -386,7 +415,10 @@ export function MediaFolders({
             <div>
               <h2>{file.path.split('/').at(-1)}</h2>
               <small>
-                {file.available ? '文件可用' : '文件已缺失'} · {file.items.length} 部关联作品
+                {t('mediaAdmin.folders.linkedTitles', {
+                  status: file.available ? t('mediaAdmin.folders.fileAvailable') : t('mediaAdmin.folders.fileGone'),
+                  count: file.items.length,
+                })}
               </small>
             </div>
           </header>
@@ -413,17 +445,15 @@ export function MediaFolders({
               {!file.items.length && (
                 <div className="media-folder-unlinked">
                   <Icon name="folder-browse" size={32} />
-                  <h3>暂未关联作品</h3>
-                  <p>{file.available ? '请管理员重新扫描媒体库，读取文件资料。' : '恢复文件并重新扫描后可播放。'}</p>
+                  <h3>{t('mediaAdmin.folders.unlinked')}</h3>
+                  <p>{file.available ? t('mediaAdmin.folders.rescan') : t('mediaAdmin.folders.restore')}</p>
                 </div>
               )}
             </div>
             <aside className="media-folder-file-resources">
-              <h2>文件信息</h2>
+              <h2>{t('mediaAdmin.resource.fileInfo')}</h2>
               <ResourceInfo key={file.assetId} api={api} assetId={file.assetId} />
-              <p className="media-folder-note">
-                仅显示此文件关联的版本片段。完整章节和其他文件中的版本，请打开作品详情。原始文件只读。
-              </p>
+              <p className="media-folder-note">{t('mediaAdmin.folders.fileOnlyNote')}</p>
             </aside>
           </div>
         </div>

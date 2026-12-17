@@ -3,9 +3,14 @@ import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { Library, LibraryConfiguration, MediaApi } from '../api/media-api.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 type Configuration = LibraryConfiguration;
-const kinds = { video: '影视', music: '音乐', audiobook: '有声书' };
+const kinds = {
+  video: 'common.channel.video',
+  music: 'common.channel.music',
+  audiobook: 'common.channel.audiobook',
+} as const;
 
 export function MediaLibraryEditor({
   api,
@@ -22,13 +27,20 @@ export function MediaLibraryEditor({
   /** Called after the server removed the library; the caller re-fetches and leaves. */
   onDeleted?: () => Promise<void> | void;
 }) {
+  const { t } = useI18n();
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [name, setName] = useState(library.name);
   const [root, setRoot] = useState('');
   const [confirmRoot, setConfirmRoot] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{
+    cause: unknown;
+    fallback:
+      | 'mediaAdmin.libraryEditor.loadFailed'
+      | 'mediaAdmin.libraryEditor.saveFailed'
+      | 'mediaAdmin.libraryEditor.deleteFailed';
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [token, setToken] = useState(''),
@@ -53,7 +65,7 @@ export function MediaLibraryEditor({
   useEffect(() => {
     const controller = new AbortController();
     setConfiguration(null);
-    setError('');
+    setError(null);
     setToken('');
     setPassword('');
     setClearToken(false);
@@ -68,7 +80,7 @@ export function MediaLibraryEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '媒体库配置读取失败');
+        if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.loadFailed' });
       });
     return () => {
       controller.abort();
@@ -89,7 +101,7 @@ export function MediaLibraryEditor({
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       const credentials = {
         ...(clearToken ? { token: '' } : token.trim() ? { token: token.trim() } : {}),
@@ -107,7 +119,7 @@ export function MediaLibraryEditor({
       );
       if (!controller.signal.aborted) onSaved(updated, rootChanged);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '保存失败，请重试');
+      if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.saveFailed' });
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setSaving(false);
@@ -119,7 +131,7 @@ export function MediaLibraryEditor({
     const controller = new AbortController();
     pending.current = controller;
     setRemoving(true);
-    setError('');
+    setError(null);
     try {
       await api.request<void>(`libraries/${library.id}`, 'DELETE', undefined, controller.signal);
       if (controller.signal.aborted) return;
@@ -128,13 +140,14 @@ export function MediaLibraryEditor({
     } catch (reason) {
       if (!controller.signal.aborted) {
         setDeleting(false);
-        setError(reason instanceof Error ? reason.message : '删除失败，请重试');
+        setError({ cause: reason, fallback: 'mediaAdmin.libraryEditor.deleteFailed' });
       }
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setRemoving(false);
     }
   };
+  const errorText = !error ? '' : error.cause instanceof Error ? formatApiError(error.cause) : t(error.fallback);
 
   return (
     <section className="media-library-workspace">
@@ -142,22 +155,22 @@ export function MediaLibraryEditor({
         <button
           className="media-back-button"
           data-media-back
-          aria-label="返回媒体库管理"
-          title="返回媒体库管理"
+          aria-label={t('mediaAdmin.pages.backToLibraries')}
+          title={t('mediaAdmin.pages.backToLibraries')}
           disabled={busy}
           onClick={close}
         >
           <Icon name="chevron-left" size={20} />
         </button>
-        <h1>编辑媒体库</h1>
+        <h1>{t('mediaAdmin.pages.editLibrary')}</h1>
       </header>
       {leaving && (
         <ConfirmSheet
           danger
-          title="放弃媒体库修改？"
-          text="媒体库修改尚未保存，离开后将丢弃本次修改。"
-          confirmText="放弃修改"
-          cancelText="继续编辑"
+          title={t('mediaAdmin.libraryEditor.discardTitle')}
+          text={t('mediaAdmin.libraryEditor.discardText')}
+          confirmText={t('mediaAdmin.create.discard')}
+          cancelText={t('mediaAdmin.metadataPage.keepEditing')}
           onCancel={() => setLeaving(false)}
           onConfirm={() => {
             setLeaving(false);
@@ -167,10 +180,10 @@ export function MediaLibraryEditor({
       )}
       {confirmRoot && configuration && (
         <ConfirmSheet
-          title="更换媒体库目录？"
-          text={`保存后将重新扫描“${root.trim()}”。新目录中相对路径相同的文件保留原有作品、整理和播放进度；旧目录独有的文件会标记为缺失，可之后在目录中清理。磁盘上的文件不会被移动或删除。`}
-          confirmText="保存并重新扫描"
-          cancelText="继续编辑"
+          title={t('mediaAdmin.libraryEditor.changeRootTitle')}
+          text={t('mediaAdmin.libraryEditor.changeRootText', { root: root.trim() })}
+          confirmText={t('mediaAdmin.libraryEditor.changeRootConfirm')}
+          cancelText={t('mediaAdmin.metadataPage.keepEditing')}
           onCancel={() => setConfirmRoot(false)}
           onConfirm={() => {
             setConfirmRoot(false);
@@ -182,10 +195,10 @@ export function MediaLibraryEditor({
         <ConfirmSheet
           danger
           busy={removing}
-          title={`删除媒体库“${library.name}”？`}
-          text="将从影音中移除此库的作品、整理结果、扫描记录、访问权限，以及所有用户在此库的播放进度、队列和收藏。不会删除磁盘或 OpenList 上的任何文件，之后可用同一目录重新建库。"
-          confirmText={removing ? '正在删除…' : '删除媒体库'}
-          cancelText="取消"
+          title={t('mediaAdmin.libraryEditor.deleteTitle', { name: library.name })}
+          text={t('mediaAdmin.libraryEditor.deleteText')}
+          confirmText={removing ? t('mediaAdmin.libraryEditor.deleting') : t('mediaAdmin.libraryEditor.deleteConfirm')}
+          cancelText={t('common.action.cancel')}
           onCancel={() => {
             if (!removing) setDeleting(false);
           }}
@@ -194,25 +207,25 @@ export function MediaLibraryEditor({
       )}
       <form
         className="media-form media-library-editor"
-        aria-label="媒体库配置"
+        aria-label={t('mediaAdmin.libraryEditor.formLabel')}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
-        {error && (
+        {errorText && (
           <div role="alert" className="media-error">
-            {error}
+            {errorText}
             {!configuration && (
               <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-                重试读取配置
+                {t('mediaAdmin.libraryEditor.retryLoad')}
               </button>
             )}
           </div>
         )}
-        {!configuration && !error && <FloatingNotice message="正在读取媒体库配置…" busy />}
+        {!configuration && !errorText && <FloatingNotice message={t('mediaAdmin.libraryEditor.loading')} busy />}
         <label>
-          媒体库名称
+          {t('mediaAdmin.libraryEditor.name')}
           <input
             name="name"
             required
@@ -226,24 +239,28 @@ export function MediaLibraryEditor({
           <>
             <div className="media-library-fields">
               <div>
-                <span>内容类型</span>
-                <p className="media-readonly-field">{kinds[configuration.kind]}</p>
+                <span>{t('mediaAdmin.create.kind')}</span>
+                <p className="media-readonly-field">{t(kinds[configuration.kind])}</p>
               </div>
               <div>
-                <span>接入方式</span>
+                <span>{t('mediaAdmin.create.storage')}</span>
                 <p className="media-readonly-field">
-                  {configuration.storage === 'openlist' ? 'OpenList' : '服务器目录'}
+                  {configuration.storage === 'openlist' ? 'OpenList' : t('mediaAdmin.create.serverFolder')}
                 </p>
               </div>
             </div>
             {configuration.storage === 'openlist' && (
               <div className="media-library-field">
-                <span>OpenList 服务地址</span>
+                <span>{t('mediaAdmin.create.openlistUrl')}</span>
                 <p className="media-readonly-field media-library-path">{configuration.openlist?.baseUrl}</p>
               </div>
             )}
             <label className="media-library-field">
-              <span>{configuration.storage === 'openlist' ? '远端目录' : '服务器目录'}</span>
+              <span>
+                {configuration.storage === 'openlist'
+                  ? t('mediaAdmin.create.remoteFolder')
+                  : t('mediaAdmin.create.serverFolder')}
+              </span>
               <input
                 name="root"
                 required
@@ -253,22 +270,28 @@ export function MediaLibraryEditor({
                 autoComplete="off"
                 value={root}
                 disabled={busy}
-                placeholder={configuration.storage === 'openlist' ? '/影视' : '/media/videos'}
+                placeholder={
+                  configuration.storage === 'openlist' ? t('mediaAdmin.create.remotePlaceholder') : '/media/videos'
+                }
                 onInput={(event) => setRoot(event.currentTarget.value)}
               />
             </label>
             {configuration.storage === 'openlist' && (
               <fieldset disabled={busy} className="media-permission-fields media-openlist-credentials">
-                <legend>访问凭据</legend>
+                <legend>{t('mediaAdmin.libraryEditor.credentials')}</legend>
                 <label>
-                  访问令牌
+                  {t('mediaAdmin.create.token')}
                   <input
                     name="token"
                     type="password"
                     autoComplete="new-password"
                     value={token}
                     disabled={clearToken}
-                    placeholder={configuration.openlist?.hasToken ? '已配置，留空保留原令牌' : '未配置，可选填'}
+                    placeholder={
+                      configuration.openlist?.hasToken
+                        ? t('mediaAdmin.libraryEditor.tokenConfigured')
+                        : t('mediaAdmin.libraryEditor.credentialOptional')
+                    }
                     onInput={(event) => setToken(event.currentTarget.value)}
                   />
                 </label>
@@ -279,18 +302,22 @@ export function MediaLibraryEditor({
                       checked={clearToken}
                       onChange={(event) => setClearToken(event.currentTarget.checked)}
                     />
-                    清除已保存的令牌
+                    {t('mediaAdmin.libraryEditor.clearToken')}
                   </label>
                 )}
                 <label>
-                  目录密码
+                  {t('mediaAdmin.create.password')}
                   <input
                     name="password"
                     type="password"
                     autoComplete="new-password"
                     value={password}
                     disabled={clearPassword}
-                    placeholder={configuration.openlist?.hasPassword ? '已配置，留空保留原密码' : '未配置，可选填'}
+                    placeholder={
+                      configuration.openlist?.hasPassword
+                        ? t('mediaAdmin.libraryEditor.passwordConfigured')
+                        : t('mediaAdmin.libraryEditor.credentialOptional')
+                    }
                     onInput={(event) => setPassword(event.currentTarget.value)}
                   />
                 </label>
@@ -301,28 +328,30 @@ export function MediaLibraryEditor({
                       checked={clearPassword}
                       onChange={(event) => setClearPassword(event.currentTarget.checked)}
                     />
-                    清除已保存的目录密码
+                    {t('mediaAdmin.libraryEditor.clearPassword')}
                   </label>
                 )}
               </fieldset>
             )}
             <p className="media-manager-note">
               {configuration.storage === 'openlist'
-                ? '可更新远端目录和访问凭据；服务地址和内容类型保持建库时的配置。更换目录后会重新扫描。'
-                : '填写服务端可访问的目录，不能位于数据目录内，也不能与其他媒体库目录重叠。更换目录后会重新扫描，扫描只读取文件。'}
+                ? t('mediaAdmin.libraryEditor.openlistNote')
+                : t('mediaAdmin.libraryEditor.localNote')}
             </p>
             <div className="media-library-field">
-              <span>访问范围</span>
+              <span>{t('mediaAdmin.create.access')}</span>
               <p className="media-readonly-field">
-                {configuration.access === 'all' ? '所有用户' : '指定用户（管理员始终可访问）'}
+                {configuration.access === 'all'
+                  ? t('mediaAdmin.create.accessAll')
+                  : t('mediaAdmin.libraryEditor.accessRestricted')}
               </p>
-              <small>可返回媒体库管理，通过“权限”调整访问范围。</small>
+              <small>{t('mediaAdmin.libraryEditor.accessHint')}</small>
             </div>
           </>
         )}
         <div className="media-toolbar media-form-footer">
           <button type="button" disabled={busy} onClick={close}>
-            取消
+            {t('common.action.cancel')}
           </button>
           <button
             className="media-primary"
@@ -333,19 +362,19 @@ export function MediaLibraryEditor({
               submit();
             }}
           >
-            {saving ? '正在保存…' : '保存修改'}
+            {saving ? t('mediaAdmin.libraryEditor.saving') : t('mediaAdmin.libraryEditor.save')}
           </button>
         </div>
       </form>
       {configuration && onDeleted && (
         <section className="media-library-danger" aria-labelledby="media-library-danger-title">
           <div>
-            <h2 id="media-library-danger-title">删除媒体库</h2>
-            <p>移除此库及其作品、进度和收藏记录，磁盘上的文件不会被删除。</p>
+            <h2 id="media-library-danger-title">{t('mediaAdmin.libraryEditor.deleteConfirm')}</h2>
+            <p>{t('mediaAdmin.libraryEditor.dangerNote')}</p>
           </div>
           <button type="button" className="media-danger-button" disabled={busy} onClick={() => setDeleting(true)}>
             <Icon name="trash" size={16} />
-            删除媒体库
+            {t('mediaAdmin.libraryEditor.deleteConfirm')}
           </button>
         </section>
       )}

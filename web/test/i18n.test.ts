@@ -261,39 +261,7 @@ describe('the sign-in page', () => {
  * Chinese UI text and are migrated batch by batch; the list may only shrink. A file
  * not listed — every new file included — must take its text from the dictionaries.
  */
-const PENDING_I18N_FILES = [
-  'features/media/components/ai-scan-jobs.tsx',
-  'features/media/components/edition-assignment.tsx',
-  'features/media/components/edition-details.tsx',
-  'features/media/components/edition-order.tsx',
-  'features/media/components/edition-organizer.tsx',
-  'features/media/components/folder-cleanup.tsx',
-  'features/media/components/folder-recognition.tsx',
-  'features/media/components/folders.tsx',
-  'features/media/components/library-create.tsx',
-  'features/media/components/library-editor.tsx',
-  'features/media/components/library-list.tsx',
-  'features/media/components/metadata-editor.tsx',
-  'features/media/components/metadata-matcher.tsx',
-  'features/media/components/metadata-page.tsx',
-  'features/media/components/metadata-sources.tsx',
-  'features/media/components/missing-edition.tsx',
-  'features/media/components/parent-editor.tsx',
-  'features/media/components/permissions.tsx',
-  'features/media/components/resource-info.tsx',
-  'features/media/components/resource-panel.tsx',
-  'features/media/components/resource-summary.tsx',
-  'features/media/components/scan-feedback.ts',
-  'features/media/components/scan-jobs.tsx',
-  'features/media/components/scan-settings.tsx',
-  'features/media/components/scrape-jobs.tsx',
-  'features/media/components/video-hierarchy-editor.tsx',
-  'features/media/pages/MediaFoldersPage.tsx',
-  'features/media/pages/MediaItemManagementPages.tsx',
-  'features/media/pages/MediaLibrariesPage.tsx',
-  'features/media/pages/MediaLibraryEditorPages.tsx',
-  'features/media/pages/MediaTasksPage.tsx',
-];
+const PENDING_I18N_FILES: string[] = [];
 
 /**
  * Files whose Chinese is in regular-expression literals that parse text formats

@@ -5,6 +5,7 @@ import { Sheet } from '../../../ui/sheet.tsx';
 import { ResourceInfo } from './resource-info.tsx';
 import { EditionTools, type EditionDetailsProps } from './edition-details.tsx';
 import type { MediaApi } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 type ResourcePanelKind = 'files' | 'versions' | 'source';
 type ResourcePanelProps = {
@@ -35,9 +36,11 @@ export function ResourcePanel({
   onPanelChange,
   showTrigger = true,
 }: ResourcePanelProps) {
+  const { t } = useI18n();
   const [panel, setPanel] = useState<ResourcePanelKind | null>(null);
   const files = [...new Map(assets.map((asset) => [asset.id, asset])).values()];
   const manage = !!(editionOptions?.onUpdated || editionOptions?.onAssigned || editionOptions?.onRename);
+  const versionsLabel = manage ? t('mediaAdmin.resource.manageVersions') : t('mediaAdmin.resource.playbackVersions');
 
   useEffect(() => {
     setPanel(openPanel ?? null);
@@ -57,7 +60,13 @@ export function ResourcePanel({
     <Sheet
       className="media-modal"
       size="wide"
-      title={panel === 'files' ? '资源信息' : panel === 'source' ? '来源' : manage ? '版本管理' : '播放版本'}
+      title={
+        panel === 'files'
+          ? t('mediaAdmin.resource.title')
+          : panel === 'source'
+            ? t('mediaAdmin.resource.source')
+            : versionsLabel
+      }
       busy={!!editionOptions?.busy}
       onClose={close}
     >
@@ -68,7 +77,7 @@ export function ResourcePanel({
               <ResourceInfo key={asset.id} api={api} assetId={asset.id} title={asset.title} expanded />
             ))
           ) : (
-            <p className="media-resource-empty">暂无资源。</p>
+            <p className="media-resource-empty">{t('mediaAdmin.resource.empty')}</p>
           )
         ) : panel === 'source' ? (
           sourceInfo
@@ -88,23 +97,23 @@ export function ResourcePanel({
       {modal}
       <section className="media-resource-panel media-resource-trigger">
         <header>
-          <h2>资源信息</h2>
+          <h2>{t('mediaAdmin.resource.title')}</h2>
           <ActionMenu
             className="media-icon-button"
-            label="资源信息操作"
+            label={t('mediaAdmin.resource.actions')}
             items={[
               files.length > 0 && {
-                label: '资源信息',
+                label: t('mediaAdmin.resource.title'),
                 icon: <Icon name="file-text" size={16} />,
                 onSelect: () => open('files'),
               },
               (manage || !!versionPicker) && {
-                label: manage ? '版本管理' : '播放版本',
+                label: versionsLabel,
                 icon: <Icon name="versions" size={16} />,
                 onSelect: () => open('versions'),
               },
               !!sourceInfo && {
-                label: '来源',
+                label: t('mediaAdmin.resource.source'),
                 icon: <Icon name="file-text" size={16} />,
                 onSelect: () => open('source'),
               },

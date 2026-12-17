@@ -4,6 +4,7 @@ import { ActionMenu } from '../../../ui/action-menu.tsx';
 import type { Library, MediaApi, ScanJob } from '../api/media-api.ts';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
 import { scanFeedback } from './scan-feedback.ts';
+import { formatDate, getLocale, t as translate, useI18n } from '../../../shared/i18n/index.ts';
 interface Summary {
   id: string;
   root: string;
@@ -15,25 +16,40 @@ export interface LibraryListPosition {
   query: string;
   page: number;
 }
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
+const labels = {
+  video: 'common.channel.video',
+  music: 'common.channel.music',
+  audiobook: 'common.channel.audiobook',
+} as const;
 const icons: Record<string, IconName> = { video: 'video', music: 'music', audiobook: 'audiobook' };
 const count = (library: Library, summary: Summary) =>
   library.kind === 'video'
-    ? `${summary.counts.movie || 0} 部电影 · ${summary.counts.series || 0} 部剧集`
+    ? translate('mediaAdmin.libraryList.videoSummary', {
+        movies: translate('mediaAdmin.libraryList.movieCount', { count: summary.counts.movie || 0 }),
+        series: translate('mediaAdmin.libraryList.seriesCount', { count: summary.counts.series || 0 }),
+      })
     : library.kind === 'music'
-      ? `${summary.counts.album || 0} 张专辑 · ${summary.counts.track || 0} 首曲目`
-      : `${summary.counts.audiobook || 0} 部作品 · ${summary.chapters} 章（全部版本）`;
+      ? translate('mediaAdmin.libraryList.musicSummary', {
+          albums: translate('mediaAdmin.libraryList.albumCount', { count: summary.counts.album || 0 }),
+          tracks: translate('mediaAdmin.libraryList.trackCount', { count: summary.counts.track || 0 }),
+        })
+      : translate('mediaAdmin.libraryList.audiobookSummary', {
+          books: translate('mediaAdmin.libraryList.audiobookCount', { count: summary.counts.audiobook || 0 }),
+          chapters: translate('mediaAdmin.libraryList.chapterCount', { count: summary.chapters }),
+        });
 /** "今天 09:12", "昨天 21:40", or "3月8日 09:12": when the last scan finished. */
 export function scanTime(at: number, now = Date.now()): string {
   const date = new Date(at),
     day = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   const days = Math.round((day(new Date(now)) - day(date)) / 86400000);
-  return days === 0
-    ? '今天 ' + clock
-    : days === 1
-      ? '昨天 ' + clock
-      : `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
+  if (days === 0) return translate('mediaAdmin.libraryList.scanTimeToday', { time: clock });
+  if (days === 1) return translate('mediaAdmin.libraryList.scanTimeYesterday', { time: clock });
+  const dayLabel =
+    getLocale() === 'zh-CN'
+      ? translate('mediaAdmin.libraryList.scanTimeMonthDay', { month: date.getMonth() + 1, day: date.getDate() })
+      : formatDate(at, { month: 'short', day: 'numeric' });
+  return translate('mediaAdmin.libraryList.scanTimeDate', { date: dayLabel, time: clock });
 }
 /**
  * The latest scan of one library, as prototype 20 draws it: a running scan with its
@@ -53,26 +69,27 @@ function ScanState({
   onCancel?: (job: ScanJob) => void;
   onDetails?: () => void;
 }) {
+  const { t } = useI18n();
   if (job && (job.state === 'running' || job.state === 'queued')) {
     const percent = job.total ? Math.min(100, Math.round((job.inspected / job.total) * 100)) : null;
     return (
       <div className="media-library-scan" data-state="running">
         <span role="status">
           {job.state === 'queued'
-            ? '排队等待扫描'
+            ? t('mediaAdmin.libraryList.scanQueued')
             : percent !== null
-              ? `正在扫描 · 已处理 ${percent}%`
-              : `正在扫描 · 已检查 ${job.inspected} 个文件`}
+              ? t('mediaAdmin.libraryList.scanPercent', { percent })
+              : t('mediaAdmin.libraryList.scanInspected', { count: job.inspected })}
         </span>
         <progress
           className="media-library-progress"
           max={100}
           {...(percent !== null ? { value: percent } : {})}
-          aria-label="扫描进度"
+          aria-label={t('mediaAdmin.libraryList.scanProgress')}
         />
         {onCancel && (
           <button disabled={busy} onClick={() => onCancel(job)}>
-            取消
+            {t('common.action.cancel')}
           </button>
         )}
       </div>
@@ -87,11 +104,11 @@ function ScanState({
         <span className="media-library-scan-actions">
           {onDetails && (
             <button className="media-library-details" onClick={onDetails}>
-              查看详情
+              {t('mediaAdmin.libraryList.viewDetails')}
             </button>
           )}
           <button disabled={busy} onClick={onScan}>
-            重试
+            {t('common.action.retry')}
           </button>
         </span>
       </div>
@@ -100,14 +117,15 @@ function ScanState({
     <div className="media-library-scan" data-state="idle">
       {job?.finishedAt ? (
         <span className="media-library-scan-time">
-          {job.state === 'cancelled' ? '上次扫描已取消 · ' : '上次扫描 '}
-          {scanTime(job.finishedAt)}
+          {job.state === 'cancelled'
+            ? t('mediaAdmin.libraryList.lastScanCancelled', { time: scanTime(job.finishedAt) })
+            : t('mediaAdmin.libraryList.lastScan', { time: scanTime(job.finishedAt) })}
         </span>
       ) : job ? null : (
-        <span className="media-library-scan-time">尚未扫描</span>
+        <span className="media-library-scan-time">{t('mediaAdmin.libraryList.notScanned')}</span>
       )}
       <button disabled={busy} onClick={onScan}>
-        {job ? '重新扫描' : '开始扫描'}
+        {job ? t('mediaAdmin.libraryList.rescan') : t('mediaAdmin.libraryList.startScan')}
       </button>
     </div>
   );
@@ -139,6 +157,7 @@ export function MediaLibraryList({
   onCancel?: (job: ScanJob) => void;
   onDetails?: (library: Library) => void;
 }) {
+  const { t } = useI18n();
   const latest = new Map((jobs ?? []).filter((job) => job.libraryId).map((job) => [job.libraryId!, job]));
   const [summaries, setSummaries] = useState<Summary[]>([]),
     [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
@@ -163,7 +182,7 @@ export function MediaLibraryList({
   }, [api, ids, retry]);
   const summariesById = new Map(summaries.map((summary) => [summary.id, summary]));
   const filtered = libraries.filter((library) =>
-    [library.name, labels[library.kind], summariesById.get(library.id)?.root]
+    [library.name, t(labels[library.kind]), summariesById.get(library.id)?.root]
       .join(' ')
       .toLocaleLowerCase()
       .includes(position.query.trim().toLocaleLowerCase()),
@@ -171,26 +190,26 @@ export function MediaLibraryList({
   const last = Math.max(0, Math.ceil(filtered.length / 30) - 1),
     page = Math.min(position.page, last);
   return (
-    <section aria-label="全部媒体库">
+    <section aria-label={t('mediaAdmin.pages.allLibraries')}>
       {(libraries.length > 10 || position.query) && (
         <div className="media-library-find">
           <label>
-            查找媒体库
+            {t('mediaAdmin.libraryList.find')}
             <input
               type="search"
               value={position.query}
-              placeholder="名称、类型或目录"
+              placeholder={t('mediaAdmin.libraryList.findPlaceholder')}
               onInput={(event) => onPosition({ query: event.currentTarget.value, page: 0 })}
             />
           </label>
-          <small>{filtered.length} 个</small>
+          <small>{t('mediaAdmin.libraryList.matchCount', { count: filtered.length })}</small>
         </div>
       )}
-      {status === 'loading' && <FloatingNotice message="正在读取目录与索引数量…" busy />}
+      {status === 'loading' && <FloatingNotice message={t('mediaAdmin.libraryList.loadingSummaries')} busy />}
       {status === 'error' && (
         <div className="media-error" role="alert">
-          <p>媒体库摘要读取失败，仍可管理媒体库。</p>
-          <button onClick={() => setRetry((value) => value + 1)}>重试读取摘要</button>
+          <p>{t('mediaAdmin.libraryList.summaryFailed')}</p>
+          <button onClick={() => setRetry((value) => value + 1)}>{t('mediaAdmin.libraryList.retrySummary')}</button>
         </div>
       )}
       <div className="media-library-list">
@@ -205,10 +224,10 @@ export function MediaLibraryList({
               <span className="media-library-copy">
                 <strong>
                   <span className="media-library-name">{library.name}</span>{' '}
-                  <em className="media-library-kind">{labels[library.kind]}</em>
+                  <em className="media-library-kind">{t(labels[library.kind])}</em>
                   {library.access !== 'all' && (
                     <em className="media-library-kind" data-access="restricted">
-                      指定用户
+                      {t('mediaAdmin.permissions.restricted')}
                     </em>
                   )}
                 </strong>
@@ -221,17 +240,19 @@ export function MediaLibraryList({
                     </small>
                   </>
                 ) : status === 'ready' ? (
-                  <small>目录与数量暂不可用</small>
+                  <small>{t('mediaAdmin.libraryList.directoryUnavailable')}</small>
                 ) : null}
               </span>
               <ActionMenu
                 className="media-library-actions media-icon-button"
-                label={'媒体库操作 ' + library.name}
+                label={t('mediaAdmin.libraryList.actionsLabel', { name: library.name })}
                 title={library.name}
                 items={[
-                  { label: '编辑媒体库', disabled: busy, onSelect: () => onEdit(library) },
-                  { label: '访问权限', onSelect: () => onPermissions(library) },
-                  ...(onDetails ? [{ label: '扫描记录', onSelect: () => onDetails(library) }] : []),
+                  { label: t('mediaAdmin.pages.editLibrary'), disabled: busy, onSelect: () => onEdit(library) },
+                  { label: t('mediaAdmin.pages.permissionsTitle'), onSelect: () => onPermissions(library) },
+                  ...(onDetails
+                    ? [{ label: t('mediaAdmin.pages.scanHistory'), onSelect: () => onDetails(library) }]
+                    : []),
                 ]}
               />
               <footer className="media-library-footer">
@@ -241,9 +262,9 @@ export function MediaLibraryList({
                 >
                   {summary
                     ? summary.missingFiles > 0
-                      ? summary.missingFiles + ' 个文件缺失'
-                      : '无缺失文件'
-                    : '摘要暂不可用'}
+                      ? t('mediaAdmin.libraryList.missingFiles', { count: summary.missingFiles })
+                      : t('mediaAdmin.libraryList.noMissingFiles')
+                    : t('mediaAdmin.libraryList.summaryUnavailable')}
                 </span>
                 {jobs ? (
                   <ScanState
@@ -255,7 +276,7 @@ export function MediaLibraryList({
                   />
                 ) : (
                   <button disabled={busy} onClick={() => onScan(library.id)}>
-                    重新扫描
+                    {t('mediaAdmin.libraryList.rescan')}
                   </button>
                 )}
               </footer>
@@ -265,19 +286,20 @@ export function MediaLibraryList({
       </div>
       {!filtered.length && !!libraries.length && (
         <p className="media-manager-note">
-          没有符合查找条件的媒体库。<button onClick={() => onPosition({ query: '', page: 0 })}>清除查找</button>
+          {t('mediaAdmin.libraryList.noMatch')}
+          <button onClick={() => onPosition({ query: '', page: 0 })}>{t('mediaAdmin.libraryList.clearFind')}</button>
         </p>
       )}
       {last > 0 && (
-        <nav className="media-toolbar" aria-label="媒体库分页">
+        <nav className="media-toolbar" aria-label={t('mediaAdmin.libraryList.pages')}>
           <button disabled={!page} onClick={() => onPosition({ ...position, page: page - 1 })}>
-            上一页
+            {t('mediaAdmin.order.previous')}
           </button>
           <span>
             {page + 1} / {last + 1}
           </span>
           <button disabled={page === last} onClick={() => onPosition({ ...position, page: page + 1 })}>
-            下一页
+            {t('mediaAdmin.order.next')}
           </button>
         </nav>
       )}

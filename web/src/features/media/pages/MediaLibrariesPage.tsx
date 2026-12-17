@@ -12,6 +12,7 @@ import { MediaLibraryList } from '../components/library-list.tsx';
 import { MediaLibraryCreate } from '../components/library-create.tsx';
 import { MediaScanSettings } from '../components/scan-settings.tsx';
 import type { Library, MediaChannel, ScanJob } from '../api/media-api.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 const channels: MediaChannel[] = ['video', 'music', 'audiobook'];
 function safeChannel(value: string | undefined): MediaChannel {
@@ -19,6 +20,7 @@ function safeChannel(value: string | undefined): MediaChannel {
 }
 
 export function MediaLibrariesPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   // Opened from 我的, back returns there; otherwise to the channel's 影音设置.
@@ -29,14 +31,17 @@ export function MediaLibrariesPage() {
   const queryClient = useQueryClient();
   const [position, setPosition] = useState({ query: '', page: 0 });
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState('');
+  const [actionError, setActionError] = useState<{
+    cause: unknown;
+    fallback: 'mediaAdmin.pages.scanRequestFailed' | 'mediaAdmin.pages.cancelScanFailed';
+  } | null>(null);
   const query = useQuery(librariesQuery(runtime));
   // The latest scan of every library, polled so a running scan's progress moves on its card.
   const jobs = useQuery({ ...jobsQuery(runtime), enabled: role === 'admin' });
   if (role !== 'admin')
     return (
-      <MediaPageFrame title="媒体库管理">
-        <Callout tone="error">需要管理员权限。</Callout>
+      <MediaPageFrame title={t('mediaAdmin.pages.librariesTitle')}>
+        <Callout tone="error">{t('mediaAdmin.pages.adminRequired')}</Callout>
       </MediaPageFrame>
     );
   // The legacy manager is a shared workspace: opening it from any channel
@@ -48,15 +53,19 @@ export function MediaLibrariesPage() {
       state: { returnTo: `/media/${channel}/settings/libraries` },
     });
   // Progress is shown on the library's own card, so starting or cancelling stays on this page.
-  const act = async (id: string, action: () => Promise<unknown>, fallback: string) => {
+  const act = async (
+    id: string,
+    action: () => Promise<unknown>,
+    fallback: 'mediaAdmin.pages.scanRequestFailed' | 'mediaAdmin.pages.cancelScanFailed',
+  ) => {
     if (busyId) return;
     setBusyId(id);
-    setActionError('');
+    setActionError(null);
     try {
       await action();
       await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : fallback);
+      setActionError({ cause: error, fallback });
     } finally {
       setBusyId(null);
     }
@@ -65,24 +74,29 @@ export function MediaLibrariesPage() {
     act(
       id,
       () => runtime.mediaApi.request(`libraries/${encodeURIComponent(id)}/scan`, 'POST'),
-      '扫描请求失败，请稍后重试。',
+      'mediaAdmin.pages.scanRequestFailed',
     );
   const cancel = (job: ScanJob) =>
     act(
       job.libraryId ?? job.id,
       () => runtime.mediaApi.request(`jobs/${encodeURIComponent(job.id)}/cancel`, 'POST'),
-      '取消扫描失败，请稍后重试。',
+      'mediaAdmin.pages.cancelScanFailed',
     );
+  const actionErrorText = !actionError
+    ? ''
+    : actionError.cause instanceof Error
+      ? formatApiError(actionError.cause)
+      : t(actionError.fallback);
   const create = () => navigate(`/media/${channel}/settings/libraries/new`);
   const ready = !query.isPending && !query.error;
   return (
     <MediaPageFrame
       className="media-manager-workspace"
-      title="媒体库管理"
+      title={t('mediaAdmin.pages.librariesTitle')}
       backTo={fromMine ? '/me' : `/media/${channel}`}
-      backLabel={fromMine ? '返回我的' : '返回频道'}
+      backLabel={fromMine ? t('mediaAdmin.pages.backToMine') : t('mediaAdmin.pages.backToChannel')}
     >
-      <FloatingNotice message={actionError} error />
+      <FloatingNotice message={actionErrorText} error />
       <QueryFeedback
         pending={query.isPending}
         error={query.error}
@@ -92,7 +106,7 @@ export function MediaLibrariesPage() {
       />
       {ready && libraries.length > 0 && (
         <div className="media-manager-bar">
-          <span>{libraries.length} 个媒体库</span>
+          <span>{t('mediaAdmin.pages.libraryCount', { count: libraries.length })}</span>
           <button
             type="button"
             onClick={() =>
@@ -102,11 +116,11 @@ export function MediaLibrariesPage() {
             }
           >
             <Icon name="refresh" size={16} />
-            扫描与刮削
+            {t('mediaAdmin.pages.tasksTitle')}
           </button>
           <button type="button" className="media-primary" onClick={create}>
             <Icon name="plus" size={16} />
-            新建媒体库
+            {t('mediaAdmin.pages.createLibrary')}
           </button>
         </div>
       )}
@@ -136,15 +150,15 @@ export function MediaLibrariesPage() {
             />
           )}
           {ready && libraries.length === 0 && (
-            <section className="media-library-empty" aria-label="媒体库空状态">
+            <section className="media-library-empty" aria-label={t('mediaAdmin.pages.emptyLibrariesLabel')}>
               <span className="media-empty-emblem">
                 <Icon name="folder-browse" size={32} />
               </span>
-              <h2>还没有媒体库</h2>
-              <p>添加服务端能读取的影视、音乐或有声书目录，创建后会自动扫描。</p>
+              <h2>{t('mediaAdmin.pages.emptyLibrariesTitle')}</h2>
+              <p>{t('mediaAdmin.pages.emptyLibrariesBody')}</p>
               <button type="button" className="media-primary" onClick={create}>
                 <Icon name="plus" size={16} />
-                新建媒体库
+                {t('mediaAdmin.pages.createLibrary')}
               </button>
             </section>
           )}
@@ -156,6 +170,7 @@ export function MediaLibrariesPage() {
 }
 
 export function MediaLibraryCreatePage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const { channel: routeChannel } = useParams();
@@ -164,17 +179,17 @@ export function MediaLibraryCreatePage() {
   const role = useAuthStore((state) => state.verifiedUser?.role);
   if (role !== 'admin')
     return (
-      <MediaPageFrame title="新建媒体库">
-        <Callout tone="error">需要管理员权限。</Callout>
+      <MediaPageFrame title={t('mediaAdmin.pages.createLibrary')}>
+        <Callout tone="error">{t('mediaAdmin.pages.adminRequired')}</Callout>
       </MediaPageFrame>
     );
   const mediaChannel = channel;
   return (
     <MediaPageFrame
       className="media-manager-workspace"
-      title="新建媒体库"
+      title={t('mediaAdmin.pages.createLibrary')}
       backTo={`/media/${channel}/settings/libraries`}
-      backLabel="返回媒体库管理"
+      backLabel={t('mediaAdmin.pages.backToLibraries')}
     >
       <MediaLibraryCreate
         api={runtime.mediaApi}

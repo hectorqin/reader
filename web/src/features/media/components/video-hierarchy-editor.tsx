@@ -3,6 +3,7 @@ import { mediaActionError } from './action-error.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/errors.ts';
 import type { Detail, Item, MediaApi } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 export function VideoHierarchyEditor({
   api,
@@ -13,6 +14,7 @@ export function VideoHierarchyEditor({
   item: Detail;
   onUpdated: (item: Detail) => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [search, setSearch] = useState(''),
@@ -25,20 +27,25 @@ export function VideoHierarchyEditor({
   const [number, setNumber] = useState(String(item.ordinal ?? '')),
     [preview, setPreview] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+    [error, setError] = useState<{
+      cause: unknown;
+      fallback: 'mediaAdmin.videoHierarchy.loadFailed' | 'mediaAdmin.videoHierarchy.saveFailed';
+    } | null>(null),
     [conflict, setConflict] = useState(false);
   const [creating, setCreating] = useState(false),
     [seriesTitle, setSeriesTitle] = useState(''),
     [seasonNumber, setSeasonNumber] = useState('1');
   const pending = useRef<AbortController | null>(null),
-    isSeason = item.kind === 'season',
-    label = isSeason ? '季' : '集';
+    isSeason = item.kind === 'season';
+  const numberLabel = isSeason
+    ? t('mediaAdmin.videoHierarchy.seasonNumber')
+    : t('mediaAdmin.videoHierarchy.episodeNumber');
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setBusy(true);
-    setError('');
+    setError(null);
     setShows([]);
     setShow(null);
     setTarget(null);
@@ -54,7 +61,7 @@ export function VideoHierarchyEditor({
         }
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(mediaActionError(reason, '读取剧集失败'));
+        if (!controller.signal.aborted) setError({ cause: reason, fallback: 'mediaAdmin.videoHierarchy.loadFailed' });
       })
       .finally(() => {
         if (!controller.signal.aborted) setBusy(false);
@@ -71,12 +78,12 @@ export function VideoHierarchyEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await operation(controller.signal);
     } catch (reason) {
       if (!controller.signal.aborted) {
-        setError(mediaActionError(reason, '整理失败'));
+        setError({ cause: reason, fallback: 'mediaAdmin.videoHierarchy.saveFailed' });
         if (reason instanceof ApiError && reason.code === 'MEDIA_PARENT_CHANGED') {
           setConflict(true);
           setPreview(false);
@@ -88,6 +95,7 @@ export function VideoHierarchyEditor({
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = error ? mediaActionError(error.cause, t(error.fallback)) : '';
   const select = (candidate: Item) =>
     void run(async (signal) => {
       const detail = await api.detail(candidate.id, signal);
@@ -118,26 +126,35 @@ export function VideoHierarchyEditor({
         onUpdated(updated);
       }
     });
+  const previewTarget =
+    (show?.title ?? seriesTitle.trim()) +
+    (!isSeason
+      ? ' / ' +
+        (creating ? t('mediaAdmin.recognition.season', { season: Number(seasonNumber) }) : (target?.title ?? ''))
+      : '');
   return (
     <section className="media-parent-editor">
       <button disabled={busy} onClick={() => setOpen((value) => !value)}>
-        {open ? '收起季集整理' : '调整归属与' + label + '号'}
+        {open
+          ? t('mediaAdmin.videoHierarchy.collapse')
+          : isSeason
+            ? t('mediaAdmin.videoHierarchy.toggleSeason')
+            : t('mediaAdmin.videoHierarchy.toggleEpisode')}
       </button>
       {open && (
         <>
-          <h2>整理{isSeason ? '季' : '单集'}</h2>
-          <p>
-            保留文件、版本与播放进度。修改后清除{isSeason ? '本季及其单集' : '本集'}的 TMDB
-            匹配和候选，需要重新确认；人工元数据保留。已有相同编号时不会自动合并。
-          </p>
-          {error && (
+          <h2>
+            {isSeason ? t('mediaAdmin.videoHierarchy.headingSeason') : t('mediaAdmin.videoHierarchy.headingEpisode')}
+          </h2>
+          <p>{isSeason ? t('mediaAdmin.videoHierarchy.introSeason') : t('mediaAdmin.videoHierarchy.introEpisode')}</p>
+          {errorText && (
             <p className="media-error" role="alert">
-              {error}
+              {errorText}
             </p>
           )}
           {conflict ? (
             <p role="status">
-              归属或编号已变化。
+              {t('mediaAdmin.videoHierarchy.conflict')}
               <button
                 disabled={busy}
                 onClick={() =>
@@ -151,7 +168,7 @@ export function VideoHierarchyEditor({
                   })
                 }
               >
-                刷新当前归属
+                {t('mediaAdmin.parentEditor.refresh')}
               </button>
             </p>
           ) : (
@@ -159,29 +176,38 @@ export function VideoHierarchyEditor({
               {preview && (target || creating) ? (
                 <div className="media-parent-preview">
                   <p>
-                    {creating ? '新建目标后，将' : '将'}“{item.title}”归入“{show?.title ?? seriesTitle.trim()}
-                    {!isSeason ? ' / ' + (creating ? '第 ' + Number(seasonNumber) + ' 季' : target?.title) : ''}
-                    ”，编号改为第 {Number(number)} {label}。
+                    {t(
+                      creating
+                        ? isSeason
+                          ? 'mediaAdmin.videoHierarchy.previewCreateSeason'
+                          : 'mediaAdmin.videoHierarchy.previewCreateEpisode'
+                        : isSeason
+                          ? 'mediaAdmin.videoHierarchy.previewMoveSeason'
+                          : 'mediaAdmin.videoHierarchy.previewMoveEpisode',
+                      { title: item.title, target: previewTarget, number: Number(number) },
+                    )}
                   </p>
                   <p>
-                    本操作不移动文件，也不自动更改标题。{creating ? '创建与归属调整一起保存，同名剧集不自动合并。' : ''}
+                    {creating
+                      ? t('mediaAdmin.videoHierarchy.previewCreateNote')
+                      : t('mediaAdmin.videoHierarchy.previewMoveNote')}
                   </p>
                   <button disabled={busy} onClick={save}>
-                    确认季集整理
+                    {t('mediaAdmin.videoHierarchy.confirm')}
                   </button>
                   <button disabled={busy} onClick={() => setPreview(false)}>
-                    返回选择
+                    {t('mediaAdmin.videoHierarchy.backToSelect')}
                   </button>
                 </div>
               ) : creating ? (
                 <>
                   {show ? (
-                    <p>所属剧集：{show.title}</p>
+                    <p>{t('mediaAdmin.videoHierarchy.parentSeries', { title: show.title })}</p>
                   ) : (
                     <label>
-                      新剧集名称
+                      {t('mediaAdmin.videoHierarchy.newSeriesTitle')}
                       <input
-                        aria-label="新剧集名称"
+                        aria-label={t('mediaAdmin.videoHierarchy.newSeriesTitle')}
                         maxLength={200}
                         disabled={busy}
                         value={seriesTitle}
@@ -191,9 +217,9 @@ export function VideoHierarchyEditor({
                   )}
                   {!isSeason && (
                     <label>
-                      新季号
+                      {t('mediaAdmin.videoHierarchy.newSeasonNumber')}
                       <input
-                        aria-label="新季号"
+                        aria-label={t('mediaAdmin.videoHierarchy.newSeasonNumber')}
                         type="number"
                         min={0}
                         max={9999}
@@ -204,9 +230,9 @@ export function VideoHierarchyEditor({
                     </label>
                   )}
                   <label>
-                    {label}号
+                    {numberLabel}
                     <input
-                      aria-label={label + '号'}
+                      aria-label={numberLabel}
                       type="number"
                       min={isSeason ? 0 : 1}
                       max={isSeason ? 9999 : 99999}
@@ -219,7 +245,7 @@ export function VideoHierarchyEditor({
                     disabled={busy || !valid || !validCreate || item.ordinal === undefined}
                     onClick={() => setPreview(true)}
                   >
-                    预览新建归属
+                    {t('mediaAdmin.videoHierarchy.previewCreate')}
                   </button>
                   <button
                     disabled={busy}
@@ -228,7 +254,7 @@ export function VideoHierarchyEditor({
                       setPreview(false);
                     }}
                   >
-                    取消新建
+                    {t('mediaAdmin.assign.cancelCreate')}
                   </button>
                 </>
               ) : (
@@ -243,28 +269,28 @@ export function VideoHierarchyEditor({
                     }}
                   >
                     <input
-                      aria-label="查找目标剧集"
-                      placeholder="输入目标剧集名称"
+                      aria-label={t('mediaAdmin.videoHierarchy.findSeriesAria')}
+                      placeholder={t('mediaAdmin.videoHierarchy.findSeriesPlaceholder')}
                       disabled={busy}
                       value={query}
                       onInput={(event) => setQuery(event.currentTarget.value)}
                       maxLength={200}
                     />
-                    <button disabled={busy}>查找剧集</button>
+                    <button disabled={busy}>{t('mediaAdmin.videoHierarchy.findSeries')}</button>
                   </form>
                   {!show ? (
                     shows.map((candidate) => (
                       <div className="media-row" key={candidate.id}>
                         <span>{candidate.title}</span>
                         <button disabled={busy} onClick={() => select(candidate)}>
-                          选择剧集
+                          {t('mediaAdmin.videoHierarchy.chooseSeries')}
                         </button>
                       </div>
                     ))
                   ) : (
                     <>
                       <p>
-                        目标剧集：{show.title}{' '}
+                        {t('mediaAdmin.videoHierarchy.targetSeries', { title: show.title })}{' '}
                         <button
                           disabled={busy}
                           onClick={() => {
@@ -272,26 +298,29 @@ export function VideoHierarchyEditor({
                             setTarget(null);
                           }}
                         >
-                          重新选择剧集
+                          {t('mediaAdmin.videoHierarchy.rechooseSeries')}
                         </button>
                       </p>
                       {!isSeason && (
                         <label>
-                          目标季
+                          {t('mediaAdmin.videoHierarchy.targetSeason')}
                           <MediaSelect
-                            aria-label="目标季"
+                            aria-label={t('mediaAdmin.videoHierarchy.targetSeason')}
                             disabled={busy}
                             value={target?.id ?? ''}
                             onChange={(event) =>
                               setTarget(show.children.find((child) => child.id === event.currentTarget.value) ?? null)
                             }
                           >
-                            <option value="">请选择</option>
+                            <option value="">{t('mediaAdmin.videoHierarchy.chooseOption')}</option>
                             {show.children
                               .filter((child) => child.kind === 'season')
                               .map((child) => (
                                 <option key={child.id} value={child.id}>
-                                  {child.title}（第 {child.ordinal} 季）
+                                  {t('mediaAdmin.videoHierarchy.seasonOption', {
+                                    title: child.title,
+                                    season: child.ordinal ?? '',
+                                  })}
                                 </option>
                               ))}
                           </MediaSelect>
@@ -305,17 +334,17 @@ export function VideoHierarchyEditor({
                         disabled={busy || offset === 0}
                         onClick={() => setOffset((value) => Math.max(0, value - 60))}
                       >
-                        上一页
+                        {t('mediaAdmin.order.previous')}
                       </button>
                       <span>
                         {Math.floor(offset / 60) + 1} / {Math.ceil(total / 60)}
                       </span>
                       <button disabled={busy || offset + 60 >= total} onClick={() => setOffset((value) => value + 60)}>
-                        下一页
+                        {t('mediaAdmin.order.next')}
                       </button>
                     </nav>
                   )}
-                  {!busy && !error && !shows.length && <p>没有匹配的剧集，请调整搜索词。</p>}
+                  {!busy && !error && !shows.length && <p>{t('mediaAdmin.videoHierarchy.noSeries')}</p>}
                   {(!show || !isSeason) && (
                     <button
                       disabled={busy}
@@ -324,15 +353,15 @@ export function VideoHierarchyEditor({
                         setCreating(true);
                       }}
                     >
-                      {show ? '新建季并整理' : '新建剧集并整理'}
+                      {show ? t('mediaAdmin.videoHierarchy.createSeason') : t('mediaAdmin.videoHierarchy.createSeries')}
                     </button>
                   )}
                   {target && (
                     <>
                       <label>
-                        {label}号
+                        {numberLabel}
                         <input
-                          aria-label={label + '号'}
+                          aria-label={numberLabel}
                           type="number"
                           min={isSeason ? 0 : 1}
                           max={isSeason ? 9999 : 99999}
@@ -342,7 +371,7 @@ export function VideoHierarchyEditor({
                         />
                       </label>
                       <button disabled={busy || !valid || item.ordinal === undefined} onClick={() => setPreview(true)}>
-                        预览季集整理
+                        {t('mediaAdmin.videoHierarchy.previewMove')}
                       </button>
                     </>
                   )}
@@ -350,7 +379,7 @@ export function VideoHierarchyEditor({
               )}
             </>
           )}
-          {busy && <p role="status">正在处理…</p>}
+          {busy && <p role="status">{t('mediaAdmin.recognition.working')}</p>}
         </>
       )}
     </section>

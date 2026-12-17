@@ -9,9 +9,10 @@ import { EditionAssignment } from './edition-assignment.tsx';
 import { EditionOrganizer } from './edition-organizer.tsx';
 import { EditionOrder } from './edition-order.tsx';
 import { MissingEdition } from './missing-edition.tsx';
+import { t as translate, useI18n } from '../../../shared/i18n/index.ts';
 
 function duration(part: Part): string {
-  if (part.end === null) return '时长未知';
+  if (part.end === null) return translate('mediaAdmin.edition.durationUnknown');
   const seconds = Math.max(0, Math.floor(part.end - part.start));
   return seconds >= 3600
     ? `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
@@ -48,6 +49,7 @@ export interface EditionDetailsProps {
 }
 export function EditionDetails(props: EditionDetailsProps) {
   const { edition, busy, onPlay, onQueue, onRefresh, layout = 'inline', showTools = true } = props;
+  const { t } = useI18n();
   const [localPosition, setPosition] = useState<ChapterPosition>({ query: '', page: 0 });
   const location = props.position ?? localPosition,
     { query, page } = location,
@@ -70,24 +72,29 @@ export function EditionDetails(props: EditionDetailsProps) {
     <section className={'media-edition' + (layout === 'detail' ? ' media-edition-detail' : '')}>
       <div className="media-edition-content">
         <div className="media-chapter-heading">
-          <h2>{props.item?.kind === 'audiobook' ? '章节' : edition.label}</h2>
+          <h2>{props.item?.kind === 'audiobook' ? t('mediaAdmin.edition.chapters') : edition.label}</h2>
           {preview && (
-            <button onClick={props.onShowAll} aria-label="全部章节">
-              全部 {edition.parts.length} 章
+            <button onClick={props.onShowAll} aria-label={t('mediaAdmin.edition.allChapters')}>
+              {t('mediaAdmin.edition.allChaptersCount', { count: edition.parts.length })}
             </button>
           )}
         </div>
         {!preview && (
           <div className="media-toolbar media-chapter-toolbar">
             <span>
-              {edition.parts.length} 节 · {playable.length} 节可用
+              {t('mediaAdmin.edition.partSummary', {
+                parts: t('mediaAdmin.edition.parts', { count: edition.parts.length }),
+                available: t('mediaAdmin.edition.partsAvailable', { count: playable.length }),
+              })}
             </span>
             <div>
               {layout === 'chapters' && edition.parts.length > 10 && (
                 <button
                   className="media-chapter-icon"
-                  aria-label={location.searchOpen ? '收起章节查找' : '展开章节查找'}
-                  title="查找章节"
+                  aria-label={
+                    location.searchOpen ? t('mediaAdmin.edition.collapseSearch') : t('mediaAdmin.edition.expandSearch')
+                  }
+                  title={t('mediaAdmin.edition.findChapter')}
                   aria-expanded={!!location.searchOpen}
                   onClick={() =>
                     changePosition(
@@ -102,12 +109,12 @@ export function EditionDetails(props: EditionDetailsProps) {
               )}
               <button
                 className={layout === 'chapters' ? 'media-chapter-icon' : undefined}
-                aria-label="加入队列"
-                title="加入待播队列"
+                aria-label={t('mediaAdmin.edition.queue')}
+                title={t('mediaAdmin.edition.queueTitle')}
                 disabled={busy || !playable.length}
                 onClick={() => onQueue(playable.map((part) => part.id))}
               >
-                {layout === 'chapters' ? <Icon name="queue-add" size={18} /> : '加入队列'}
+                {layout === 'chapters' ? <Icon name="queue-add" size={18} /> : t('mediaAdmin.edition.queue')}
               </button>
             </div>
           </div>
@@ -122,13 +129,10 @@ export function EditionDetails(props: EditionDetailsProps) {
         ) : (
           playable.length < edition.parts.length && (
             <div className="media-missing-resource" role="status">
-              <p>
-                {edition.parts.length - playable.length}{' '}
-                节资源缺失，作品和播放进度仍保留。可以选择其他可用版本；请管理员确认文件或挂载恢复后重新扫描媒体库，再刷新状态。
-              </p>
+              <p>{t('mediaAdmin.edition.partsMissing', { count: edition.parts.length - playable.length })}</p>
               {onRefresh && (
                 <button disabled={busy} onClick={onRefresh}>
-                  刷新资源状态
+                  {t('mediaAdmin.missing.refresh')}
                 </button>
               )}
             </div>
@@ -137,14 +141,14 @@ export function EditionDetails(props: EditionDetailsProps) {
         {!preview && edition.parts.length > 10 && (layout !== 'chapters' || location.searchOpen) && (
           <div className="media-chapter-filter">
             <label>
-              查找章节
+              {t('mediaAdmin.edition.findChapter')}
               <input
                 type="search"
                 value={query}
                 onInput={(event) => changePosition({ ...location, query: event.currentTarget.value, page: 0 })}
               />
             </label>
-            <span>{filtered.length} 节</span>
+            <span>{t('mediaAdmin.edition.parts', { count: filtered.length })}</span>
           </div>
         )}
         {visible.map((part) => (
@@ -154,10 +158,14 @@ export function EditionDetails(props: EditionDetailsProps) {
             )}
             <button
               className="media-part-copy"
-              aria-label={part.available ? '播放' : '资源缺失'}
+              aria-label={part.available ? t('mediaAdmin.edition.play') : t('mediaAdmin.edition.missing')}
               aria-current={props.currentPartId === part.id ? 'true' : undefined}
               disabled={busy || !part.available}
-              title={part.available ? '播放 ' + part.title : '资源缺失'}
+              title={
+                part.available
+                  ? t('mediaAdmin.edition.playItem', { title: part.title })
+                  : t('mediaAdmin.edition.missing')
+              }
               onClick={() =>
                 onPlay(
                   playable,
@@ -167,37 +175,45 @@ export function EditionDetails(props: EditionDetailsProps) {
             >
               <strong>{part.title}</strong>
               {!part.available ? (
-                <small>资源缺失</small>
+                <small>{t('mediaAdmin.edition.missing')}</small>
               ) : props.currentPartId === part.id ? (
-                <small>当前播放</small>
+                <small>{t('mediaAdmin.edition.nowPlaying')}</small>
               ) : (
-                preview && <small>第 {edition.parts.indexOf(part) + 1} 章</small>
+                preview && (
+                  <small>{t('mediaAdmin.edition.chapterNumber', { number: edition.parts.indexOf(part) + 1 })}</small>
+                )
               )}
             </button>
             <span className="media-part-duration">{duration(part)}</span>
             {preview && (
               <ActionMenu
                 className="media-icon-button"
-                label={'更多 ' + part.title + ' 操作'}
+                label={t('mediaAdmin.edition.moreActions', { title: part.title })}
                 title={part.title}
                 items={[
-                  { label: '加入播放队列', disabled: busy || !part.available, onSelect: () => onQueue([part.id]) },
+                  {
+                    label: t('mediaAdmin.edition.addToQueue'),
+                    disabled: busy || !part.available,
+                    onSelect: () => onQueue([part.id]),
+                  },
                 ]}
               />
             )}
           </div>
         ))}
-        {!visible.length && <p>{edition.parts.length ? '没有匹配的章节。' : '暂无章节。'}</p>}
+        {!visible.length && (
+          <p>{edition.parts.length ? t('mediaAdmin.edition.noMatch') : t('mediaAdmin.edition.noChapters')}</p>
+        )}
         {!preview && pages > 1 && (
-          <nav className="media-toolbar" aria-label="章节分页">
+          <nav className="media-toolbar" aria-label={t('mediaAdmin.edition.chapterPages')}>
             <button disabled={current === 0} onClick={() => changePosition({ ...location, page: current - 1 })}>
-              上一页
+              {t('mediaAdmin.order.previous')}
             </button>
             <span>
               {current + 1} / {pages}
             </span>
             <button disabled={current + 1 >= pages} onClick={() => changePosition({ ...location, page: current + 1 })}>
-              下一页
+              {t('mediaAdmin.order.next')}
             </button>
           </nav>
         )}
@@ -219,6 +235,7 @@ export function EditionTools({
   compact = false,
   managementOnly = false,
 }: EditionDetailsProps) {
+  const { t } = useI18n();
   const [organizing, setOrganizing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [assigning, setAssigning] = useState(false);
@@ -226,11 +243,11 @@ export function EditionTools({
   const [editing, setEditing] = useState(false),
     [name, setName] = useState(edition.label),
     [saving, setSaving] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null);
   async function saveName() {
     if (saving || !name.trim() || name.trim() === edition.label) return;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       const result = await api.request<{ label: string }>('editions/' + encodeURIComponent(edition.id), 'PATCH', {
         label: name.trim(),
@@ -238,19 +255,23 @@ export function EditionTools({
       });
       onRename?.(result.label);
       setEditing(false);
-    } catch (error) {
-      setError(mediaActionError(error, '修改失败，请重试'));
+    } catch (reason) {
+      setError({ cause: reason });
     } finally {
       setSaving(false);
     }
   }
+  const errorText = error ? mediaActionError(error.cause, t('mediaAdmin.edition.renameFailed')) : '';
   return (
     <aside className="media-edition-tools">
       {!managementOnly && (
         <>
-          <h2>资源信息</h2>
+          <h2>{t('mediaAdmin.resource.title')}</h2>
           <p className="media-resource-summary">
-            {new Set(edition.parts.map((part) => part.assetId)).size} 个文件 · {edition.label}
+            {t('mediaAdmin.edition.files', {
+              count: new Set(edition.parts.map((part) => part.assetId)).size,
+              label: edition.label,
+            })}
           </p>
           {showResourceSummary && edition.parts[0] && (
             <MediaResourceSummary api={api} assetId={edition.parts[0].assetId} />
@@ -259,16 +280,16 @@ export function EditionTools({
       )}{' '}
       {!compact && (onUpdated || onAssigned || onRename) && (
         <details className="media-edition-admin" open={managementOnly || undefined}>
-          <summary>{managementOnly ? edition.label : '版本管理'}</summary>
+          <summary>{managementOnly ? edition.label : t('mediaAdmin.resource.manageVersions')}</summary>
           {onUpdated && (
             <details onToggle={(event) => setOrdering(event.currentTarget.open)}>
-              <summary>调整章节顺序</summary>
+              <summary>{t('mediaAdmin.edition.reorder')}</summary>
               {ordering && <EditionOrder key={edition.revision} api={api} edition={edition} onUpdated={onUpdated} />}
             </details>
           )}
           {onUpdated && item && (
             <details onToggle={(event) => setOrganizing(event.currentTarget.open)}>
-              <summary>拆分或合并版本</summary>
+              <summary>{t('mediaAdmin.edition.organize')}</summary>
               {organizing && (
                 <EditionOrganizer
                   key={edition.revision}
@@ -282,7 +303,7 @@ export function EditionTools({
           )}
           {onAssigned && item && (
             <details onToggle={(event) => setAssigning(event.currentTarget.open)}>
-              <summary>纠正版本归属</summary>
+              <summary>{t('mediaAdmin.assign.label')}</summary>
               {assigning && (
                 <EditionAssignment key={item.id} api={api} item={item} edition={edition} onAssigned={onAssigned} />
               )}
@@ -298,7 +319,7 @@ export function EditionTools({
                 }}
               >
                 <label>
-                  版本名称
+                  {t('mediaAdmin.edition.name')}
                   <input
                     value={name}
                     maxLength={200}
@@ -306,20 +327,22 @@ export function EditionTools({
                     onInput={(event) => setName(event.currentTarget.value)}
                   />
                 </label>
-                <button disabled={saving || busy || !name.trim() || name.trim() === edition.label}>保存版本名称</button>
+                <button disabled={saving || busy || !name.trim() || name.trim() === edition.label}>
+                  {t('mediaAdmin.edition.saveName')}
+                </button>
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => {
                     setEditing(false);
-                    setError('');
+                    setError(null);
                   }}
                 >
-                  取消
+                  {t('common.action.cancel')}
                 </button>
-                {error && (
+                {errorText && (
                   <p className="media-error" role="alert">
-                    {error}
+                    {errorText}
                   </p>
                 )}
               </form>
@@ -328,18 +351,18 @@ export function EditionTools({
                 disabled={busy}
                 onClick={() => {
                   setName(edition.label);
-                  setError('');
+                  setError(null);
                   setEditing(true);
                 }}
               >
-                修改版本名称
+                {t('mediaAdmin.edition.rename')}
               </button>
             ))}
         </details>
       )}
       {!compact && !managementOnly && (
         <details className="media-edition-resources" onToggle={(event) => setResources(event.currentTarget.open)}>
-          <summary>文件与技术信息</summary>
+          <summary>{t('mediaAdmin.edition.techInfo')}</summary>
           {resources &&
             [...new Set(edition.parts.map((part) => part.assetId))].map((assetId) => (
               <ResourceInfo

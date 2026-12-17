@@ -9,6 +9,7 @@ import { MediaPageFrame, QueryFeedback } from '../components/MediaPageFrame.tsx'
 import { MediaLibraryEditor } from '../components/library-editor.tsx';
 import { MediaPermissions } from '../components/permissions.tsx';
 import type { Library } from '../api/media-api.ts';
+import { useI18n } from '../../../shared/i18n/index.ts';
 
 const channels = ['video', 'music', 'audiobook'] as const;
 function channelOf(value: string | undefined): (typeof channels)[number] {
@@ -18,17 +19,19 @@ function channelOf(value: string | undefined): (typeof channels)[number] {
 }
 
 function AdminOnly({ children, title }: { children: ReactNode; title: string }) {
+  const { t } = useI18n();
   const role = useAuthStore((state) => state.verifiedUser?.role);
   return role === 'admin' ? (
     <>{children}</>
   ) : (
     <MediaPageFrame title={title}>
-      <Callout tone="error">需要管理员权限。</Callout>
+      <Callout tone="error">{t('mediaAdmin.pages.adminRequired')}</Callout>
     </MediaPageFrame>
   );
 }
 
 export function MediaLibraryEditPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -38,12 +41,12 @@ export function MediaLibraryEditPage() {
   const library = query.data?.items.find((item) => item.id === libraryId);
   const back = `/media/${channel}/settings/libraries`;
   return (
-    <AdminOnly title="编辑媒体库">
+    <AdminOnly title={t('mediaAdmin.pages.editLibrary')}>
       <MediaPageFrame
         className="media-manager-workspace"
-        title="编辑媒体库"
+        title={t('mediaAdmin.pages.editLibrary')}
         backTo={back}
-        backLabel="返回媒体库管理"
+        backLabel={t('mediaAdmin.pages.backToLibraries')}
         hideHeader={Boolean(library)}
       >
         <QueryFeedback
@@ -77,13 +80,16 @@ export function MediaLibraryEditPage() {
             }}
           />
         )}
-        {!query.isPending && !query.error && !library && <Callout tone="error">媒体库不存在。</Callout>}
+        {!query.isPending && !query.error && !library && (
+          <Callout tone="error">{t('mediaAdmin.pages.libraryNotFound')}</Callout>
+        )}
       </MediaPageFrame>
     </AdminOnly>
   );
 }
 
 export function MediaLibraryPermissionsPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -93,12 +99,12 @@ export function MediaLibraryPermissionsPage() {
   const library = query.data?.items.find((item) => item.id === libraryId);
   const back = `/media/${channel}/settings/libraries`;
   return (
-    <AdminOnly title="访问权限">
+    <AdminOnly title={t('mediaAdmin.pages.permissionsTitle')}>
       <MediaPageFrame
         className="media-manager-workspace"
-        title="访问权限"
+        title={t('mediaAdmin.pages.permissionsTitle')}
         backTo={back}
-        backLabel="返回媒体库管理"
+        backLabel={t('mediaAdmin.pages.backToLibraries')}
         hideHeader={Boolean(library)}
       >
         <QueryFeedback
@@ -123,7 +129,9 @@ export function MediaLibraryPermissionsPage() {
             onCancel={() => navigate(back)}
           />
         )}
-        {!query.isPending && !query.error && !library && <Callout tone="error">媒体库不存在。</Callout>}
+        {!query.isPending && !query.error && !library && (
+          <Callout tone="error">{t('mediaAdmin.pages.libraryNotFound')}</Callout>
+        )}
       </MediaPageFrame>
     </AdminOnly>
   );

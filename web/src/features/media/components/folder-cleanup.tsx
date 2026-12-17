@@ -2,6 +2,7 @@ import { Icon } from '../../../ui/icon.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import type { MediaApi } from '../api/media-api.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
 export interface CleanupPreview {
   path: string;
@@ -36,9 +37,10 @@ export function FolderCleanup({
   onCleaned: (result: CleanupResult) => void;
   startRef?: { current: (() => void) | null };
 }) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<CleanupPreview | null>(null),
-    [message, setMessage] = useState(''),
-    [error, setError] = useState('');
+    [message, setMessage] = useState<'mediaAdmin.cleanup.none' | ''>(''),
+    [error, setError] = useState<{ cause: unknown; remove: boolean } | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -51,7 +53,7 @@ export function FolderCleanup({
     const abort = new AbortController();
     request.current = abort;
     onBusy(true);
-    setError('');
+    setError(null);
     setMessage('');
     setPreview(null);
     try {
@@ -73,15 +75,11 @@ export function FolderCleanup({
         );
         if (!abort.signal.aborted) {
           if (result.assets) setPreview(result);
-          else setMessage('当前目录及子目录没有已标记缺失的资源。');
+          else setMessage('mediaAdmin.cleanup.none');
         }
       }
-    } catch (error) {
-      if (!abort.signal.aborted)
-        setError(
-          (error instanceof Error ? error.message : '清理失败') +
-            (remove ? '。请重新预览，核对当前记录后再操作。' : ''),
-        );
+    } catch (reason) {
+      if (!abort.signal.aborted) setError({ cause: reason, remove });
     } finally {
       if (!abort.signal.aborted) {
         request.current = null;
@@ -89,6 +87,12 @@ export function FolderCleanup({
       }
     }
   }
+  const errorText = !error
+    ? ''
+    : (() => {
+        const text = error.cause instanceof Error ? formatApiError(error.cause) : t('mediaAdmin.cleanup.failed');
+        return error.remove ? t('mediaAdmin.cleanup.failedRetry', { error: text }) : text;
+      })();
   if (startRef) startRef.current = () => void run();
   return (
     <>
@@ -96,31 +100,40 @@ export function FolderCleanup({
         {startRef ? null : (
           <div className="media-folder-operation">
             <span>
-              <strong>失效资源</strong>
-              <small>检查当前目录及子目录的缺失记录</small>
+              <strong>{t('mediaAdmin.cleanup.heading')}</strong>
+              <small>{t('mediaAdmin.cleanup.hint')}</small>
             </span>
             <button disabled={disabled} onClick={() => void run()}>
               <Icon name="trash" size={16} />
-              清理失效资源
+              {t('mediaAdmin.cleanup.action')}
             </button>
           </div>
         )}
       </>
-      {message && <p role="status">{message}</p>}
-      {error && (
+      {message && <p role="status">{t(message)}</p>}
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       {preview && (
         <ConfirmSheet
           danger
-          title="清理失效资源"
-          confirmText="确认清理"
-          cancelText="取消"
+          title={t('mediaAdmin.cleanup.action')}
+          confirmText={t('mediaAdmin.cleanup.confirm')}
+          cancelText={t('common.action.cancel')}
           onCancel={() => setPreview(null)}
           onConfirm={() => void run(true)}
-          text={`清理「${path || '库内根目录'}」及其子目录中的 ${preview.assets} 个缺失文件记录。将移除 ${preview.parts} 个播放片段、${preview.editions} 个空版本和 ${preview.items} 个空作品/分类，以及所有用户关联的 ${preview.favorites} 条收藏、${preview.progress} 条播放进度和 ${preview.queue} 条队列记录。不会删除原始文件或仍有资源的作品。此操作不可撤销；如目录暂未挂载，请取消并在恢复后重新扫描。`}
+          text={t('mediaAdmin.cleanup.text', {
+            path: path || t('mediaAdmin.cleanup.root'),
+            assets: t('mediaAdmin.cleanup.assets', { count: preview.assets }),
+            parts: t('mediaAdmin.cleanup.parts', { count: preview.parts }),
+            editions: t('mediaAdmin.cleanup.editions', { count: preview.editions }),
+            items: t('mediaAdmin.cleanup.items', { count: preview.items }),
+            favorites: t('mediaAdmin.cleanup.favorites', { count: preview.favorites }),
+            progress: t('mediaAdmin.cleanup.progress', { count: preview.progress }),
+            queue: t('mediaAdmin.cleanup.queue', { count: preview.queue }),
+          })}
         />
       )}
     </>

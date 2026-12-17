@@ -4,6 +4,7 @@ import '../styles/folder-recognition.css';
 import { ConfirmSheet, Sheet } from '../../../ui/sheet.tsx';
 import { MediaSelect } from './select.tsx';
 import type { MediaApi } from '../api/media-api.ts';
+import { formatApiError, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 type Mode = 'auto' | 'movie' | 'series' | 'season' | 'ignore';
 interface Rule {
   path: string;
@@ -30,13 +31,20 @@ interface Preview {
   id: string;
   items: Proposal[];
 }
-const labels: Record<Mode, string> = {
-  auto: '自动识别',
-  movie: '电影目录',
-  series: '剧集目录',
-  season: '指定季目录',
-  ignore: '忽略目录',
-};
+const labels = {
+  auto: 'mediaAdmin.recognition.mode.auto',
+  movie: 'mediaAdmin.recognition.mode.movie',
+  series: 'mediaAdmin.recognition.mode.series',
+  season: 'mediaAdmin.recognition.mode.season',
+  ignore: 'mediaAdmin.recognition.mode.ignore',
+} as const satisfies Record<Mode, MessageKey>;
+const statusLabels = {
+  ready: 'mediaAdmin.recognition.status.ready',
+  review: 'mediaAdmin.recognition.status.review',
+  protected: 'mediaAdmin.recognition.status.protected',
+  ignored: 'mediaAdmin.recognition.status.ignored',
+} as const satisfies Record<Proposal['status'], MessageKey>;
+const PATTERN_EXAMPLE = '(?<name>[^\\\\s]+)(?<year>[0-9]{4})(?<order>[0-9]+)';
 
 /** `startRef`: the screen opens this from its own menu, so no trigger is drawn here. */
 export function FolderRecognition({
@@ -56,10 +64,11 @@ export function FolderRecognition({
   onApplied: () => void;
   startRef?: { current: (() => void) | null };
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [error, setError] = useState<{ cause: unknown } | null>(null),
+    [notice, setNotice] = useState<'mediaAdmin.recognition.saved' | ''>('');
   const [mode, setMode] = useState<Mode | 'inherit'>('inherit'),
     [title, setTitle] = useState(''),
     [season, setSeason] = useState(''),
@@ -81,12 +90,12 @@ export function FolderRecognition({
     pending.current = abort;
     setBusy(true);
     onBusy(true);
-    setError('');
+    setError(null);
     setNotice('');
     try {
       await action(abort.signal);
-    } catch (error) {
-      if (!abort.signal.aborted) setError(error instanceof Error ? error.message : '操作失败');
+    } catch (reason) {
+      if (!abort.signal.aborted) setError({ cause: reason });
     } finally {
       if (!abort.signal.aborted) {
         pending.current = null;
@@ -149,18 +158,29 @@ export function FolderRecognition({
     );
     if (!signal.aborted) {
       setRevision(result.revision);
-      setNotice('目录规则已保存。已有作品尚未更改。');
+      setNotice('mediaAdmin.recognition.saved');
     }
   }
   const seasonLabel = (season: number | string | undefined) =>
-    typeof season === 'number' && Number.isFinite(season) ? `第 ${season} 季` : String(season ?? '正片');
+    typeof season === 'number' && Number.isFinite(season)
+      ? t('mediaAdmin.recognition.season', { season })
+      : String(season ?? t('mediaAdmin.recognition.mainFeature'));
   const description = (row: Proposal) =>
     row.after.kind === 'ignore'
-      ? '跳过扫描'
+      ? t('mediaAdmin.recognition.skip')
       : row.after.kind === 'episode'
-        ? `${row.after.metadata.show} · ${seasonLabel(row.after.metadata.season)}第 ${row.after.metadata.episode} 集`
-        : `电影 · ${row.after.metadata.title}`;
+        ? t('mediaAdmin.recognition.episode', {
+            show: String(row.after.metadata.show),
+            season: seasonLabel(row.after.metadata.season),
+            episode: String(row.after.metadata.episode),
+          })
+        : t('mediaAdmin.recognition.movie', { title: row.after.metadata.title });
   const selectable = (row: Proposal) => ['ready', 'review'].includes(row.status);
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.actionFailed');
   const visible = preview?.items.slice(page * 30, page * 30 + 30) ?? [];
   const selectRows = (rows: Proposal[]) =>
     setSelected((current) => [...new Set([...current, ...rows.filter(selectable).map((row) => row.assetId)])]);
@@ -171,39 +191,47 @@ export function FolderRecognition({
         {startRef ? null : (
           <div className="media-folder-operation">
             <span>
-              <strong>影视识别</strong>
-              <small>设置当前目录及子目录的识别规则</small>
+              <strong>{t('mediaAdmin.recognition.heading')}</strong>
+              <small>{t('mediaAdmin.recognition.hint')}</small>
             </span>
             <button disabled={disabled} onClick={show}>
               <Icon name="settings" size={16} />
-              识别规则与预览
+              {t('mediaAdmin.recognition.open')}
             </button>
           </div>
         )}
       </>
       {open && (
-        <Sheet className="media-modal" size="wide" title="目录识别规则" busy={busy} onClose={() => setOpen(false)}>
+        <Sheet
+          className="media-modal"
+          size="wide"
+          title={t('mediaAdmin.recognition.title')}
+          busy={busy}
+          onClose={() => setOpen(false)}
+        >
           <div className="media-form media-recognition-form">
             <p className="media-folder-note">
-              {path || '库内根目录'} ·
-              包含子目录，子目录自己的规则优先。目录内文件统一应用下方文件正则。规则保存后用于后续扫描；已有作品通过下方预览确认重新识别。
+              {t('mediaAdmin.recognition.note', { path: path || t('mediaAdmin.cleanup.root') })}
             </p>
             {inherited && (
               <p>
-                继承自「{inherited.path || '库内根目录'}」：{labels[inherited.mode]}
+                {t('mediaAdmin.recognition.inherited', {
+                  path: inherited.path || t('mediaAdmin.cleanup.root'),
+                  mode: t(labels[inherited.mode]),
+                })}
                 {inherited.title ? ' · ' + inherited.title : ''}
               </p>
             )}
-            {error && (
+            {errorText && (
               <p className="media-error" role="alert">
-                {error}
+                {errorText}
               </p>
             )}
-            {notice && <p role="status">{notice}</p>}
+            {notice && <p role="status">{t(notice)}</p>}
             <label>
-              解析类型
+              {t('mediaAdmin.recognition.type')}
               <MediaSelect
-                aria-label="解析类型"
+                aria-label={t('mediaAdmin.recognition.type')}
                 disabled={busy || !revision}
                 value={mode}
                 onChange={(e) => {
@@ -211,10 +239,10 @@ export function FolderRecognition({
                   invalidate();
                 }}
               >
-                <option value="inherit">继承上级（无上级则自动）</option>
+                <option value="inherit">{t('mediaAdmin.recognition.inherit')}</option>
                 {Object.entries(labels).map(([value, label]) => (
                   <option key={value} value={value}>
-                    {label}
+                    {t(label)}
                   </option>
                 ))}
               </MediaSelect>
@@ -222,13 +250,13 @@ export function FolderRecognition({
             {(mode === 'series' || mode === 'season') && (
               <>
                 <label>
-                  剧名
+                  {t('mediaAdmin.recognition.show')}
                   <input
-                    aria-label="剧名"
+                    aria-label={t('mediaAdmin.recognition.show')}
                     disabled={busy}
                     maxLength={200}
                     value={title}
-                    placeholder="留空使用上级剧名或目录名"
+                    placeholder={t('mediaAdmin.recognition.showPlaceholder')}
                     onInput={(e) => {
                       setTitle(e.currentTarget.value);
                       invalidate();
@@ -236,12 +264,14 @@ export function FolderRecognition({
                   />
                 </label>
                 <label>
-                  {mode === 'season' ? '季/版本名称（必填）' : '默认季/版本名称（可选）'}
+                  {mode === 'season'
+                    ? t('mediaAdmin.recognition.seasonRequired')
+                    : t('mediaAdmin.recognition.seasonOptional')}
                   <input
-                    aria-label="季/版本名称"
+                    aria-label={t('mediaAdmin.recognition.seasonLabel')}
                     disabled={busy}
                     value={season}
-                    placeholder="如：第1季、特别版、4K版、OVA"
+                    placeholder={t('mediaAdmin.recognition.seasonPlaceholder')}
                     onInput={(e) => {
                       setSeason(e.currentTarget.value);
                       invalidate();
@@ -252,30 +282,27 @@ export function FolderRecognition({
             )}
             {mode !== 'ignore' && mode !== 'inherit' && (
               <label>
-                目录内文件名解析正则（可选）
+                {t('mediaAdmin.recognition.patternOptional')}
                 <input
-                  aria-label="目录内文件名解析正则"
+                  aria-label={t('mediaAdmin.recognition.pattern')}
                   disabled={busy}
                   maxLength={1000}
                   value={filePattern}
-                  placeholder="如：(?<name>[^\\s]+)(?<year>[0-9]{4})(?<order>[0-9]+)"
+                  placeholder={t('mediaAdmin.recognition.patternPlaceholder', { example: PATTERN_EXAMPLE })}
                   onInput={(e) => {
                     setFilePattern(e.currentTarget.value);
                     invalidate();
                   }}
                 />
-                <small>
-                  对当前目录及子目录内的所有文件统一应用。支持具名组：name、year、season、episode、order、artist、album、author、narrator、edition
-                  等。
-                </small>
+                <small>{t('mediaAdmin.recognition.patternHelp')}</small>
               </label>
             )}
             {mode !== 'ignore' && mode !== 'inherit' && (
               <>
                 <label>
-                  年份（可选）
+                  {t('mediaAdmin.recognition.yearOptional')}
                   <input
-                    aria-label="年份"
+                    aria-label={t('mediaAdmin.recognition.year')}
                     disabled={busy}
                     type="number"
                     min={1800}
@@ -297,11 +324,11 @@ export function FolderRecognition({
                       invalidate();
                     }}
                   />
-                  移除文件名开头的排列编号（如 001.；电影年份与续集数字需核对）
+                  {t('mediaAdmin.recognition.strip')}
                 </label>
               </>
             )}
-            {mode === 'ignore' && <p>后续扫描跳过该目录的新文件。已有作品和文件保留，不会因此被标记缺失。</p>}
+            {mode === 'ignore' && <p>{t('mediaAdmin.recognition.ignoreNote')}</p>}
             <div className="media-toolbar">
               <button
                 disabled={busy || !revision}
@@ -310,12 +337,12 @@ export function FolderRecognition({
                     await save(signal);
                     if (!signal.aborted) {
                       invalidate();
-                      setNotice('目录规则已保存。已有作品尚未更改。');
+                      setNotice('mediaAdmin.recognition.saved');
                     }
                   })
                 }
               >
-                保存规则
+                {t('mediaAdmin.recognition.save')}
               </button>
               <button
                 className="media-primary"
@@ -333,49 +360,49 @@ export function FolderRecognition({
                   })
                 }
               >
-                {busy ? '正在处理…' : '保存并预览重新识别'}
+                {busy ? t('mediaAdmin.recognition.working') : t('mediaAdmin.recognition.saveAndPreview')}
               </button>
             </div>
             {preview && (
-              <section className="media-recognition-preview" aria-label="重新识别预览">
-                <h3>识别结果 · {preview.items.length} 个文件</h3>
-                <p>
-                  待确认结果默认不选；已人工整理、在线确认或共享多版本的作品保留。确认后保留资源、版本和播放片段
-                  ID，已有播放进度与队列继续有效。
-                </p>
+              <section className="media-recognition-preview" aria-label={t('mediaAdmin.recognition.previewLabel')}>
+                <h3>{t('mediaAdmin.recognition.results', { count: preview.items.length })}</h3>
+                <p>{t('mediaAdmin.recognition.previewNote')}</p>
                 <div className="media-recognition-bulk">
                   <p role="status">
-                    已选 {selected.length} / {preview.items.filter(selectable).length} 项（跨页保留）
+                    {t('mediaAdmin.recognition.selected', {
+                      selected: selected.length,
+                      count: preview.items.filter(selectable).length,
+                    })}
                   </p>
                   <div className="media-toolbar">
                     <button disabled={busy || !visible.some(selectable)} onClick={() => selectRows(visible)}>
-                      全选本页
+                      {t('mediaAdmin.recognition.selectPage')}
                     </button>
                     <button
                       disabled={busy || !preview.items.some(selectable)}
                       onClick={() => selectRows(preview.items)}
                     >
-                      全选可应用项
+                      {t('mediaAdmin.recognition.selectAll')}
                     </button>
                     <button disabled={busy || !selected.length} onClick={() => setSelected([])}>
-                      清空选择
+                      {t('mediaAdmin.recognition.clear')}
                     </button>
                     <button
                       className="media-primary"
                       disabled={busy || !selected.length}
                       onClick={() => setConfirm(true)}
                     >
-                      应用所选 {selected.length} 项
+                      {t('mediaAdmin.recognition.apply', { count: selected.length })}
                     </button>
                   </div>
-                  <p>全选包含待确认结果，请先核对；受保护与忽略项不会选中。</p>
+                  <p>{t('mediaAdmin.recognition.selectNote')}</p>
                 </div>
-                {!preview.items.length && <p>没有已扫描且可用的资源，请先扫描媒体库。</p>}
+                {!preview.items.length && <p>{t('mediaAdmin.recognition.empty')}</p>}
                 {preview.items.slice(page * 30, page * 30 + 30).map((row) => (
                   <label key={row.assetId} className="media-recognition-row">
                     <input
                       type="checkbox"
-                      aria-label={'应用 ' + row.ref}
+                      aria-label={t('mediaAdmin.recognition.applyRow', { ref: row.ref })}
                       disabled={busy || !['ready', 'review'].includes(row.status)}
                       checked={selected.includes(row.assetId)}
                       onChange={(e) =>
@@ -388,23 +415,25 @@ export function FolderRecognition({
                     />
                     <span>
                       <strong>{row.ref}</strong>
-                      <small>当前：{row.before?.title ?? '未关联'}</small>
+                      <small>
+                        {t('mediaAdmin.recognition.current', {
+                          title: row.before?.title ?? t('mediaAdmin.recognition.unlinked'),
+                        })}
+                      </small>
                       <b>{description(row)}</b>
                       <small>
-                        {
-                          ({ ready: '可应用', review: '待确认', protected: '保留现有', ignored: '已忽略' } as const)[
-                            row.status
-                          ]
-                        }{' '}
-                        · {row.reason}
+                        {t('mediaAdmin.recognition.statusReason', {
+                          status: t(statusLabels[row.status]),
+                          reason: row.reason,
+                        })}
                       </small>
                     </span>
                   </label>
                 ))}
                 {preview.items.length > 30 && (
-                  <nav className="media-toolbar" aria-label="识别预览分页">
+                  <nav className="media-toolbar" aria-label={t('mediaAdmin.recognition.pages')}>
                     <button disabled={busy || !page} onClick={() => setPage(page - 1)}>
-                      上一页
+                      {t('mediaAdmin.order.previous')}
                     </button>
                     <span>
                       {page + 1} / {Math.ceil(preview.items.length / 30)}
@@ -413,7 +442,7 @@ export function FolderRecognition({
                       disabled={busy || (page + 1) * 30 >= preview.items.length}
                       onClick={() => setPage(page + 1)}
                     >
-                      下一页
+                      {t('mediaAdmin.order.next')}
                     </button>
                   </nav>
                 )}
@@ -424,9 +453,9 @@ export function FolderRecognition({
       )}
       {confirm && (
         <ConfirmSheet
-          title="确认重新识别"
-          text={`将按预览调整 ${selected.length} 个文件的标题和作品归属。同一剧、季、集的版本可能合并到一个作品，收藏随之保留。不修改原文件，保留播放进度与队列。`}
-          confirmText="应用识别结果"
+          title={t('mediaAdmin.recognition.confirmTitle')}
+          text={t('mediaAdmin.recognition.confirmText', { count: selected.length })}
+          confirmText={t('mediaAdmin.recognition.confirm')}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
             setConfirm(false);

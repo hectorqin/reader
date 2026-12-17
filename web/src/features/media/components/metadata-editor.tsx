@@ -1,27 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Detail, MediaApi } from '../api/media-api.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { formatApiError, t as translate, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
 
-const labels: Record<string, string> = {
-  title: '标题',
-  plot: '简介',
-  year: '年份',
-  artist: '歌手',
-  albumArtist: '专辑歌手',
-  album: '专辑',
-  author: '作者',
-  narrator: '演播者',
-};
-const kindLabels: Record<string, string> = {
-  movie: '电影',
-  series: '剧集',
-  season: '季',
-  episode: '单集',
-  artist: '歌手',
-  album: '专辑',
-  track: '曲目',
-  audiobook: '有声书',
-};
+const labels = {
+  title: 'mediaAdmin.metadataEditor.field.title',
+  plot: 'mediaAdmin.metadataEditor.field.plot',
+  year: 'mediaAdmin.metadataEditor.field.year',
+  artist: 'mediaAdmin.metadataEditor.field.artist',
+  albumArtist: 'mediaAdmin.metadataEditor.field.albumArtist',
+  album: 'mediaAdmin.metadataEditor.field.album',
+  author: 'mediaAdmin.metadataEditor.field.author',
+  narrator: 'mediaAdmin.metadataEditor.field.narrator',
+} as const satisfies Record<string, MessageKey>;
+const kindLabels = {
+  movie: 'mediaAdmin.metadataEditor.kind.movie',
+  series: 'mediaAdmin.metadataEditor.kind.series',
+  season: 'mediaAdmin.metadataEditor.kind.season',
+  episode: 'mediaAdmin.metadataEditor.kind.episode',
+  artist: 'mediaAdmin.metadataEditor.kind.artist',
+  album: 'mediaAdmin.metadataEditor.kind.album',
+  track: 'mediaAdmin.metadataEditor.kind.track',
+  audiobook: 'mediaAdmin.metadataEditor.kind.audiobook',
+} as const satisfies Record<string, MessageKey>;
 const fieldsFor = (kind: string) => [
   'title',
   'year',
@@ -34,19 +35,21 @@ const fieldsFor = (kind: string) => [
 ];
 const valueOf = (item: Detail, field: string) =>
   String(item.overrides[field] ?? (field === 'title' ? item.title : item.metadata[field]) ?? '');
-const sourceLabels: Record<string, string> = {
-  rule: '目录识别规则',
-  filename: '文件名识别',
-  tag: '文件内嵌标签',
-  nfo: '本地 NFO 文件',
-  tmdb: 'TMDB 在线资料',
-  musicbrainz: 'MusicBrainz 在线资料',
-};
+const sourceLabels = {
+  rule: 'mediaAdmin.metadataEditor.source.rule',
+  filename: 'mediaAdmin.metadataEditor.source.filename',
+  tag: 'mediaAdmin.metadataEditor.source.tag',
+  nfo: 'mediaAdmin.metadataEditor.source.nfo',
+  tmdb: 'mediaAdmin.metadataEditor.source.tmdb',
+  musicbrainz: 'mediaAdmin.metadataEditor.source.musicbrainz',
+} as const satisfies Record<string, MessageKey>;
 const baseSource = (item: Detail, field: string) => {
   if (item.metadata[field] === undefined || item.metadata[field] === null || item.metadata[field] === '')
-    return '暂无信息';
+    return translate('mediaAdmin.metadataEditor.noInfo');
   const source = (item.metadata.sources as Record<string, unknown> | undefined)?.[field];
-  return typeof source === 'string' && Object.hasOwn(sourceLabels, source) ? sourceLabels[source]! : '来源未标注';
+  return typeof source === 'string' && Object.hasOwn(sourceLabels, source)
+    ? translate(sourceLabels[source as keyof typeof sourceLabels])
+    : translate('mediaAdmin.metadataEditor.unknownSource');
 };
 
 export interface MetadataEditState {
@@ -64,9 +67,10 @@ export function MetadataEditor({
   onUpdated: (item: Detail) => void;
   onStateChange?: (state: MetadataEditState) => void;
 }) {
+  const { t } = useI18n();
   const [changes, setChanges] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<null | { kind: 'yearInvalid' } | { kind: 'cause'; cause: unknown }>(null);
   const pending = useRef<AbortController | null>(null);
   const dirty = Object.entries(changes).some(([field, value]) =>
     value === null ? Object.hasOwn(item.overrides, field) : value !== valueOf(item, field),
@@ -77,7 +81,7 @@ export function MetadataEditor({
   }, [dirty, busy, onStateChange]);
   useLayoutEffect(() => {
     setChanges({});
-    setError('');
+    setError(null);
     setBusy(false);
     return () => {
       pending.current?.abort();
@@ -90,7 +94,7 @@ export function MetadataEditor({
       if (value !== null && value === valueOf(item, field)) continue;
       if (field === 'year' && value !== null) {
         if (!/^\d{1,4}$/.test(value)) {
-          setError('年份请输入 0–9999 的整数，或使用“撤销人工修正”。');
+          setError({ kind: 'yearInvalid' });
           return;
         }
         patch[field] = Number(value);
@@ -103,28 +107,30 @@ export function MetadataEditor({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const updated = await api.request<Detail>('items/' + item.id + '/metadata', 'PATCH', patch, controller.signal);
       if (!controller.signal.aborted) {
         setChanges({});
         onUpdated(updated);
       }
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setError(
-          error instanceof ApiError && error.kind === 'offline'
-            ? '无法连接服务器，当前修改已保留。请检查连接后重新保存。'
-            : error instanceof ApiError && error.code === 'ADMIN_REQUIRED'
-              ? '需要管理员权限才能保存。当前修改已保留。'
-              : error instanceof Error
-                ? error.message
-                : '保存失败',
-        );
+    } catch (reason) {
+      if (!controller.signal.aborted) setError({ kind: 'cause', cause: reason });
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = !error
+    ? ''
+    : error.kind === 'yearInvalid'
+      ? t('mediaAdmin.metadataEditor.yearInvalid')
+      : error.cause instanceof ApiError && error.cause.kind === 'offline'
+        ? t('mediaAdmin.metadataEditor.offline')
+        : error.cause instanceof ApiError && error.cause.code === 'ADMIN_REQUIRED'
+          ? t('mediaAdmin.metadataEditor.adminRequired')
+          : error.cause instanceof Error
+            ? formatApiError(error.cause)
+            : t('mediaAdmin.permissions.saveFailed');
   return (
     <form
       className="media-form media-metadata-editor"
@@ -133,13 +139,16 @@ export function MetadataEditor({
         if (!busy) void save();
       }}
     >
-      <h2>编辑元数据</h2>
-      <p>修改字段后作为人工修正保存，重新扫描不会覆盖它。</p>
+      <h2>{t('mediaAdmin.metadataEditor.heading')}</h2>
+      <p>{t('mediaAdmin.metadataEditor.intro')}</p>
       <div className="media-metadata-fields">
         {fieldsFor(item.kind).map((field) => {
           const reset = changes[field] === null;
           const value = reset ? String(item.metadata[field] ?? '') : (changes[field] ?? valueOf(item, field));
-          const source = Object.hasOwn(item.overrides, field) ? '人工修正' : baseSource(item, field);
+          const source = Object.hasOwn(item.overrides, field)
+            ? t('mediaAdmin.sources.manual')
+            : baseSource(item, field);
+          const fieldLabel = Object.hasOwn(labels, field) ? t(labels[field as keyof typeof labels]) : field;
           const update = (nextValue: string) => setChanges((current) => ({ ...current, [field]: nextValue }));
           return (
             <div
@@ -152,10 +161,10 @@ export function MetadataEditor({
             >
               <label>
                 <span className="media-metadata-field-label">
-                  {labels[field]}
+                  {fieldLabel}
                   {field === 'title' && (
                     <span className="media-metadata-priority" aria-hidden="true">
-                      人工优先
+                      {t('mediaAdmin.metadataEditor.manualPriority')}
                     </span>
                   )}
                 </span>
@@ -168,7 +177,7 @@ export function MetadataEditor({
                   />
                 ) : (
                   <input
-                    aria-label={labels[field]}
+                    aria-label={fieldLabel}
                     value={value}
                     required={field === 'title' && !reset}
                     disabled={busy || reset}
@@ -179,11 +188,17 @@ export function MetadataEditor({
                 )}
               </label>
               <div className="media-metadata-field-source">
-                <small>{reset ? '保存后恢复：' + baseSource(item, field) : '当前来源：' + source}</small>
+                <small>
+                  {reset
+                    ? t('mediaAdmin.metadataEditor.restoreAfterSave', { source: baseSource(item, field) })
+                    : t('mediaAdmin.metadataEditor.currentSource', { source })}
+                </small>
                 {Object.hasOwn(item.overrides, field) && (
                   <>
                     <p className="media-metadata-original" title={String(item.metadata[field] ?? '')}>
-                      来源值：{String(item.metadata[field] ?? '') || '暂无信息'}
+                      {t('mediaAdmin.metadataEditor.sourceValue', {
+                        value: String(item.metadata[field] ?? '') || t('mediaAdmin.metadataEditor.noInfo'),
+                      })}
                     </p>
                     <button
                       type="button"
@@ -197,7 +212,7 @@ export function MetadataEditor({
                         })
                       }
                     >
-                      {reset ? '保留人工修正' : '撤销人工修正'}
+                      {reset ? t('mediaAdmin.metadataEditor.keepManual') : t('mediaAdmin.metadataEditor.revertManual')}
                     </button>
                   </>
                 )}
@@ -206,26 +221,28 @@ export function MetadataEditor({
           );
         })}
         <div className="media-metadata-kind">
-          <span>作品类型</span>
-          <strong>{kindLabels[item.kind] || item.kind}</strong>
-          <small>由媒体库和作品结构确定</small>
+          <span>{t('mediaAdmin.metadataEditor.kindLabel')}</span>
+          <strong>
+            {Object.hasOwn(kindLabels, item.kind) ? t(kindLabels[item.kind as keyof typeof kindLabels]) : item.kind}
+          </strong>
+          <small>{t('mediaAdmin.metadataEditor.kindHint')}</small>
         </div>
       </div>
-      {error && (
+      {errorText && (
         <p role="alert" className="media-error">
-          {error}
+          {errorText}
         </p>
       )}
       <div className="media-metadata-footer">
         <button type="submit" className="media-primary" disabled={busy || !dirty}>
-          {busy ? '正在保存…' : '保存修改'}
+          {busy ? t('mediaAdmin.libraryEditor.saving') : t('mediaAdmin.libraryEditor.save')}
         </button>
         <button
           type="button"
           disabled={busy || (!dirty && !overrideFields.length)}
           onClick={() => setChanges(Object.fromEntries(overrideFields.map((field) => [field, null])))}
         >
-          恢复来源值
+          {t('mediaAdmin.metadataEditor.restoreAll')}
         </button>
       </div>
     </form>

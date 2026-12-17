@@ -7,6 +7,13 @@ import { MediaScreenError } from './screen-error.tsx';
 import { ApiError } from '../../../api/errors.ts';
 import { ConfirmSheet } from '../../../ui/sheet.tsx';
 import { FloatingNotice } from '../../../ui/floating-notice.tsx';
+import { formatApiError, useI18n, type MessageKey } from '../../../shared/i18n/index.ts';
+
+const evidenceLabels = {
+  strong: 'mediaAdmin.matcher.evidence.strong',
+  review: 'mediaAdmin.matcher.evidence.review',
+  conflict: 'mediaAdmin.matcher.evidence.conflict',
+} as const satisfies Record<'strong' | 'review' | 'conflict', MessageKey>;
 
 interface Provider {
   id: string;
@@ -39,6 +46,7 @@ export function MetadataMatcher({
   layout?: 'inline' | 'page';
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const { t } = useI18n();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [provider, setProvider] = useState('');
   const [query, setQuery] = useState(item.title);
@@ -49,12 +57,14 @@ export function MetadataMatcher({
   const [selected, setSelected] = useState<Candidate | null>(null);
   const [confirmUnmatch, setConfirmUnmatch] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [loadError, setLoadError] = useState('');
+  const [error, setError] = useState<null | { kind: 'ambiguous' } | { kind: 'cause'; cause: unknown }>(null);
+  const [loadError, setLoadError] = useState<
+    '' | 'mediaAdmin.matcher.loadProvidersFailed' | 'mediaAdmin.matcher.loadSavedFailed'
+  >('');
   const [loadCause, setLoadCause] = useState<unknown>();
   const [loadRetry, setLoadRetry] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [jobNotice, setJobNotice] = useState('');
+  const [jobNotice, setJobNotice] = useState<'' | 'mediaAdmin.matcher.childJobCreated'>('');
   const abort = useRef<AbortController | null>(null);
   const previewGeneration = useRef(0);
   useEffect(() => {
@@ -76,7 +86,7 @@ export function MetadataMatcher({
     setConfirmUnmatch(false);
     setSearched(false);
     setProviders([]);
-    setError('');
+    setError(null);
     setLoadError('');
     setLoadCause(undefined);
     setBusy(false);
@@ -93,7 +103,7 @@ export function MetadataMatcher({
       })
       .catch((error) => {
         if (!controller.signal.aborted && generation === previewGeneration.current) {
-          setLoadError('无法读取匹配来源，已存候选暂时无法恢复。');
+          setLoadError('mediaAdmin.matcher.loadProvidersFailed');
           setLoadCause(error);
         }
         return [];
@@ -117,7 +127,7 @@ export function MetadataMatcher({
       })
       .catch((error) => {
         if (!controller.signal.aborted && generation === previewGeneration.current) {
-          setLoadError('读取已存候选失败，请重试；服务器中的候选未被修改。');
+          setLoadError('mediaAdmin.matcher.loadSavedFailed');
           setLoadCause(error);
         }
       });
@@ -132,57 +142,61 @@ export function MetadataMatcher({
     if (!signal || signal.aborted || busy) return;
     ++previewGeneration.current;
     setBusy(true);
-    setError('');
+    setError(null);
     setLoadError('');
     setLoading(false);
     try {
       await action(signal);
     } catch (reason) {
-      if (!signal.aborted)
-        setError(
-          reason instanceof ApiError && reason.kind === 'offline'
-            ? '无法连接服务器，请检查连接后重试。'
-            : reason instanceof Error
-              ? reason.message
-              : '刮削失败，请重试',
-        );
+      if (!signal.aborted) setError({ kind: 'cause', cause: reason });
     } finally {
       if (!signal.aborted) setBusy(false);
     }
   }
 
+  const errorText = !error
+    ? ''
+    : error.kind === 'ambiguous'
+      ? t('mediaAdmin.matcher.autoMatchAmbiguous')
+      : error.cause instanceof ApiError && error.cause.kind === 'offline'
+        ? t('mediaAdmin.matcher.offline')
+        : error.cause instanceof Error
+          ? formatApiError(error.cause)
+          : t('mediaAdmin.matcher.scrapeFailed');
+  const loadErrorText = loadError ? t(loadError) : '';
+  const jobNoticeText = jobNotice ? t(jobNotice) : '';
+
   const match = item.metadata.onlineMatch as { provider: string; externalId: string } | undefined;
   const child = provider === 'tmdb' && ['season', 'episode'].includes(item.kind);
   const supportsArtist = provider === 'musicbrainz' && ['track', 'album'].includes(item.kind);
   const Wrapper = layout === 'page' ? 'section' : 'details';
+  const headingText = (
+    <>
+      {t('mediaAdmin.matcher.heading')}
+      {candidates.length > 0 && t('mediaAdmin.matcher.pendingCandidates', { count: candidates.length })}
+      {loadError && t('mediaAdmin.matcher.loadFailedSuffix')}
+    </>
+  );
   return (
     <Wrapper className="media-metadata-matcher" data-layout={layout}>
       {layout === 'inline' ? (
-        <summary>
-          在线匹配元数据{candidates.length > 0 && ` · ${candidates.length} 个候选待核对`}
-          {loadError && ' · 读取失败'}
-        </summary>
+        <summary>{headingText}</summary>
       ) : (
         <div className="media-match-intro">
-          <p>
-            在线匹配元数据{candidates.length > 0 && ` · ${candidates.length} 个候选待核对`}
-            {loadError && ' · 读取失败'}
-          </p>
+          <p>{headingText}</p>
           <h1>{item.title}</h1>
         </div>
       )}
-      {loadError && (
+      {loadErrorText && (
         <MediaScreenError
           error={loadCause}
-          message={loadError}
+          message={loadErrorText}
           busy={busy}
-          retryLabel="重试读取来源与候选"
+          retryLabel={t('mediaAdmin.matcher.retryLoad')}
           onRetry={() => setLoadRetry((value) => value + 1)}
         />
       )}
-      {item.kind === 'series' && match?.provider === 'tmdb' && (
-        <p>更换或移除父剧匹配时，依赖旧匹配的季集在线资料也会清除；人工修改、版本和播放进度保留。</p>
-      )}
+      {item.kind === 'series' && match?.provider === 'tmdb' && <p>{t('mediaAdmin.matcher.seriesParentNote')}</p>}
       {item.kind === 'series' && match?.provider === 'tmdb' && (
         <>
           <button
@@ -191,33 +205,40 @@ export function MetadataMatcher({
               void run(async (signal) => {
                 setJobNotice('');
                 await api.request(`items/${item.id}/child-scrape-job`, 'POST', {}, signal);
-                if (!signal.aborted)
-                  setJobNotice(
-                    '季集候选任务已创建，可在媒体库管理的批量刮削中查看进度。季集编号可能与来源不同，需逐项核对确认。',
-                  );
+                if (!signal.aborted) setJobNotice('mediaAdmin.matcher.childJobCreated');
               })
             }
           >
-            批量获取季集候选
+            {t('mediaAdmin.matcher.fetchChildCandidates')}
           </button>
-          {jobNotice && <p role="status">{jobNotice}</p>}
+          {jobNoticeText && <p role="status">{jobNoticeText}</p>}
         </>
       )}
       {match && (
         <p>
-          当前来源：{match.provider} · {match.externalId}{' '}
+          {t('mediaAdmin.matcher.currentMatch', { provider: match.provider, externalId: match.externalId })}{' '}
           <button disabled={busy} onClick={() => setConfirmUnmatch(true)}>
-            移除在线匹配
+            {t('mediaAdmin.matcher.unmatch')}
           </button>
         </p>
       )}
       {confirmUnmatch && (
         <ConfirmSheet
           danger
-          title="移除在线匹配"
+          title={t('mediaAdmin.matcher.unmatch')}
           busy={busy}
-          confirmText="移除匹配"
-          text={`“${item.title}”将不再使用 ${match?.provider ?? ''} 的在线资料${item.kind === 'series' ? '，所属季和集的在线资料也会一并清除' : ''}。人工修改、播放进度和本地文件保留，之后可以重新匹配。`}
+          confirmText={t('mediaAdmin.matcher.unmatchConfirm')}
+          text={
+            item.kind === 'series'
+              ? t('mediaAdmin.matcher.unmatchSeriesText', {
+                  title: item.title,
+                  provider: match?.provider ?? '',
+                })
+              : t('mediaAdmin.matcher.unmatchText', {
+                  title: item.title,
+                  provider: match?.provider ?? '',
+                })
+          }
           onCancel={() => setConfirmUnmatch(false)}
           onConfirm={() =>
             void run(async (signal) => {
@@ -233,12 +254,7 @@ export function MetadataMatcher({
           }
         />
       )}
-      <p>
-        {child
-          ? '按所属剧集已确认的 TMDB 匹配和本地季集编号获取资料，请先核对编号。'
-          : '搜索会将关键词发送给所选来源。'}
-        确认匹配后更新作品资料，保留人工修改、播放进度及版本关系。
-      </p>
+      <p>{child ? t('mediaAdmin.matcher.childSearchNote') : t('mediaAdmin.matcher.searchNote')}</p>
       <form
         className="media-form media-match-search"
         onSubmit={(event) => {
@@ -261,9 +277,9 @@ export function MetadataMatcher({
         }}
       >
         <label>
-          来源
+          {t('mediaAdmin.resource.source')}
           <MediaSelect
-            aria-label="刮削来源"
+            aria-label={t('mediaAdmin.matcher.providerAria')}
             value={provider}
             disabled={busy}
             onChange={(e) => {
@@ -273,27 +289,26 @@ export function MetadataMatcher({
               setCandidates([]);
               setSelected(null);
               setSearched(false);
-              setError('');
+              setError(null);
             }}
           >
             {!provider && (
               <option key="empty" value="">
-                请选择已配置来源
+                {t('mediaAdmin.matcher.chooseProvider')}
               </option>
             )}
             {providers.map((p) => (
               <option key={p.id} value={p.id} disabled={!p.configured}>
-                {p.label}
-                {p.configured ? '' : '（未配置）'}
+                {p.configured ? p.label : t('mediaAdmin.matcher.providerUnconfigured', { label: p.label })}
               </option>
             ))}
           </MediaSelect>
         </label>
         {!child && (
           <label>
-            搜索词
+            {t('mediaAdmin.matcher.query')}
             <input
-              aria-label="刮削搜索词"
+              aria-label={t('mediaAdmin.matcher.queryAria')}
               value={query}
               required
               maxLength={200}
@@ -304,19 +319,19 @@ export function MetadataMatcher({
         )}
         {supportsArtist && (
           <label>
-            艺人限定（可选）
+            {t('mediaAdmin.matcher.artistOptional')}
             <input
-              aria-label="刮削艺人限定"
+              aria-label={t('mediaAdmin.matcher.artistAria')}
               value={artist}
               maxLength={200}
               disabled={busy}
               onInput={(event) => setArtist(event.currentTarget.value)}
             />
-            <small>与搜索词一同发送给 MusicBrainz，仅用于“搜索候选”。没有结果时可清空重搜，不会修改作品标签。</small>
+            <small>{t('mediaAdmin.matcher.artistHint')}</small>
           </label>
         )}
         <button className="media-primary" disabled={busy || !provider || !query.trim()} type="submit">
-          {child ? '获取季集候选' : '搜索候选'}
+          {child ? t('mediaAdmin.matcher.fetchChild') : t('mediaAdmin.matcher.searchCandidates')}
         </button>
         {/* A primary way to match, so it sits beside 搜索候选 rather than behind a disclosure. */}
         {!child && (
@@ -341,42 +356,46 @@ export function MetadataMatcher({
                     const next = result.items || [];
                     setCandidates(next);
                     setSearched(true);
-                    setError(result.status === 'unmatched' ? '' : '未满足唯一且一致的匹配条件，请核对候选后确认。');
+                    setError(result.status === 'unmatched' ? null : { kind: 'ambiguous' });
                   }
                 })
               }
             >
-              按作品信息自动匹配
+              {t('mediaAdmin.matcher.autoMatch')}
             </button>
-            <small>使用当前标题搜索，仅唯一较强候选且详情复核一致时保存；已有在线匹配不会覆盖。</small>
+            <small>{t('mediaAdmin.matcher.autoMatchHint')}</small>
           </div>
         )}
       </form>
       {!loading && !loadError && !provider && (
         <div className="media-match-unavailable" role="status">
           <Icon name="search" size={24} />
-          <strong>{providers.length ? '尚未配置可用来源' : '当前作品暂无支持的在线来源。'}</strong>
+          <strong>
+            {providers.length
+              ? t('mediaAdmin.matcher.noConfiguredProvider')
+              : t('mediaAdmin.matcher.noSupportedProvider')}
+          </strong>
           <p>
             {providers.length
-              ? '请由服务器管理员设置访问凭证或联系信息，再重新读取。'
-              : '可以返回手动编辑，本地资料和播放不受影响。'}
+              ? t('mediaAdmin.matcher.noConfiguredProviderHint')
+              : t('mediaAdmin.matcher.noSupportedProviderHint')}
           </p>
           {providers.length > 0 && (
             <button type="button" disabled={busy} onClick={() => setLoadRetry((value) => value + 1)}>
-              重新检查来源
+              {t('mediaAdmin.matcher.recheckProviders')}
             </button>
           )}
         </div>
       )}
-      {loading && <MediaLoading layout="list" label="正在读取来源与候选…" count={2} />}
-      {error && (
+      {loading && <MediaLoading layout="list" label={t('mediaAdmin.matcher.loading')} count={2} />}
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
-      {busy && <FloatingNotice message="正在处理元数据…" busy />}
-      {searched && candidates.length === 0 && <p>未找到候选，请修改关键词后重试。</p>}
-      {layout === 'page' && <h2>候选作品</h2>}
+      {busy && <FloatingNotice message={t('mediaAdmin.matcher.processing')} busy />}
+      {searched && candidates.length === 0 && <p>{t('mediaAdmin.matcher.noCandidates')}</p>}
+      {layout === 'page' && <h2>{t('mediaAdmin.matcher.candidatesHeading')}</h2>}
       {candidates.map((candidate) => (
         <div className="media-row media-match-candidate" key={candidate.candidateId}>
           {layout === 'page' && (
@@ -391,8 +410,10 @@ export function MetadataMatcher({
             </small>
             {candidate.evidence && (
               <small>
-                {{ strong: '较强匹配', review: '需要核对', conflict: '存在冲突' }[candidate.evidence.level]}：
-                {candidate.evidence.reasons.join('、')}
+                {t('mediaAdmin.matcher.evidenceLine', {
+                  level: t(evidenceLabels[candidate.evidence.level]),
+                  reasons: candidate.evidence.reasons.join(t('mediaAdmin.listSeparator')),
+                })}
               </small>
             )}
             {candidate.description && (
@@ -402,28 +423,32 @@ export function MetadataMatcher({
             )}
             {candidate.description && candidate.description.length > 160 && (
               <details className="media-match-description">
-                <summary>完整简介</summary>
-                <p tabIndex={0} aria-label="候选完整简介">
+                <summary>{t('mediaAdmin.matcher.fullDescription')}</summary>
+                <p tabIndex={0} aria-label={t('mediaAdmin.matcher.fullDescriptionAria')}>
                   {candidate.description}
                 </p>
               </details>
             )}
           </div>
           <button
-            aria-label={`${layout === 'page' ? '选择' : '预览匹配'}：${candidate.title}`}
+            aria-label={
+              layout === 'page'
+                ? t('mediaAdmin.matcher.selectAria', { title: candidate.title })
+                : t('mediaAdmin.matcher.previewAria', { title: candidate.title })
+            }
             disabled={busy}
             onClick={() => setSelected(candidate)}
           >
-            {layout === 'page' ? '选择' : '预览匹配'}
+            {layout === 'page' ? t('mediaAdmin.matcher.select') : t('mediaAdmin.matcher.preview')}
           </button>
         </div>
       ))}
       {selected && (
         <ConfirmSheet
-          title="确认元数据匹配"
+          title={t('mediaAdmin.matcher.confirmTitle')}
           busy={busy}
-          confirmText="确认此匹配"
-          text={`将“${item.title}”匹配为“${selected.title}”。在线标题、年份和简介等字段将采用此来源；人工编辑的字段仍优先显示。`}
+          confirmText={t('mediaAdmin.matcher.confirm')}
+          text={t('mediaAdmin.matcher.confirmText', { title: item.title, target: selected.title })}
           onCancel={() => setSelected(null)}
           onConfirm={() =>
             void run(async (signal) => {
@@ -443,7 +468,7 @@ export function MetadataMatcher({
           }
         />
       )}
-      <small>TMDB 数据来源于 TMDB，本应用未经 TMDB 认可或认证。MusicBrainz 数据来源于 MetaBrainz 社区。</small>
+      <small>{t('mediaAdmin.matcher.attribution')}</small>
     </Wrapper>
   );
 }

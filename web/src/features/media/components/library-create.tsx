@@ -3,8 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { Library, MediaApi, MediaChannel } from '../api/media-api.ts';
 import { newId } from '../../../core/id.ts';
 import { MediaSelect } from './select.tsx';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
 
-const labels = { video: '影视', music: '音乐', audiobook: '有声书' };
+const labels = {
+  video: 'common.channel.video',
+  music: 'common.channel.music',
+  audiobook: 'common.channel.audiobook',
+} as const;
 export function MediaLibraryCreate({
   api,
   channel,
@@ -22,6 +27,7 @@ export function MediaLibraryCreate({
   onCancel?: () => void;
   hideHeader?: boolean;
 }) {
+  const { t } = useI18n();
   const [kind, setKind] = useState<MediaChannel>(channel),
     [dirty, setDirty] = useState(false),
     [leaving, setLeaving] = useState(false);
@@ -29,7 +35,7 @@ export function MediaLibraryCreate({
   const [created, setCreated] = useState<Library | null>(null);
   const [scanStarted, setScanStarted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ cause: unknown } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const close = () => {
     if (busy || disabled) return;
@@ -46,16 +52,21 @@ export function MediaLibraryCreate({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await action(controller.signal);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '请求失败，请核对当前状态');
+      if (!controller.signal.aborted) setError({ cause: reason });
     } finally {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const errorText = !error
+    ? ''
+    : error.cause instanceof Error
+      ? formatApiError(error.cause)
+      : t('mediaAdmin.create.failed');
   const scan = async (library: Library, signal: AbortSignal) => {
     await api.request(`libraries/${library.id}/scan`, 'POST', undefined, signal);
     if (signal.aborted) return;
@@ -64,14 +75,14 @@ export function MediaLibraryCreate({
   };
   return (
     <section className="media-library-create">
-      {!hideHeader && <h2>新建{labels[channel]}媒体库</h2>}
+      {!hideHeader && <h2>{t(`mediaAdmin.create.title.${channel}`)}</h2>}
       {leaving && (
         <ConfirmSheet
           danger
-          title="放弃新建媒体库？"
-          text="媒体库尚未创建，离开后将丢弃已填写的内容。"
-          confirmText="放弃修改"
-          cancelText="继续编辑"
+          title={t('mediaAdmin.create.discardTitle')}
+          text={t('mediaAdmin.create.discardText')}
+          confirmText={t('mediaAdmin.create.discard')}
+          cancelText={t('mediaAdmin.metadataPage.keepEditing')}
           onCancel={() => setLeaving(false)}
           onConfirm={() => {
             setLeaving(false);
@@ -79,27 +90,25 @@ export function MediaLibraryCreate({
           }}
         />
       )}
-      {error && (
+      {errorText && (
         <p className="media-error" role="alert">
-          {error}
+          {errorText}
         </p>
       )}
       {created ? (
         <>
           <p role="status">
-            媒体库“{created.name}”已创建。
-            {scanStarted
-              ? '扫描请求已提交，可查看任务结果。'
-              : '尚未确认扫描启动，请先查看任务；如无任务，再启动扫描。'}
+            {t('mediaAdmin.create.created', { name: created.name })}
+            {scanStarted ? t('mediaAdmin.create.scanStarted') : t('mediaAdmin.create.scanUnconfirmed')}
           </p>
           <div className="media-toolbar">
             {!scanStarted && (
               <button disabled={busy || disabled} onClick={() => void run((signal) => scan(created, signal))}>
-                启动此库扫描
+                {t('mediaAdmin.create.startScan')}
               </button>
             )}
             <button disabled={busy || disabled} onClick={() => void run(() => onJobs(created.id))}>
-              查看此库任务
+              {t('mediaAdmin.create.viewJobs')}
             </button>
             <button
               disabled={busy || disabled}
@@ -108,10 +117,10 @@ export function MediaLibraryCreate({
                 setCreated(null);
                 setDirty(false);
                 setScanStarted(false);
-                setError('');
+                setError(null);
               }}
             >
-              继续新建
+              {t('mediaAdmin.create.another')}
             </button>
           </div>
         </>
@@ -157,19 +166,19 @@ export function MediaLibraryCreate({
         >
           <fieldset disabled={busy || disabled} className="media-permission-fields">
             <label>
-              名称
+              {t('mediaAdmin.create.name')}
               <input
                 name="name"
-                placeholder={`例如：${channel === 'video' ? '家庭影院' : channel === 'music' ? '音乐收藏' : '有声书收藏'}`}
+                placeholder={t(`mediaAdmin.create.namePlaceholder.${channel}`)}
                 required
                 maxLength={200}
               />
             </label>
             <div className="media-library-fields">
               <label>
-                内容类型
+                {t('mediaAdmin.create.kind')}
                 <MediaSelect
-                  aria-label="内容类型"
+                  aria-label={t('mediaAdmin.create.kind')}
                   value={kind}
                   onChange={(event) => {
                     setKind(event.currentTarget.value as MediaChannel);
@@ -178,22 +187,22 @@ export function MediaLibraryCreate({
                 >
                   {Object.entries(labels).map(([value, label]) => (
                     <option value={value} key={value}>
-                      {label}
+                      {t(label)}
                     </option>
                   ))}
                 </MediaSelect>
               </label>
               <label>
-                接入方式
+                {t('mediaAdmin.create.storage')}
                 <MediaSelect
-                  aria-label="接入方式"
+                  aria-label={t('mediaAdmin.create.storage')}
                   value={storage}
                   onChange={(event) => {
                     setStorage(event.currentTarget.value as 'local' | 'openlist');
                     setDirty(true);
                   }}
                 >
-                  <option value="local">服务器目录</option>
+                  <option value="local">{t('mediaAdmin.create.serverFolder')}</option>
                   <option value="openlist">OpenList</option>
                 </MediaSelect>
               </label>
@@ -201,7 +210,7 @@ export function MediaLibraryCreate({
             {storage === 'openlist' && (
               <>
                 <label>
-                  OpenList 服务地址
+                  {t('mediaAdmin.create.openlistUrl')}
                   <input
                     name="baseUrl"
                     type="url"
@@ -213,66 +222,60 @@ export function MediaLibraryCreate({
                 </label>
                 <div className="media-library-fields">
                   <label>
-                    访问令牌
+                    {t('mediaAdmin.create.token')}
                     <input
                       name="token"
                       type="password"
                       autoComplete="new-password"
-                      placeholder="可选，允许访客访问时可留空"
+                      placeholder={t('mediaAdmin.create.tokenPlaceholder')}
                       spellCheck={false}
                     />
                   </label>
                   <label>
-                    目录密码
+                    {t('mediaAdmin.create.password')}
                     <input
                       name="password"
                       type="password"
                       autoComplete="new-password"
-                      placeholder="可选，仅密码保护目录需要"
+                      placeholder={t('mediaAdmin.create.passwordPlaceholder')}
                     />
                   </label>
                 </div>
               </>
             )}
             <label>
-              {storage === 'openlist' ? '远端目录' : '服务器目录'}
+              {storage === 'openlist' ? t('mediaAdmin.create.remoteFolder') : t('mediaAdmin.create.serverFolder')}
               <input
                 key={storage}
                 name="root"
                 placeholder={
                   storage === 'openlist'
-                    ? '/影视'
+                    ? t('mediaAdmin.create.remotePlaceholder')
                     : `/media/${kind === 'video' ? 'videos' : kind === 'music' ? 'music' : 'audiobooks'}`
                 }
                 required
               />
             </label>
             <p className="media-manager-note">
-              {storage === 'openlist'
-                ? '填写 OpenList 中的绝对目录路径。服务端读取目录并代理播放；可读取同目录的 NFO、封面、歌词和字幕，暂不读取远程文件的内嵌标签与章节。'
-                : '填写服务端可访问的目录，包括已挂载的 NAS。扫描只读取文件，优先读取 NFO、标签和同目录图片。在线匹配可在扫描与刮削页面发起。'}
+              {storage === 'openlist' ? t('mediaAdmin.create.openlistNote') : t('mediaAdmin.create.localNote')}
             </p>
             <label>
-              访问范围
-              <MediaSelect name="access" aria-label="访问范围">
-                <option value="restricted">仅管理员（之后可授权）</option>
-                <option value="all">所有用户</option>
+              {t('mediaAdmin.create.access')}
+              <MediaSelect name="access" aria-label={t('mediaAdmin.create.access')}>
+                <option value="restricted">{t('mediaAdmin.create.accessRestricted')}</option>
+                <option value="all">{t('mediaAdmin.create.accessAll')}</option>
               </MediaSelect>
             </label>
           </fieldset>
-          {error && (
-            <small>
-              保持表单内容不变重试会恢复同一次创建。若已刷新页面或修改配置，请先核对媒体库列表，避免重复创建。
-            </small>
-          )}
+          {error && <small>{t('mediaAdmin.create.retryNote')}</small>}
           <div className="media-form-footer">
             {onCancel && (
               <button type="button" disabled={busy || disabled} onClick={close}>
-                取消
+                {t('common.action.cancel')}
               </button>
             )}
             <button className="media-primary" type="submit" disabled={busy || disabled}>
-              {busy ? '正在创建…' : '创建并扫描'}
+              {busy ? t('mediaAdmin.create.creating') : t('mediaAdmin.create.submit')}
             </button>
           </div>
         </form>

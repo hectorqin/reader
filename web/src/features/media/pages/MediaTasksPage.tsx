@@ -14,8 +14,33 @@ import { ScrapeJobs } from '../components/scrape-jobs.tsx';
 import { MediaSelect } from '../components/select.tsx';
 import { ApiError } from '../../../api/errors.ts';
 import type { MediaChannel } from '../api/media-api.ts';
+import { formatApiError, useI18n } from '../../../shared/i18n/index.ts';
+
+type TaskNoticeKey =
+  | 'mediaAdmin.pages.scanSubmittedOne'
+  | 'mediaAdmin.pages.scanSubmittedAll'
+  | 'mediaAdmin.pages.aiScanCreatedOne'
+  | 'mediaAdmin.pages.aiScanCreatedAll'
+  | 'mediaAdmin.pages.scanCancelled'
+  | 'mediaAdmin.pages.scanDeleted'
+  | 'mediaAdmin.pages.aiScanDeleted';
+
+type TaskErrorState =
+  | { kind: 'cause'; cause: unknown }
+  | { kind: 'batch'; submitted: number; failed: Array<{ name: string; reason: unknown }> };
+
+class BatchScanError extends Error {
+  submitted: number;
+  failed: Array<{ name: string; reason: unknown }>;
+  constructor(submitted: number, failed: Array<{ name: string; reason: unknown }>) {
+    super('BATCH_SCAN_PARTIAL_FAILED');
+    this.submitted = submitted;
+    this.failed = failed;
+  }
+}
 
 export function MediaTasksPage() {
+  const { t } = useI18n();
   const runtime = useRuntime();
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,8 +48,8 @@ export function MediaTasksPage() {
   const role = useAuthStore((state) => state.verifiedUser?.role);
   const queryClient = useQueryClient();
   const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState('');
-  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState<TaskErrorState | null>(null);
+  const [actionNotice, setActionNotice] = useState<TaskNoticeKey | ''>('');
   // AI 扫描 is offered only while 启用 AI and 启用 AI 扫描 are on and AI is configured (系统设置 → AI 功能).
   // Unknown (still asking) draws no tab, like the reader's AI 总结; a server without the
   // capabilities endpoint predates the switches and keeps the tab.
@@ -51,15 +76,19 @@ export function MediaTasksPage() {
       ? stateReturn
       : '/me';
   const returnLabel =
-    returnTo === '/me' ? '返回我的' : returnTo.includes('/settings/libraries') ? '返回媒体库管理' : '返回上一页';
+    returnTo === '/me'
+      ? t('mediaAdmin.pages.backToMine')
+      : returnTo.includes('/settings/libraries')
+        ? t('mediaAdmin.pages.backToLibraries')
+        : t('mediaAdmin.pages.backToPrevious');
   const libraries = useQuery(librariesQuery(runtime));
   const libraryId = libraries.data?.items.some((item) => item.id === requestedLibraryId) ? requestedLibraryId : '';
   const jobs = useQuery({ ...jobsQuery(runtime, libraryId), enabled: tab === 'scan' });
   const aiJobs = useQuery({ ...aiJobsQuery(runtime, libraryId), enabled: tab === 'ai' });
   if (role !== 'admin')
     return (
-      <MediaPageFrame title="扫描与刮削">
-        <Callout tone="error">需要管理员权限。</Callout>
+      <MediaPageFrame title={t('mediaAdmin.pages.tasksTitle')}>
+        <Callout tone="error">{t('mediaAdmin.pages.adminRequired')}</Callout>
       </MediaPageFrame>
     );
   const setTab = (value: string) => {
@@ -67,17 +96,21 @@ export function MediaTasksPage() {
     next.set('tab', value);
     setParams(next, { state: location.state });
   };
-  const runAction = async (action: () => Promise<void>, notice: string) => {
+  const runAction = async (action: () => Promise<void>, notice: TaskNoticeKey) => {
     if (actionBusy) return;
     setActionBusy(true);
-    setActionError('');
+    setActionError(null);
     setActionNotice('');
     try {
       await action();
       setActionNotice(notice);
       await queryClient.invalidateQueries({ queryKey: ['media'] });
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : '请求失败，请稍后重试。');
+      setActionError(
+        error instanceof BatchScanError
+          ? { kind: 'batch', submitted: error.submitted, failed: error.failed }
+          : { kind: 'cause', cause: error },
+      );
     } finally {
       setActionBusy(false);
     }
@@ -98,19 +131,14 @@ export function MediaTasksPage() {
           );
           await jobs.refetch();
           const failed = results.flatMap((result, index) =>
-            result.status === 'rejected'
-              ? [`${all[index]!.name}（${result.reason instanceof Error ? result.reason.message : '提交失败'}）`]
-              : [],
+            result.status === 'rejected' ? [{ name: all[index]!.name, reason: result.reason }] : [],
           );
-          if (failed.length)
-            throw new Error(
-              `已提交 ${all.length - failed.length} 个媒体库，${failed.length} 个未能开始：${failed.join('、')}`,
-            );
+          if (failed.length) throw new BatchScanError(all.length - failed.length, failed);
           return;
         }
         await jobs.refetch();
       },
-      id ? '已提交当前媒体库扫描任务。' : '已提交批量媒体库扫描任务。',
+      id ? 'mediaAdmin.pages.scanSubmittedOne' : 'mediaAdmin.pages.scanSubmittedAll',
     );
   const startAiScan = (id?: string) =>
     runAction(
@@ -118,8 +146,28 @@ export function MediaTasksPage() {
         await runtime.mediaApi.startAiScan(id);
         await aiJobs.refetch();
       },
-      id ? '已创建当前媒体库的 AI 扫描任务。' : '已创建全部媒体库的 AI 扫描任务。',
+      id ? 'mediaAdmin.pages.aiScanCreatedOne' : 'mediaAdmin.pages.aiScanCreatedAll',
     );
+  const actionErrorText = !actionError
+    ? ''
+    : actionError.kind === 'batch'
+      ? t('mediaAdmin.pages.batchScanPartialFailed', {
+          submitted: t('mediaAdmin.pages.libraryCount', { count: actionError.submitted }),
+          failed: actionError.failed.length,
+          details: actionError.failed
+            .map((entry) =>
+              t('mediaAdmin.pages.batchScanItemFailed', {
+                name: entry.name,
+                error:
+                  entry.reason instanceof Error ? formatApiError(entry.reason) : t('mediaAdmin.pages.submitFailed'),
+              }),
+            )
+            .join(t('mediaAdmin.listSeparator')),
+        })
+      : actionError.cause instanceof Error
+        ? formatApiError(actionError.cause)
+        : t('mediaAdmin.pages.requestFailed');
+  const actionNoticeText = actionNotice ? t(actionNotice) : '';
   const libraryItems = libraries.data?.items ?? [];
   const libraryName = libraryItems.find((item) => item.id === libraryId)?.name;
   const setLibrary = (value: string) => {
@@ -132,45 +180,67 @@ export function MediaTasksPage() {
   );
   const filteredAiJobs = (aiJobs.data?.items ?? []).filter((job) => !libraryId || job.libraryId === libraryId);
   // 媒体库扫描 and AI 扫描 share one library choice (kept in the URL), one primary action and a refresh.
-  const toolbar = (scope: string, start: () => void, refresh: () => void, refreshing: boolean) => (
-    <div className="media-task-toolbar">
-      <label className="media-task-library-select">
-        <span>媒体库</span>
-        <MediaSelect
-          aria-label={`${scope}媒体库`}
-          value={libraryId}
-          onChange={(event) => setLibrary(event.currentTarget.value)}
+  const toolbar = (scope: 'scan' | 'ai', start: () => void, refresh: () => void, refreshing: boolean) => {
+    const selectLabel =
+      scope === 'ai' ? t('mediaAdmin.pages.aiScanLibrarySelect') : t('mediaAdmin.pages.scanLibrarySelect');
+    const refreshLabel =
+      scope === 'ai' ? t('mediaAdmin.pages.refreshAiScanTasks') : t('mediaAdmin.pages.refreshScanTasks');
+    const actionLabel =
+      scope === 'ai'
+        ? libraryId
+          ? t('mediaAdmin.pages.aiScanThisLibrary')
+          : t('mediaAdmin.pages.aiScanAllLibraries')
+        : libraryId
+          ? t('mediaAdmin.pages.scanThisLibrary')
+          : t('mediaAdmin.pages.scanAllLibraries');
+    return (
+      <div className="media-task-toolbar">
+        <label className="media-task-library-select">
+          <span>{t('mediaAdmin.pages.libraryLabel')}</span>
+          <MediaSelect
+            aria-label={selectLabel}
+            value={libraryId}
+            onChange={(event) => setLibrary(event.currentTarget.value)}
+          >
+            <option value="">{t('mediaAdmin.pages.allLibraries')}</option>
+            {libraryItems.map((library) => (
+              <option key={library.id} value={library.id}>
+                {library.name}
+              </option>
+            ))}
+          </MediaSelect>
+        </label>
+        <button
+          type="button"
+          className="media-task-icon"
+          aria-label={refreshLabel}
+          title={refreshLabel}
+          disabled={refreshing}
+          onClick={refresh}
         >
-          <option value="">全部媒体库</option>
-          {libraryItems.map((library) => (
-            <option key={library.id} value={library.id}>
-              {library.name}
-            </option>
-          ))}
-        </MediaSelect>
-      </label>
-      <button
-        type="button"
-        className="media-task-icon"
-        aria-label={`刷新${scope}任务`}
-        title={`刷新${scope}任务`}
-        disabled={refreshing}
-        onClick={refresh}
-      >
-        <Icon name="refresh" size={16} />
-      </button>
-      <button type="button" className="media-primary" disabled={!libraryItems.length || actionBusy} onClick={start}>
-        {scope === 'AI 扫描' ? 'AI 扫描' : '扫描'}
-        {libraryId ? '此媒体库' : '全部媒体库'}
-      </button>
-    </div>
-  );
+          <Icon name="refresh" size={16} />
+        </button>
+        <button type="button" className="media-primary" disabled={!libraryItems.length || actionBusy} onClick={start}>
+          {actionLabel}
+        </button>
+      </div>
+    );
+  };
   return (
-    <MediaPageFrame className="media-manager-workspace" title="扫描与刮削" backTo={returnTo} backLabel={returnLabel}>
+    <MediaPageFrame
+      className="media-manager-workspace"
+      title={t('mediaAdmin.pages.tasksTitle')}
+      backTo={returnTo}
+      backLabel={returnLabel}
+    >
       <section className="media-manager">
-        <nav className="media-task-tabs" aria-label="任务类型">
+        <nav className="media-task-tabs" aria-label={t('mediaAdmin.pages.taskTypes')}>
           {(
-            [['scan', '媒体库扫描'], aiScan && ['ai', 'AI 扫描'], ['scrape', '刮削']].filter(Boolean) as string[][]
+            [
+              ['scan', t('mediaAdmin.pages.tabScan')],
+              aiScan && ['ai', t('mediaAdmin.pages.tabAi')],
+              ['scrape', t('mediaAdmin.pages.tabScrape')],
+            ].filter(Boolean) as string[][]
           ).map(([value, label]) => (
             <button
               type="button"
@@ -183,10 +253,10 @@ export function MediaTasksPage() {
           ))}
         </nav>
         {requestedLibraryId && !libraryId && !libraries.isPending && !libraries.error && (
-          <Callout tone="warning">所选媒体库不存在，已切换为全部媒体库。</Callout>
+          <Callout tone="warning">{t('mediaAdmin.pages.selectedLibraryMissing')}</Callout>
         )}
-        <FloatingNotice message={actionError} error />
-        <FloatingNotice message={actionNotice} kind="success" />
+        <FloatingNotice message={actionErrorText} error />
+        <FloatingNotice message={actionNoticeText} kind="success" />
         <QueryFeedback
           pending={libraries.isPending || (tab === 'scan' ? jobs.isPending : tab === 'ai' ? aiJobs.isPending : false)}
           error={libraries.error || (tab === 'scan' ? jobs.error : tab === 'ai' ? aiJobs.error : null)}
@@ -200,11 +270,11 @@ export function MediaTasksPage() {
           <div className="media-task-panel">
             <p className="media-task-lead">
               {libraryName
-                ? `重新读取「${libraryName}」的目录并更新索引。`
-                : '读取每个媒体库的目录并更新索引；目录读取失败时保留原有资料。'}
+                ? t('mediaAdmin.pages.scanLeadOne', { name: libraryName })
+                : t('mediaAdmin.pages.scanLeadAll')}
             </p>
             {toolbar(
-              '扫描',
+              'scan',
               () => {
                 void startScan(libraryId || undefined);
               },
@@ -214,12 +284,13 @@ export function MediaTasksPage() {
               jobs.isFetching,
             )}
             <h2 className="media-task-section-title">
-              扫描记录{filteredJobs.length ? <small>{filteredJobs.length}</small> : null}
+              {t('mediaAdmin.pages.scanHistory')}
+              {filteredJobs.length ? <small>{filteredJobs.length}</small> : null}
             </h2>
             <ScanJobs
               jobs={filteredJobs}
               libraries={libraryItems}
-              libraryName="媒体库"
+              libraryName={t('mediaAdmin.pages.libraryLabel')}
               busy={jobs.isFetching || actionBusy}
               onRetry={(id) => {
                 void startScan(id || libraryId || undefined);
@@ -228,13 +299,13 @@ export function MediaTasksPage() {
                 void runAction(async () => {
                   await runtime.mediaApi.request(`jobs/${encodeURIComponent(id)}/cancel`, 'POST');
                   await jobs.refetch();
-                }, '扫描任务已取消。');
+                }, 'mediaAdmin.pages.scanCancelled');
               }}
               onDelete={(id) => {
                 void runAction(async () => {
                   await runtime.mediaApi.request(`scan-jobs/${encodeURIComponent(id)}`, 'DELETE');
                   await jobs.refetch();
-                }, '扫描记录已删除。');
+                }, 'mediaAdmin.pages.scanDeleted');
               }}
             />
           </div>
@@ -242,10 +313,10 @@ export function MediaTasksPage() {
         {tab === 'ai' && !aiJobs.isPending && !aiJobs.error && (
           <div className="media-task-panel">
             <p className="media-task-lead">
-              用 AI 识别{libraryName ? `「${libraryName}」中` : '各媒体库中'}未归档的文件，结果需要核对后再处理。
+              {libraryName ? t('mediaAdmin.pages.aiLeadOne', { name: libraryName }) : t('mediaAdmin.pages.aiLeadAll')}
             </p>
             {toolbar(
-              'AI 扫描',
+              'ai',
               () => {
                 void startAiScan(libraryId || undefined);
               },
@@ -255,7 +326,8 @@ export function MediaTasksPage() {
               aiJobs.isFetching,
             )}
             <h2 className="media-task-section-title">
-              扫描记录{filteredAiJobs.length ? <small>{filteredAiJobs.length}</small> : null}
+              {t('mediaAdmin.pages.scanHistory')}
+              {filteredAiJobs.length ? <small>{filteredAiJobs.length}</small> : null}
             </h2>
             <AiScanJobs
               api={runtime.mediaApi}
@@ -266,7 +338,7 @@ export function MediaTasksPage() {
                 void runAction(async () => {
                   await runtime.mediaApi.deleteAiScanJob(id);
                   await aiJobs.refetch();
-                }, 'AI 扫描记录已删除。');
+                }, 'mediaAdmin.pages.aiScanDeleted');
               }}
             />
           </div>
