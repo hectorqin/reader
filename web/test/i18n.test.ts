@@ -257,11 +257,10 @@ describe('the sign-in page', () => {
 });
 
 /**
- * The ratchet against bare Chinese (docs/i18n.md §6). Files listed here still have
- * Chinese UI text and are migrated batch by batch; the list may only shrink. A file
- * not listed — every new file included — must take its text from the dictionaries.
+ * The permanent guard against bare Chinese (docs/i18n.md §6): every file in web/src,
+ * every new file included, takes its interface text from the dictionaries. Only the
+ * two lists below may keep Chinese, each for the reason given.
  */
-const PENDING_I18N_FILES: string[] = [];
 
 /**
  * Files whose Chinese is in regular-expression literals that parse text formats
@@ -290,25 +289,22 @@ describe('no bare Chinese in web/src', () => {
   const files = sourceFiles(root).filter((file) => !file.startsWith('shared/i18n/locales/'));
   const scans = new Map(files.map((file) => [file, scanFile(root, file)]));
 
-  it('keeps Chinese out of every file that is not waiting for migration', () => {
+  it('keeps Chinese out of every source file', () => {
     const offenders = files.flatMap((file) => {
       const hits = scans.get(file)!;
       const lines = [
-        ...(PENDING_I18N_FILES.includes(file) || TEXT_DATA_FILES.includes(file) ? [] : hits.text),
-        ...(PENDING_I18N_FILES.includes(file) || TEXT_PATTERN_FILES.includes(file) ? [] : hits.pattern),
+        ...(TEXT_DATA_FILES.includes(file) ? [] : hits.text),
+        ...(TEXT_PATTERN_FILES.includes(file) ? [] : hits.pattern),
       ];
       return lines.length ? [`${file}:${lines.sort((a, b) => a - b).join(',')}`] : [];
     });
     expect(offenders, 'move this text into web/src/shared/i18n/locales and use t()').toEqual([]);
   });
 
-  it('only lists files that still exist and still need migrating (the list only shrinks)', () => {
-    const done = PENDING_I18N_FILES.filter((file) => !scans.has(file) || scans.get(file)!.text.length === 0);
-    expect(done, 'remove these from PENDING_I18N_FILES').toEqual([]);
+  it('only exempts files that still exist and still need the exemption', () => {
     const plain = TEXT_PATTERN_FILES.filter((file) => !scans.has(file) || scans.get(file)!.pattern.length === 0);
     expect(plain, 'remove these from TEXT_PATTERN_FILES').toEqual([]);
     const data = TEXT_DATA_FILES.filter((file) => !scans.has(file) || scans.get(file)!.text.length === 0);
     expect(data, 'remove these from TEXT_DATA_FILES').toEqual([]);
-    expect(new Set(PENDING_I18N_FILES).size).toBe(PENDING_I18N_FILES.length);
   });
 });

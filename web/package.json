@@ -13,6 +13,8 @@
     "test:watch": "vitest",
     "ui:review": "npm run build && node tools/ui-review/react-app.mjs",
     "ui:review:only": "node tools/ui-review/react-app.mjs",
+    "ui:review:en": "npm run build && node tools/ui-review/english-layout.mjs",
+    "ui:review:en:only": "node tools/ui-review/english-layout.mjs",
     "ui:review:reader": "node tools/ui-review/run.mjs",
     "ui:review:pdf": "npm run build && node tools/ui-review/pdf-layout.mjs",
     "ui:review:footnote": "npm run build && node tools/ui-review/footnote.mjs",

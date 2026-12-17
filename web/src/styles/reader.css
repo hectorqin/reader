@@ -4762,6 +4762,9 @@ svg.icon {
   flex: 1;
   min-width: 0;
   display: grid;
+  /* The range input has an intrinsic width; without a shrinkable track it pushes
+     into the next-chapter button when the chapter labels are long. */
+  grid-template-columns: minmax(0, 1fr);
   text-align: center;
 }
 .reader-screen .progress-scrubber {
@@ -5762,6 +5765,18 @@ svg.icon {
     .reader-screen .reader-actions .top-button:hover {
       background: color-mix(in srgb, var(--reader-accent) 10%, transparent);
     }
+  }
+  /* English labels ("Read aloud", "Contents") run twice as wide as 朗读/目录: side by
+     side with their icons they took the slider's whole share of the bar. Stacked
+     over the icon, as on a phone, the five fit the width the Chinese row uses. */
+  .reader-screen:not(:lang(zh)) .reader-actions .top-button {
+    flex-direction: column;
+    gap: var(--space-half);
+    min-width: 3.5rem;
+    padding: var(--space-1) var(--space-2);
+  }
+  .reader-screen:not(:lang(zh)) .reader-actions .top-button-label {
+    white-space: nowrap;
   }
   .reader-screen .reader-actions .icon {
     font-size: var(--text-title);

@@ -216,9 +216,11 @@
   margin: 8px 0 0;
   border-bottom: 1px solid var(--color-line);
 }
-/* Equal tabs that share the row, like the 书源 hub's: underlined, not chips. */
+/* Tabs that share the row, like the 书源 hub's: underlined, not chips. Each starts
+ * from its own label's width, so a long one ("Media browsing") takes the room the
+ * short ones do not need; labels of one length still come out equal. */
 .settings-page .settings-tabs [role="tab"] {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 48px;
   padding: 0 var(--space-1);
