@@ -107,8 +107,23 @@ UI reviews render in real Chromium over CDP, then take screenshots and measureme
 | `npm run ui:review:focus --prefix web` | Builds, then checks focus mode: off by default, the focused paragraph at the start/middle/end of a chapter, ↑↓, kept across a reload, absent in paged mode | `artifacts/ui-review/focus-mode/` |
 | `npm run ui:review:images --prefix web` | Builds, then checks the picture viewer: open, step sideways, double-click zoom, pan stays inside the edge, close restores the page | `artifacts/ui-review/image-viewer/` |
 | `npm run ui:sources --prefix web` | Builds, then runs the source workflow; needs server dependencies installed | `artifacts/ui-review/sources/` |
+| `npm run ui:review:en --prefix web` | Builds, then reviews the interface in English (an `en-US` browser) at 390×844 and 1280×800: the language choice itself, then 37 screens and panels (75 checks) for no sideways scrolling, bar controls that neither overlap nor run past the edge, and no Chinese left in visible text (fixture data from API responses excepted, see `tools/ui-review/residual-chinese.mjs`) | `artifacts/ui-review/english-layout/`, result in `verification.json` |
+| `npm run ui:review:en:only --prefix web` | Same, reusing the existing `web/dist` | Same |
 
 Set `UI_REVIEW_DIR` to change the output directory. Run a review and look at the screenshots after layout changes. Reviews do not emulate safe areas; check edge-touching bars with CDP `Emulation.setSafeAreaInsetsOverride`.
+
+The existing reviews assert the Chinese interface. Headless Chromium reports `en-US`, and an interface that follows the system language would switch to English, so every Chinese review browser starts with `REVIEW_BROWSER_ARGS` from `web/tools/ui-review/locale.mjs` (`--accept-lang=zh-CN`). Pass the same arguments when you add a review script; only `ui:review:en` opts into English.
+
+### Interface language (i18n)
+
+The Web interface is bilingual (Simplified Chinese and English); the design and its guards are in [the i18n design (中文)](i18n.md).
+
+- **No bare Chinese in `web/src/`.** Every piece of interface text lives in the typed dictionaries under `web/src/shared/i18n/locales/`: add each key to the domain file in **both** `zh-CN/` and `en/` (same key, same `{placeholders}`). `zh-CN` is the source of the types, so a key missing from `en` or a wrong parameter fails `npm run typecheck --prefix web`.
+- **Import from `web/src/shared/i18n/index.ts`.** In React use `const { t } = useI18n()`; in imperative code import `t()` and re-render on `subscribeLocale()` (unsubscribe on teardown). Use `tParts()` to put links or `<code>` inside a sentence (never build HTML), `formatApiError()` to word a server error from its `code`, and `formatDate()` / `formatNumber()` / `formatRelativeTime()` instead of hand-built dates or numbers.
+- **Keep text live.** Do not store translated strings in React state, Zustand or module constants; store the key or a resolver and call `t()` when rendering. Errors meant for the screen throw `LocalizedError` (`web/src/formats/localized-error.ts`) so they follow a language switch.
+- **`npm test --prefix web` includes `test/i18n.test.ts`.** It checks that both dictionaries have the same keys and placeholders, that English has no Chinese apart from language names, that every mapped error code has a message, and that no file under `web/src/` contains Chinese outside comments. Chinese that is not interface text goes on one of its two short exemption lists: `TEXT_PATTERN_FILES` (regular expressions that parse text formats) or `TEXT_DATA_FILES` (data tables). Both lists only shrink.
+- **Check the English layout** with `npm run ui:review:en --prefix web` after layout or wording changes: English text is longer, so keep button labels short and make sure a 390px-wide phone does not scroll sideways.
+- **Server and Android.** The server returns stable error `code`s and structured fields (for example `noticeCode`) instead of interface wording; AI routes read `Accept-Language`. Android shell strings live in `android/app/src/main/res/values/strings.xml` (English) and `values-zh-rCN/strings.xml`; `StringResourcesTest` requires both to have the same keys and placeholders.
 
 ### Icons
 
@@ -170,7 +185,7 @@ sh android/scripts/verify-web-assets.sh  # after build-web-assets.sh: the Web as
 | `server/src/media` | Media catalog, scans, metadata, and playback |
 | `web/src/app` | Runtime wiring, providers, hash routing, and lazy pages (`app/router/lazy-pages.tsx`) |
 | `web/src/features` | Pages and components by domain; `features/media` holds media pages, services, and players |
-| `web/src/shared` | Cross-domain queries, stores, theme, and UI |
+| `web/src/shared` | Cross-domain queries, stores, theme, i18n (`shared/i18n/`), and UI |
 | `server/src/sources` | Local library, OPDS, and process-based extension plugins |
 | `web/src/formats` | EPUB, TXT, comics, and other format handling |
 | `web/src/ui`, `styles` | Shared interactions, imperative reading stage, and reader styles |

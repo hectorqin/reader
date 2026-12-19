@@ -15,13 +15,23 @@ Read-only books do not prevent account or progress updates in the data directory
 
 ## Business settings in the UI
 
-Me → Service configuration → Feature modules controls media globally and the default media permission for new users (both enabled by default). Me → User management controls each account, including administrators. Both switches must allow media. These are database settings, not environment variables; instances sharing the core database share the global switch. Disabling media preserves its data and leaves reading and book TTS available. See [media feature controls (中文)](media-features.md).
+Me → Services → 功能模块 (Feature modules) controls media globally and the default media permission for new users (both enabled by default). Me → Users controls each account, including administrators. Both switches must allow media. These are database settings, not environment variables; instances sharing the core database share the global switch. Disabling media preserves its data and leaves reading and book TTS available. See [media feature controls](media-features.en.md).
 
-Administrators configure AI features, media playback mode, HTTP speech, scanning, scraping, login lifetimes, public URL, browser origins, TMDB, MusicBrainz and WebDAV under Me → Service configuration (我的 → 服务配置). Registration is set under Me → Registration and invitations (我的 → 注册与邀请). Values persist in reader.db and apply without restarting.
+Administrators configure AI features, media playback mode, HTTP speech, scanning, scraping, login lifetimes, public URL, browser origins, TMDB, MusicBrainz and WebDAV under Me → Services. Registration is set under Me → Registration & invites. Values persist in reader.db and apply without restarting.
 
-On first upgrade, legacy business environment variables are imported once. Existing database values, including cleared credentials, always win. See [business settings (中文)](business-settings.zh-CN.md).
+On first upgrade, legacy business environment variables are imported once. Existing database values, including cleared credentials, always win. See [business settings](business-settings.en.md).
 
 The variables imported once are: `PUBLIC_URL`, `CORS_ORIGINS`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL` (login and service access); `SCAN_INTERVAL`, `WATCH_INTERVAL` (the scan interval becomes the smaller of the two that is above 0); `ALLOW_REGISTRATION=true` (registration starts open); `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`; `MEDIA_TMDB_TOKEN`, `MEDIA_TMDB_API_KEY`, `MEDIA_MUSICBRAINZ_USER_AGENT`; `TTS_URL`, `TTS_TOKEN`, `TTS_VOICES_URL`, `TTS_TIMEOUT_MS`, `TTS_CACHE_BYTES`; `WEBDAV_URL`, `WEBDAV_USERNAME`, `WEBDAV_PASSWORD`, `WEBDAV_MAX_BYTES`. New deployments do not need them.
+
+## Interface language and AI output language
+
+The interface language needs no server configuration and no environment variable. Each device chooses System, 简体中文 or English (see [getting started](getting-started.en.md#3-start-and-sign-in)); the choice is stored in the browser, not in reader.db.
+
+- The Web client sends the interface language as the `Accept-Language` header on every API request. AI recaps, chapter summaries, the companion glossary and Ask AI answer in that language; a missing header or an unsupported language falls back to Simplified Chinese. Reverse proxies normally pass this header through unchanged; do not strip or overwrite it.
+- Ask AI in Chinese still uses the `assistLanguage` setting (翻译与解答语言, default 简体中文) under Me → Services → AI 功能; in English it always answers in English.
+- AI caches are kept per language. Switching languages never shows output written in the other language, and existing Chinese caches stay valid; the first English request for a chapter calls the model again, which counts against your AI quota.
+- Group and field names on the Services page are defined by the server and are currently shown in Chinese in both interface languages.
+- The Android shell's own texts (notifications, playback controls, launcher shortcuts) follow the Android system language.
 
 ## Deployment environment variables
 

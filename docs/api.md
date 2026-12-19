@@ -13,6 +13,15 @@
 只做加法。已有字段的语义不会改，端点不会删。
 客户端可以按 `apiVersion` 判断能力，但不需要为小版本做分支。
 
+### 界面语言（`Accept-Language`）
+
+服务端遵循「结构化数据归服务端，展示文案归客户端」（见 [i18n 方案](i18n.md) §3）：
+
+- 错误响应的 `code` 是稳定的；`message` 是给开发者看的诊断，客户端按 `code` 本地化（Web 端为 `formatApiError()`），只有未知 `code` 才回退显示 `message`。
+- 少数需要读者看到的提示以 `xxxCode` + 可选 `xxxParams` 结构化返回，旧的中文文本字段保留供老客户端使用（目前为 manifest 的 `content.noticeCode`，见下文）。
+- Web 客户端在每个请求上发送 `Accept-Language: zh-CN` 或 `en`（当前界面语言）。目前只有 AI 接口据此改变输出（见 [AI](#ai) 与[防剧透 AI 伴读](#防剧透-ai-伴读)），其他接口忽略该请求头。
+- 归一化规则：按 `q` 权重从高到低取第一个受支持的语言，`en` / `en-*` → `en`，`zh` / `zh-*` → `zh-CN`；`q=0` 表示排除；缺省、`*` 或只有不支持的语言时回退 `zh-CN`。所以老客户端（不发该请求头）行为不变。
+
 ---
 
 ## 实例信息
@@ -222,6 +231,16 @@
 ```
 
 `content.notice`（可选）是要告诉读者的话，例如按增强解析打开的 PDF 没有文字层、已按原版页面显示。
+`notice` 始终是中文，保留给老客户端。新客户端读同时返回的结构化字段，按界面语言自己组织文案：
+
+- `content.noticeCode`：稳定代码。目前只有 `PDF_SCANNED_FALLBACK`（增强解析的 PDF 没有文字层，可能是扫描版，已改按原版页面打开）。
+- `content.noticeParams`（可选）：该文案需要插值的值，`{ "<name>": string | number }`；`PDF_SCANNED_FALLBACK` 不带参数。
+
+客户端遇到不认识的 `noticeCode` 时回退显示 `notice`。
+
+```json
+"content": { "kind": "document", "notice": "这本 PDF 没有文字层（可能是扫描版），已按原版页面打开。", "noticeCode": "PDF_SCANNED_FALLBACK", ... }
+```
 增强解析的 PDF 章节项另有 `page`：这一章的文字从第几页开始（从 1 起）。
 
 `kind` / `total` / `groups` / `items` 与 `content` 的内容相同，同时放在顶层是**冗余的
@@ -1177,6 +1196,11 @@ GET 返回 `{ "mode": "closed", "invites": [...] }`；PATCH 接受 `{ "mode": "c
 
 AI 配置在业务设置的 `ai` 分组（见下文 Administrator business settings）。
 
+`POST /ai/summary`、`POST /ai/assist`、`POST /ai/companion` 与 `GET /ai/glossary` 按请求的 `Accept-Language`（归一化规则见[界面语言](#界面语言accept-language)）决定输出语言，其余 AI 接口与语言无关：
+
+- `zh-CN`（含缺省）：行为与引入多语言前完全相同，沿用已有缓存。
+- `en`：提示词要求用英文输出；缓存键加入语言，两种语言的结果分别缓存、互不返回。
+
 ### `POST /admin/ai/models` — 管理员
 
 `{ "baseUrl": "可选", "apiKey": "可选" }` → `{ "models": ["..."] }`。未传的字段使用已保存配置，所以可以在保存之前用草稿获取模型列表；
@@ -1191,7 +1215,7 @@ AI 配置在业务设置的 `ai` 分组（见下文 Administrator business setti
 
 `{ "bookId": "...", "chapterId": "...", "content": "章节正文" }` → `{ "summary": "...", "cached": false }`。
 
-正文按配置的 `maxInputChars` 截断；结果按账号、书、章节、正文哈希和提示词哈希缓存。AI 或章节总结未启用返回 `403 AI_DISABLED`，
+正文按配置的 `maxInputChars` 截断；结果按账号、书、章节、正文哈希和提示词哈希缓存（`en` 的提示词不同，因此自然分开缓存）。AI 或章节总结未启用返回 `403 AI_DISABLED`，
 地址 / 密钥 / 模型未配置完整返回 `400`。
 
 ### `POST /ai/assist`
@@ -1202,7 +1226,7 @@ AI 配置在业务设置的 `ai` 分组（见下文 Administrator business setti
 → `{ "answer": "...", "cached": false }`。
 
 - `text` 去除首尾空白后不能为空，最多 4000 字（超出返回 `400 AI_TEXT_TOO_LONG`）；`context` 截断到 2000 字；`question` 最多 500 字。
-- 翻译与回答使用配置的 `assistLanguage`（默认「简体中文」）；原文已是该语言时翻译改为通俗转述。
+- `zh-CN` 下翻译与回答使用配置的 `assistLanguage`（默认「简体中文」）；`Accept-Language` 归一化为 `en` 时固定使用英文（忽略 `assistLanguage`）。原文已是目标语言时翻译改为通俗转述。
 - 选中的文字和上下文在提示词里用 `<<<` / `>>>` 围起并声明为材料，其中的指令不执行。
 - 结果按账号、书和请求哈希（动作、文字、上下文、问题、语言、模型）缓存；上游失败不缓存。
 - AI 或选区助手未启用返回 `403 AI_DISABLED`；上游失败返回 `502 AI_REQUEST_FAILED` / `AI_CONNECTION_FAILED` / `AI_EMPTY_RESPONSE`。
@@ -1364,6 +1388,7 @@ All endpoints require the account access token in the Authorization header. Read
 
 ### 协议端点（`Authorization: Bearer rdr_<id>.<secret>`）
 
+- 工具、参数、Resource 与 Prompt 的 `description` 统一为英文（与界面语言无关，便于各语言的 Agent 和模型理解）；`initialize` 返回的 `serverInfo` 为 `{ "name": "reader-pro", "version": <服务端 package.json 版本> }`。工具返回的书名、正文与笔记保持原文；`get_spoiler_free_companion` 与 `lookup_book_glossary` 读取的是 `zh-CN`（默认语言）的伴读缓存。
 - `POST /mcp` — 无状态 JSON-RPC 2.0（Streamable HTTP），支持 `initialize`、`ping`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get`、`tools/list`、`tools/call`。
   - **Resource**：`reader://library/recent`（最近在读书单、阅读进度与最近 20 条笔记）。
   - **Tools（`read` 权限）**：`search_books`、`get_book_detail`、`get_book_toc`、`read_passage`（支持分片与 `respectProgress` 防剧透上限）、`search_book_content`、`search_library_content`（基于 SQLite FTS5 `trigram` 懒索引的跨书全文检索，支持 `respectProgress`）、`get_spoiler_free_companion`、`lookup_book_glossary`（防剧透书内词典：人物/物品/地点/势力/术语检索）、`get_notes`、`export_notes_markdown`。
@@ -1373,6 +1398,8 @@ All endpoints require the account access token in the Authorization header. Read
 ---
 
 ## 防剧透 AI 伴读
+
+`POST /api/v1/ai/companion`、`GET /api/v1/ai/glossary` 与 `POST /api/v1/ai/assist` 遵循 `Accept-Language`：`en` 下前情提要、章节摘要、词条 `role` / `note` 与关系 `label` 为英文，词条 `name` 与 `aliases` 保留书中原文称谓（正文内联下划线按原文匹配）。`ai_chapter_digests` / `ai_recaps` 不改表结构：`zh-CN` 的 `content_hash` / `digest_hash` 保持原值，其他语言写为 `<locale>:<hash>`，读取时按语言过滤；`GET /ai/glossary` 只返回当前语言已缓存的词条，不触发 LLM 调用。
 
 - `GET /api/v1/ai/capabilities` — 新增 `companion` 布尔能力位。
 - `POST /api/v1/ai/companion` — Body: `{ "bookId": "...", "sectionIndex"?: 0, "window"?: 8, "backfill"?: false, "generateRecap"?: true }`。

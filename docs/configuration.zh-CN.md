@@ -23,6 +23,15 @@
 
 会被一次性导入的旧变量：`PUBLIC_URL`、`CORS_ORIGINS`、`ACCESS_TOKEN_TTL`、`REFRESH_TOKEN_TTL`（登录与服务访问）；`SCAN_INTERVAL`、`WATCH_INTERVAL`（扫描间隔取两者中大于 0 的较小值）；`ALLOW_REGISTRATION=true`（注册策略设为开放）；`AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`；`MEDIA_TMDB_TOKEN`、`MEDIA_TMDB_API_KEY`、`MEDIA_MUSICBRAINZ_USER_AGENT`；`TTS_URL`、`TTS_TOKEN`、`TTS_VOICES_URL`、`TTS_TIMEOUT_MS`、`TTS_CACHE_BYTES`；`WEBDAV_URL`、`WEBDAV_USERNAME`、`WEBDAV_PASSWORD`、`WEBDAV_MAX_BYTES`。新部署无需设置它们。
 
+## 界面语言与 AI 输出语言
+
+界面语言不需要服务端配置，也没有对应的环境变量。每台设备自行选择「跟随系统 / 简体中文 / English」（见[入门指南](getting-started.zh-CN.md#3-启动与首次登录)），选择保存在浏览器中，不写入 reader.db。
+
+- Web 客户端在每个 API 请求中用 `Accept-Language` 请求头告知当前界面语言；AI 前情提要、章节总结、伴读词典和问 AI 按该语言输出。缺少该请求头或语言不受支持时回退为简体中文。反向代理默认会原样转发这个请求头，不要删除或改写它。
+- 中文界面下的问 AI 仍使用「我的 → 服务配置 → AI 功能」中的「翻译与解答语言」（`assistLanguage`，默认简体中文）；英文界面下固定用英文回答。
+- AI 缓存按语言分开保存：切换语言不会看到另一种语言生成的内容，已有的中文缓存继续有效；某一章第一次以英文请求时会重新调用模型，计入 AI 用量。
+- Android 外壳自身的文案（通知栏、播放控制、桌面快捷方式）随 Android 系统语言切换。
+
 ## 部署环境变量
 
 以下是直接运行服务端时的默认值。Docker 镜像另设 `DATA_DIR=/data`、`WEB_DIR=/app/web`、`BOOKS_DIR=/books` 和 `MEDIA_FFPROBE_PATH=/usr/bin/ffprobe`。

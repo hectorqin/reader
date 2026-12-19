@@ -107,8 +107,23 @@ UI 评审在真实 Chromium 中通过 CDP 截图并测量；浏览器缺失时�
 | `npm run ui:review:focus --prefix web` | 先构建，再检查专注模式：默认关、章首/中部/章末的焦点段落、↑↓、刷新后保留、翻页模式不提供 | `artifacts/ui-review/focus-mode/` |
 | `npm run ui:review:images --prefix web` | 先构建，再检查图片查看器：点开、左右切换、双击缩放、拖动不出边、关闭后位置不变 | `artifacts/ui-review/image-viewer/` |
 | `npm run ui:sources --prefix web` | 先构建，再走书源流程；需已安装服务端依赖 | `artifacts/ui-review/sources/` |
+| `npm run ui:review:en --prefix web` | 先构建，再以英文界面（`en-US` 浏览器）在 390×844 与 1280×800 下评审：先验证语言选择本身，再检查 37 个页面/面板（75 项）无横向滚动、横排控件不重叠且不超出边缘、可见文本无残留中文（API 响应中的夹具数据除外，见 `tools/ui-review/residual-chinese.mjs`） | `artifacts/ui-review/english-layout/`，结果在 `verification.json` |
+| `npm run ui:review:en:only --prefix web` | 同上，但复用已有 `web/dist` | 同上 |
 
 可用 `UI_REVIEW_DIR` 改变输出目录。布局改动后运行评审并查看截图。评审不模拟安全区，贴边栏位需另用 CDP `Emulation.setSafeAreaInsetsOverride` 检查。
+
+存量评审脚本断言的是中文界面。无头 Chromium 默认报告 `en-US`，而界面默认跟随系统语言会因此切到英文，所以每个评审浏览器都带上 `web/tools/ui-review/locale.mjs` 导出的 `REVIEW_BROWSER_ARGS`（`--accept-lang=zh-CN`）启动。新增评审脚本时同样传入；只有 `ui:review:en` 显式使用英文。
+
+### 界面语言（i18n）
+
+Web 界面支持简体中文与英文，方案与守卫见 [多语言（i18n）技术方案](i18n.md)。
+
+- **`web/src/` 中禁止新增裸中文。** 所有界面文案都放进 `web/src/shared/i18n/locales/` 的强类型字典：新增词条时**同时**在 `zh-CN/` 和 `en/` 的对应域文件中添加（键名、`{占位符}` 完全一致）。类型以 `zh-CN` 为准，`en` 缺键或参数写错会让 `npm run typecheck --prefix web` 失败。
+- **从 `web/src/shared/i18n/index.ts` 导入。** React 组件用 `const { t } = useI18n()`；命令式代码直接导入 `t()`，并通过 `subscribeLocale()` 在切换语言时重绘（销毁时取消订阅）。句中要嵌入链接或 `<code>` 时用 `tParts()`（不要拼 HTML）；服务端错误用 `formatApiError()` 按 `code` 本地化；日期、数字用 `formatDate()` / `formatNumber()` / `formatRelativeTime()`，不要手工拼接。
+- **文案要能跟随切换。** 不要把翻译好的字符串存进 React state、Zustand 或模块常量；保存键或解析函数，渲染时再调用 `t()`。展示给读者的错误抛 `LocalizedError`（`web/src/formats/localized-error.ts`），留在屏幕上的失败提示也会随语言切换。
+- **`npm test --prefix web` 内置 `test/i18n.test.ts`。** 它检查两份字典键集合与占位符一致、英文字典除语言名外不含中文、已登记的错误码都有文案，以及 `web/src/` 中注释以外不出现中文。不属于界面文案的中文放进两张简短的豁免表：`TEXT_PATTERN_FILES`（解析文本格式的正则）或 `TEXT_DATA_FILES`（数据表），两张表只减不增。
+- **检查英文版式**：改动布局或文案后运行 `npm run ui:review:en --prefix web`。英文通常更长，按钮文案保持简短，并确认 390px 宽的手机上不出现横向滚动。
+- **服务端与 Android。** 服务端返回稳定的错误 `code` 和结构化字段（如 `noticeCode`），不直出界面文案；AI 接口读取 `Accept-Language`。Android 外壳文案位于 `android/app/src/main/res/values/strings.xml`（英文）与 `values-zh-rCN/strings.xml`，`StringResourcesTest` 要求两者键与占位符一致。
 
 ### 图标
 
@@ -170,7 +185,7 @@ sh android/scripts/verify-web-assets.sh  # 在 build-web-assets.sh 之后，确�
 | `server/src/media` | 影音目录、扫描、资料与播放服务 |
 | `web/src/app` | 运行时装配、Provider、哈希路由与懒加载页面（`app/router/lazy-pages.tsx`） |
 | `web/src/features` | 按领域划分的页面与组件；`features/media` 为影音页面、服务与播放器 |
-| `web/src/shared` | 跨领域的查询、状态、主题与 UI |
+| `web/src/shared` | 跨领域的查询、状态、主题、多语言（`shared/i18n/`）与 UI |
 | `server/src/sources` | 本地书库、OPDS 与进程型扩展插件 |
 | `web/src/formats` | EPUB、TXT、漫画等格式处理 |
 | `web/src/ui`、`styles` | 共享交互、命令式阅读舞台和阅读样式 |
