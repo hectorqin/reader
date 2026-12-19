@@ -107,7 +107,8 @@ UI 评审在真实 Chromium 中通过 CDP 截图并测量；浏览器缺失时�
 | `npm run ui:review:focus --prefix web` | 先构建，再检查专注模式：默认关、章首/中部/章末的焦点段落、↑↓、刷新后保留、翻页模式不提供 | `artifacts/ui-review/focus-mode/` |
 | `npm run ui:review:images --prefix web` | 先构建，再检查图片查看器：点开、左右切换、双击缩放、拖动不出边、关闭后位置不变 | `artifacts/ui-review/image-viewer/` |
 | `npm run ui:sources --prefix web` | 先构建，再走书源流程；需已安装服务端依赖 | `artifacts/ui-review/sources/` |
-| `npm run ui:review:en --prefix web` | 先构建，再以英文界面在桌面与 390px 手机宽度下评审核心页面：无横向溢出、Tab 与页头按钮不超出容器、无残留中文 | `artifacts/ui-review/` |
+| `npm run ui:review:en --prefix web` | 先构建，再以英文界面（`en-US` 浏览器）在 390×844 与 1280×800 下评审：先验证语言选择本身，再检查 37 个页面/面板（75 项）无横向滚动、横排控件不重叠且不超出边缘、可见文本无残留中文（API 响应中的夹具数据除外，见 `tools/ui-review/residual-chinese.mjs`） | `artifacts/ui-review/english-layout/`，结果在 `verification.json` |
+| `npm run ui:review:en:only --prefix web` | 同上，但复用已有 `web/dist` | 同上 |
 
 可用 `UI_REVIEW_DIR` 改变输出目录。布局改动后运行评审并查看截图。评审不模拟安全区，贴边栏位需另用 CDP `Emulation.setSafeAreaInsetsOverride` 检查。
 

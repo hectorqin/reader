@@ -107,11 +107,12 @@ UI reviews render in real Chromium over CDP, then take screenshots and measureme
 | `npm run ui:review:focus --prefix web` | Builds, then checks focus mode: off by default, the focused paragraph at the start/middle/end of a chapter, ↑↓, kept across a reload, absent in paged mode | `artifacts/ui-review/focus-mode/` |
 | `npm run ui:review:images --prefix web` | Builds, then checks the picture viewer: open, step sideways, double-click zoom, pan stays inside the edge, close restores the page | `artifacts/ui-review/image-viewer/` |
 | `npm run ui:sources --prefix web` | Builds, then runs the source workflow; needs server dependencies installed | `artifacts/ui-review/sources/` |
-| `npm run ui:review:en --prefix web` | Builds, then reviews the core screens in English on desktop and a 390px phone: no horizontal overflow, tabs and header buttons inside their containers, no leftover Chinese | `artifacts/ui-review/` |
+| `npm run ui:review:en --prefix web` | Builds, then reviews the interface in English (an `en-US` browser) at 390×844 and 1280×800: the language choice itself, then 37 screens and panels (75 checks) for no sideways scrolling, bar controls that neither overlap nor run past the edge, and no Chinese left in visible text (fixture data from API responses excepted, see `tools/ui-review/residual-chinese.mjs`) | `artifacts/ui-review/english-layout/`, result in `verification.json` |
+| `npm run ui:review:en:only --prefix web` | Same, reusing the existing `web/dist` | Same |
 
 Set `UI_REVIEW_DIR` to change the output directory. Run a review and look at the screenshots after layout changes. Reviews do not emulate safe areas; check edge-touching bars with CDP `Emulation.setSafeAreaInsetsOverride`.
 
-The existing reviews assert the Chinese interface. Headless Chromium reports `en-US`, and an interface that follows the system language would switch to English, so every review browser starts with `REVIEW_BROWSER_ARGS` from `web/tools/ui-review/locale.mjs` (`--accept-lang=zh-CN`). Pass the same arguments when you add a review script; only `ui:review:en` opts into English.
+The existing reviews assert the Chinese interface. Headless Chromium reports `en-US`, and an interface that follows the system language would switch to English, so every Chinese review browser starts with `REVIEW_BROWSER_ARGS` from `web/tools/ui-review/locale.mjs` (`--accept-lang=zh-CN`). Pass the same arguments when you add a review script; only `ui:review:en` opts into English.
 
 ### Interface language (i18n)
 
