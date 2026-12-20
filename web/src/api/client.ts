@@ -1157,8 +1157,15 @@ export class ReaderApi {
   /** What the server's AI can do for a reader; older servers answer 404. */
   async aiCapabilities(
     options: RequestOptions = {},
-  ): Promise<{ summary: boolean; companion?: boolean; scan?: boolean; assist?: boolean }> {
+  ): Promise<{ summary: boolean; companion?: boolean; scan?: boolean; assist?: boolean; bilingual?: boolean }> {
     return this.get('/api/v1/ai/capabilities', options);
+  }
+  async aiBilingual(
+    bookId: string,
+    input: { target: string; paragraphs: string[]; polish: boolean },
+    options: RequestOptions = {},
+  ): Promise<{ translations: string[] }> {
+    return this.call('/api/v1/ai/bilingual', 'POST', { bookId, ...input }, options);
   }
   /** Translate, explain or answer a question about a passage the reader selected. */
   async aiAssist(

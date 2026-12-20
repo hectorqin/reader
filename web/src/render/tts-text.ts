@@ -205,6 +205,7 @@ function isSentenceDot(text: string, index: number): boolean {
 
 /** Skips nodes inside elements that are never read aloud. */
 function isSkipped(node: Text): boolean {
+  if (node.parentElement?.closest('[data-reader-mark="translation"]')) return true;
   let parent: Node | null = node.parentNode;
   while (parent) {
     const name = (parent as Element).tagName;

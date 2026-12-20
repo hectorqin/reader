@@ -10,7 +10,7 @@ import {
 import { applyCorrections, emptyOverrides, type ReadingOverrides } from './reading-overrides.ts';
 import { loadTxt } from '../formats/txt.ts';
 import { ApiError } from '../api/errors.ts';
-import { formatApiError, subscribeLocale, t, type MessageKey } from '../shared/i18n/index.ts';
+import { formatApiError, getLocale, subscribeLocale, t, type MessageKey } from '../shared/i18n/index.ts';
 import { LocalizedError } from '../formats/localized-error.ts';
 import { dismissNotice, notify } from './notifications.ts';
 import { cachedChapterLacksStyles, renditionRef } from './rendition.ts';
@@ -21,6 +21,7 @@ import type { OfflineStore } from '../store/offline.ts';
 import type { SyncEngine, SyncStatus } from '../core/sync.ts';
 import type { Platform } from '../core/platform.ts';
 import { ReaderView, type Position, type ViewSettings } from './reader-view.ts';
+import { readBilingualPreferences, translationBatches, type BilingualPreferences } from './bilingual.ts';
 import { makeAssetSigner } from '../net/asset-url.ts';
 import { attachGestures } from './gestures.ts';
 import { READOUT_FIELDS, type AppSettings } from '../store/settings.ts';
@@ -264,6 +265,9 @@ export class ReaderScreen {
   private viewerOverNativePage = false;
   /** Whether the server offers the AI 选区助手; unknown and old servers are "no". */
   private assistAvailable = false;
+  private readonly bilingualScope: string;
+  private bilingualRun: AbortController | null = null;
+  private bilingualPreferences: BilingualPreferences = readBilingualPreferences(null, getLocale());
   /** The passage the AI sheet is open on. */
   private assist: { anchor: TextAnchor; quote: string; context: string } | null = null;
   /** Whether the spoiler-free AI companion sheet is open. */
@@ -286,14 +290,12 @@ export class ReaderScreen {
 
   constructor(private readonly options: ReaderScreenOptions) {
     this.settings = { ...options.settings };
-    this.publicationCache = new PublicationCache(
-      options.platform.kv,
-      options.platform.blobs,
-      publicationScope(
-        options.api.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
-        options.api.currentSession()?.user.id ?? '',
-      ),
+    const scope = publicationScope(
+      options.api.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
+      options.api.currentSession()?.user.id ?? '',
     );
+    this.bilingualScope = `reader:bilingual:${encodeURIComponent(scope)}:`;
+    this.publicationCache = new PublicationCache(options.platform.kv, options.platform.blobs, scope);
 
     // The stage is created here and never re-created: `ReaderView` attaches to it
     // on every chapter, and a container the tree replaced would take the reader's
@@ -535,6 +537,9 @@ export class ReaderScreen {
               this.companionOpen = !this.companionOpen;
               this.patch({});
             },
+            onBilingual: () => this.patch({ bilingualOpen: !this.chrome.bilingualOpen }),
+            onBilingualSetting: (patch) => this.setBilingual(patch),
+            onBilingualRetry: () => void this.translateChapter(),
             onRefresh: () => void this.refreshPublication(),
             onRefreshChapter: () => void this.refreshChapter(),
             onAlternatives: (cursor) => void this.loadAlternatives(cursor),
@@ -744,6 +749,7 @@ export class ReaderScreen {
    *   instead of staying at the saved reading position.
    */
   async open(book: Book, at = ''): Promise<void> {
+    this.bilingualRun?.abort();
     this.pdfLoading?.abort();
     this.doc?.pdf?.dispose();
     this.pdfRegions?.dispose();
@@ -774,6 +780,10 @@ export class ReaderScreen {
       author: book.author,
       description: book.description,
       bookInfoOpen: false,
+      bilingualOpen: false,
+      bilingualPreferences: null,
+      bilingualStatus: 'idle',
+      currentSectionId: '',
       canRefresh: book.format === 'chapters',
       canSwitch: false,
       alternatives: null,
@@ -786,6 +796,14 @@ export class ReaderScreen {
     this.setChromeVisible(true);
 
     try {
+      if (this.supportsBilingual(book)) {
+        const stored = await this.options.platform.kv
+          .get(this.bilingualScope + encodeURIComponent(book.id))
+          .catch(() => null);
+        if (token !== this.loadingToken) return;
+        this.bilingualPreferences = readBilingualPreferences(stored, getLocale());
+        this.patch({ bilingualPreferences: this.bilingualPreferences });
+      }
       this.manifest = await this.loadManifest(book);
       if (book.format === 'pdf') {
         const content = this.manifest.content;
@@ -820,13 +838,22 @@ export class ReaderScreen {
         void this.options.api
           .aiCapabilities()
           .then((capabilities) => {
-            if (!this.disposed) {
+            if (token === this.loadingToken && !this.disposed) {
               this.assistAvailable = capabilities.assist === true;
               this.patch({
                 aiSummaryAvailable: capabilities.summary,
                 aiCompanionAvailable: capabilities.companion ?? capabilities.summary,
+                bilingualAvailable: capabilities.bilingual === true,
               });
               if (capabilities.companion ?? capabilities.summary) void this.refreshGlossary();
+              if (
+                opened &&
+                this.view &&
+                this.bilingualPreferences.enabled &&
+                capabilities.bilingual &&
+                this.chrome.currentSectionId
+              )
+                void this.translateChapter();
             }
           })
           .catch((error) => {
@@ -1062,6 +1089,7 @@ export class ReaderScreen {
   }
 
   dispose(): void {
+    this.bilingualRun?.abort();
     this.pdfLoading?.abort();
     this.doc?.pdf?.dispose();
     this.pdfRegions?.dispose();
@@ -1851,6 +1879,8 @@ export class ReaderScreen {
    * for a diff to describe.
    */
   private buildView(): void {
+    this.bilingualRun?.abort();
+    const loadingToken = this.loadingToken;
     const epoch = ++this.viewEpoch;
     this.detachGestures?.();
     for (const off of this.viewListeners) off();
@@ -1930,6 +1960,7 @@ export class ReaderScreen {
         // — and the sync status line repaints — once per field.
         this.patch({ chapterLabel: section.label, currentSectionId: section.id });
         this.syncTocPosition();
+        if (loadingToken === this.loadingToken) void this.translateChapter();
         // The previous chapter's sentence nodes are gone the moment this fires,
         // so the engine is holding a queue that can never be spoken. It is told
         // to refill from the new chapter rather than left to speak into the void:
@@ -2897,6 +2928,79 @@ export class ReaderScreen {
     if (this.doc?.layout === 'fixed' && !this.doc.pdf && ('fit' in patch || 'comicDirection' in patch)) {
       const index = this.view?.currentSectionIndex() ?? 0;
       await this.view?.open(index, 0);
+    }
+  }
+
+  private supportsBilingual(book: Book): boolean {
+    return ['txt', 'epub', 'chapters'].includes(book.format);
+  }
+
+  private setBilingual(patch: Partial<BilingualPreferences>): void {
+    if (!this.book) return;
+    this.bilingualPreferences = { ...this.bilingualPreferences, ...patch };
+    void this.options.platform.kv
+      .set(this.bilingualScope + encodeURIComponent(this.book.id), JSON.stringify(this.bilingualPreferences))
+      .catch(() => undefined);
+    this.patch({ bilingualPreferences: this.bilingualPreferences });
+    this.view?.showTranslations([]);
+    void this.translateChapter();
+  }
+
+  private async translateChapter(): Promise<void> {
+    this.bilingualRun?.abort();
+    this.bilingualRun = null;
+    const { book, view } = this;
+    const { enabled, target, polish } = this.bilingualPreferences;
+    if (
+      !book ||
+      !view ||
+      !this.supportsBilingual(book) ||
+      this.doc?.layout !== 'reflowable' ||
+      !this.chrome.bilingualAvailable ||
+      !enabled
+    ) {
+      if (this.chrome.bilingualStatus !== 'idle') this.patch({ bilingualStatus: 'idle' });
+      return;
+    }
+    const batches = translationBatches(view.elementHost.flow);
+    if (!batches.length) {
+      this.patch({ bilingualStatus: 'empty' });
+      return;
+    }
+    const run = new AbortController();
+    this.bilingualRun = run;
+    this.patch({ bilingualStatus: 'loading' });
+    let fragments: string[] = [];
+    const joiner = /^(zh|ja)/.test(target) ? '' : ' ';
+    try {
+      for (const batch of batches) {
+        const { translations } = await this.options.api.aiBilingual(
+          book.id,
+          { target, polish, paragraphs: batch.map((part) => part.text) },
+          { signal: run.signal },
+        );
+        if (run.signal.aborted) return;
+        if (
+          !Array.isArray(translations) ||
+          translations.length !== batch.length ||
+          translations.some((text) => typeof text !== 'string' || !text.trim())
+        )
+          throw new Error('Invalid translation response');
+        const entries: Array<[HTMLElement, string]> = [];
+        for (const [index, part] of batch.entries()) {
+          fragments.push(translations[index]!);
+          if (part.last) {
+            entries.push([part.block, fragments.join(joiner)]);
+            fragments = [];
+          }
+        }
+        view.showTranslations(entries, target);
+      }
+      this.patch({ bilingualStatus: 'idle' });
+    } catch {
+      if (!run.signal.aborted) this.patch({ bilingualStatus: 'error' });
+    } finally {
+      if (this.bilingualRun === run) this.bilingualRun = null;
     }
   }
 

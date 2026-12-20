@@ -14,6 +14,7 @@ import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 import { chapterSpan, locateSpanPage, pagesPerByte, spanPageCounts, type MeasuredPages } from './chapter-span.ts';
 import { t } from '../shared/i18n/index.ts';
+import { TRANSLATION_MARK } from './bilingual.ts';
 
 export interface ReaderViewOptions {
   onSelection?(anchor: TextAnchor | null, rect: DOMRect | null): void;
@@ -918,6 +919,47 @@ export class ReaderView {
       lastBlock = block;
     }
     return parts.join('').trim();
+  }
+
+  /** Update the reading surface without replacing nodes that bookmarks and speech still reference. */
+  showTranslations(entries: ReadonlyArray<readonly [HTMLElement, string]>, target?: string): void {
+    const flow = this.host.flow;
+    const obsolete = target ? [] : [...flow.querySelectorAll(TRANSLATION_MARK)];
+    const changed = entries.filter(
+      ([block, text]) => flow.contains(block) && block.querySelector(TRANSLATION_MARK)?.textContent !== text,
+    );
+    if (!changed.length && !obsolete.length) return;
+
+    this.settleDrag();
+    const anchor = this.speechAnchor();
+    const before = anchor && this.chunkRect(anchor);
+    const scroller = this.scroller;
+    const top = scroller.scrollTop;
+    this.measureWithin();
+    obsolete.forEach((element) => element.remove());
+    for (const [block, text] of changed) {
+      block.querySelector(TRANSLATION_MARK)?.remove();
+      const translation = flow.ownerDocument.createElement('span');
+      translation.dataset['readerMark'] = 'translation';
+      translation.lang = target ?? '';
+      translation.dir = 'auto';
+      translation.textContent = text;
+      block.append(translation);
+    }
+    this.pageCache.clear();
+    this.syncPageTrim();
+    const after = anchor && this.chunkRect(anchor);
+    if (before && after && this.settings.mode === 'paged') {
+      this.scrollToColumnAt(scroller.scrollLeft + after.left - scroller.getBoundingClientRect().left);
+    } else if (before && after) {
+      scroller.scrollTop += after.top - before.top;
+      if (top <= SCROLL_PIXEL_TOLERANCE) scroller.scrollTop = 0;
+    } else {
+      this.restoreOffset();
+    }
+    this.syncPageMask();
+    this.repaintMarks();
+    this.emitPosition();
   }
 
   showTextAnchor(anchor: TextAnchor): boolean {

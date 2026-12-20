@@ -4,6 +4,7 @@ import { ReaderView, focusLine, focusScrollFor } from '../src/ui/reader-view.ts'
 import { createStagedDoc } from '../src/formats/windowed.ts';
 import type { BookContent, ContentItem } from '../src/net/api.ts';
 import type { BookDoc } from '../src/formats/types.ts';
+import { translationBatches, TRANSLATION_MARK } from '../src/ui/bilingual.ts';
 
 /**
  * Navigation behaviour.
@@ -77,6 +78,38 @@ function fixedDoc(pageCount: number): BookDoc {
 function make(container: HTMLDivElement, doc: BookDoc): ReaderView {
   return new ReaderView({ container, doc });
 }
+
+it('places translation under each source paragraph and keeps it outside source text and speech', async () => {
+  const doc = reflowableDoc(2);
+  doc.sections[0]!.html = '<div><p id="first">First <em>paragraph</em>.</p><p>Second paragraph.</p></div>';
+  const view = make(document.createElement('div'), doc);
+  try {
+    await view.open(0);
+    const flow = view.elementHost.flow;
+    const first = flow.querySelector('#first')!;
+    const original = view.chapterText();
+    const originalSpeech = view.refreshSpokenChunks().map(({ text }) => text);
+    const [batch] = translationBatches(flow);
+    expect(batch?.map((part) => part.text)).toEqual(['First paragraph.', 'Second paragraph.']);
+    view.showTranslations(
+      batch!.map(({ block }, index) => [block, `<b>Translated ${index}</b>`]),
+      'en',
+    );
+    expect(first.querySelector(TRANSLATION_MARK)?.textContent).toBe('<b>Translated 0</b>');
+    expect(first.querySelector('b')).toBeNull();
+    expect(view.chapterText()).toBe(original);
+    expect(view.refreshSpokenChunks().map(({ text }) => text)).toEqual(originalSpeech);
+    expect(translationBatches(flow)[0]?.map((part) => part.text)).toEqual(['First paragraph.', 'Second paragraph.']);
+    view.showTranslations([]);
+    expect(flow.querySelector(TRANSLATION_MARK)).toBeNull();
+    expect(flow.querySelector('#first')).toBe(first);
+    await view.open(1);
+    view.showTranslations([[batch![0]!.block, 'Stale translation']], 'en');
+    expect(flow.querySelector(TRANSLATION_MARK)).toBeNull();
+  } finally {
+    view.dispose();
+  }
+});
 
 /** One window of a staged book, as the manifest endpoint delivers it. */
 function windowOf(from: number, total: number, count = 40): BookContent {

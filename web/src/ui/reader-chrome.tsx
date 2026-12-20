@@ -17,6 +17,7 @@ import { Sheet } from './sheet.tsx';
 import type { SourcePage } from '../api/sources.ts';
 import { CatalogFeedback } from './catalog-feedback.tsx';
 import { FloatingNotice } from './floating-notice.tsx';
+import { BILINGUAL_LANGUAGES, type BilingualPreferences } from './bilingual.ts';
 /**
  * The reader's chrome: everything around the page.
  *
@@ -98,6 +99,10 @@ export interface ChromeState {
   aiSummaryAvailable?: boolean;
   /** Whether the server offers 防剧透 AI 伴读 (前情提要 + 人物关系图谱). */
   aiCompanionAvailable?: boolean;
+  bilingualAvailable?: boolean;
+  bilingualOpen?: boolean;
+  bilingualPreferences?: BilingualPreferences | null;
+  bilingualStatus?: 'idle' | 'loading' | 'error' | 'empty';
   /** 阅读记录 in 书籍信息: where this account has been in the book, newest first. */
   historyState?: 'loading' | 'ready' | 'offline' | 'error';
   history?: Array<{ locator: string; percentage: number; chapterTitle: string; device: string; updatedAt: number }>;
@@ -223,6 +228,9 @@ export interface ChromeHandlers {
   onBookInfo?(): void;
   onAiSummary?(): void;
   onAiCompanion?(): void;
+  onBilingual?(): void;
+  onBilingualSetting?(patch: Partial<BilingualPreferences>): void;
+  onBilingualRetry?(): void;
   onRefresh?(): void;
   onRefreshChapter?(): void;
   onAlternatives?(cursor?: string): void;
@@ -273,10 +281,11 @@ export interface ReaderChromeProps {
 
 export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProps): JSX.Element {
   // Subscribes the whole chrome to the interface language: a switch re-renders it in place.
-  useI18n();
+  const { locale } = useI18n();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   let hiddenDepth: number | null = null;
   const fixed = state.layout === 'fixed';
+  const bilingual = state.bilingualAvailable && !fixed && state.bilingualPreferences;
   const totalPages = Math.max(1, state.chapterPages);
   const currentPage = Math.min(totalPages, Math.max(1, state.pageInChapter));
   const pageLabel = t('reader.chrome.pageInChapter', { page: currentPage, pages: totalPages });
@@ -352,6 +361,14 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
               onClick={() => handlers.onAiCompanion?.()}
             />
           )}
+          {bilingual && state.currentSectionId && !state.openFailure && (
+            <IconButton
+              label={t('reader.bilingual.title')}
+              icon="languages"
+              pressed={bilingual.enabled}
+              onClick={() => handlers.onBilingual?.()}
+            />
+          )}
         </div>
         {(state.sourceName || state.chapterUrl) && (
           <div className="reader-source-info">
@@ -394,6 +411,49 @@ export function ReaderChrome({ state, stage, handlers, tools }: ReaderChromeProp
           </article>
         </Sheet>
       )}
+      {bilingual && state.bilingualOpen && (
+        <Sheet title={t('reader.bilingual.title')} onClose={() => handlers.onBilingual?.()}>
+          <SwitchRow
+            label={t('reader.bilingual.enable')}
+            hint={t('reader.bilingual.hint')}
+            checked={bilingual.enabled}
+            onChange={(enabled) => handlers.onBilingualSetting?.({ enabled })}
+          />
+          <SelectRow
+            label={t('reader.bilingual.target')}
+            value={bilingual.target}
+            options={BILINGUAL_LANGUAGES.map((value) => ({
+              value,
+              label: new Intl.DisplayNames(locale, { type: 'language' }).of(value) ?? value,
+            }))}
+            onChange={(target) => {
+              const selected = BILINGUAL_LANGUAGES.find((language) => language === target);
+              if (selected) handlers.onBilingualSetting?.({ target: selected });
+            }}
+          />
+          <SwitchRow
+            label={t('reader.bilingual.polish')}
+            hint={t('reader.bilingual.polishHint')}
+            checked={bilingual.polish}
+            onChange={(polish) => handlers.onBilingualSetting?.({ polish })}
+          />
+          {state.bilingualStatus === 'loading' && <p role="status">{t('reader.bilingual.loading')}</p>}
+          {state.bilingualStatus === 'empty' && <p role="status">{t('reader.bilingual.empty')}</p>}
+          {state.bilingualStatus === 'error' && (
+            <div role="alert">
+              <p>{t('reader.bilingual.failed')}</p>
+              <Button onClick={handlers.onBilingualRetry}>{t('common.action.retry')}</Button>
+            </div>
+          )}
+        </Sheet>
+      )}
+      <FloatingNotice
+        message={
+          bilingual && state.bilingualStatus === 'error' && !state.bilingualOpen ? t('reader.bilingual.failed') : ''
+        }
+        error
+        duration={4500}
+      />
       <StageHost stage={stage} />
       {state.openFailure && (
         <div className="page-state reader-open-failure" role="alert">

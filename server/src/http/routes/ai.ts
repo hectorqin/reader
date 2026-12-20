@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../context.ts';
 import { authenticate, currentUser, requireAdmin } from '../auth.ts';
 import { badRequest } from '../../lib/errors.ts';
-import { AiService } from '../../services/ai.ts';
+import { AiService, TRANSLATION_MAX_ITEMS, TRANSLATION_MAX_PARAGRAPH } from '../../services/ai.ts';
 import {
   AiCompanionService,
   COMPANION_ENTITY_CATEGORIES,
@@ -63,6 +63,7 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
       companion: c.enabled && c.summaryEnabled && configured,
       scan: c.enabled && c.scanEnabled && configured,
       assist: c.enabled && c.assistEnabled && configured,
+      bilingual: c.enabled && c.assistEnabled && configured,
     };
   });
   app.post<{ Body: { bookId: string; chapterId: string; content: string } }>(
@@ -147,6 +148,36 @@ export function registerAiRoutes(app: FastifyInstance, ctx: AppContext) {
       locale: requestLocale(req),
     });
   });
+  app.post<{ Body: { bookId: string; target: string; paragraphs: string[]; polish: boolean } }>(
+    '/api/v1/ai/bilingual',
+    {
+      preHandler: auth,
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['bookId', 'target', 'paragraphs', 'polish'],
+          properties: {
+            bookId: { type: 'string', minLength: 1, maxLength: 200 },
+            target: { type: 'string', enum: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru'] },
+            paragraphs: {
+              type: 'array',
+              minItems: 1,
+              maxItems: TRANSLATION_MAX_ITEMS,
+              items: { type: 'string', minLength: 1, maxLength: TRANSLATION_MAX_PARAGRAPH },
+            },
+            polish: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const { bookId, target, paragraphs, polish } = req.body;
+      return withSignal(req, reply, (signal) =>
+        service.translateParagraphs(currentUser(req).id, bookId, target, paragraphs, polish, signal),
+      );
+    },
+  );
   // A question about a passage the reader selected. The lengths are checked again in the service, which words the refusal.
   app.post<{
     Body: {

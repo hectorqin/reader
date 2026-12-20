@@ -1,5 +1,14 @@
 /** The reader domain: the reading screen and its chrome, formats, read-aloud and the AI companion. */
 export const reader = {
+  'reader.bilingual.title': '双语阅读',
+  'reader.bilingual.enable': '显示译文',
+  'reader.bilingual.hint': '将本书正文发送给已配置的 AI 模型，并在每段原文下方显示译文。',
+  'reader.bilingual.target': '译文语言',
+  'reader.bilingual.polish': 'AI 精修',
+  'reader.bilingual.polishHint': '让 AI 再润色一遍，使译文更自然。',
+  'reader.bilingual.loading': '正在翻译当前章节…',
+  'reader.bilingual.empty': '当前章节没有可翻译的正文。',
+  'reader.bilingual.failed': '部分正文翻译失败。你可以继续阅读原文，或重试翻译。',
   'reader.title': '阅读',
   'reader.open.failed': '无法打开这本书',
   'reader.open.requestFailed': '请求失败',

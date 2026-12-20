@@ -111,7 +111,7 @@ export function noteAt(root: ParentNode, fragment: string): string[] | null {
   if (/^H[1-6]$/i.test(block.tagName)) return null;
 
   const copy = block.cloneNode(true) as Element;
-  for (const element of copy.querySelectorAll('script, style')) element.remove();
+  for (const element of copy.querySelectorAll('script, style, [data-reader-mark="translation"]')) element.remove();
   for (const link of copy.querySelectorAll('a')) {
     if (/backlink|referrer/.test(declared(link)) || BACK.test(link.textContent ?? '')) link.remove();
   }

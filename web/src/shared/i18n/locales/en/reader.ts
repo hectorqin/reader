@@ -2,6 +2,16 @@ import type { DomainMessages } from '../../types.ts';
 
 export const reader = {
   'reader.title': 'Reading',
+  'reader.bilingual.title': 'Bilingual reading',
+  'reader.bilingual.enable': 'Show translations',
+  'reader.bilingual.hint':
+    'Send this book’s text to the configured AI model and show each translation below the original.',
+  'reader.bilingual.target': 'Translation language',
+  'reader.bilingual.polish': 'Polish with AI',
+  'reader.bilingual.polishHint': 'Use a second AI pass to make the translation read more naturally.',
+  'reader.bilingual.loading': 'Translating this section…',
+  'reader.bilingual.empty': 'This section has no text to translate.',
+  'reader.bilingual.failed': 'Some text could not be translated. You can keep reading the original or retry.',
   'reader.open.failed': "Can't open this book",
   'reader.open.requestFailed': 'Request failed',
   'reader.open.opening': 'Opening book…',

@@ -251,6 +251,19 @@ const FLOW_STYLESHEET = `
   text-align: var(--reader-text-align, inherit);
   isolation: isolate;
 }
+.book-flow [data-reader-mark='translation'] {
+  display: block;
+  margin-block: 0.25em 0.55em;
+  border-inline-start: 0.15em solid var(--reader-accent, currentColor);
+  padding-inline-start: 0.65em;
+  font-size: 0.9em;
+  font-weight: normal;
+  text-indent: 0;
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
 /*
  * Paged: the column *is* the page.
  *

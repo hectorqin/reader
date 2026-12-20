@@ -49,6 +49,7 @@ test('a reader asks about a selection: off by default, validated, answered once 
     cfg = config(root);
   const seen: Array<{ auth: string; body: { model: string; messages: Array<{ role: string; content: string }> } }> = [];
   let fail = false;
+  let invalidTranslation = false;
   const upstream = createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk) => {
@@ -62,7 +63,15 @@ test('a reader asks about a selection: off by default, validated, answered once 
         return;
       }
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ choices: [{ message: { content: ' 答案 ' + seen.length + ' ' } }] }));
+      const messages = seen.at(-1)!.body.messages;
+      let content = ' 答案 ' + seen.length + ' ';
+      if (messages[0]!.content.includes('paragraph correspondence')) {
+        const rows = JSON.parse(messages[1]!.content) as Array<{ original: string; draft?: string }>;
+        content = invalidTranslation
+          ? '[]'
+          : JSON.stringify(rows.map(({ original, draft }) => (draft ? `${draft} (polished)` : `${original} (draft)`)));
+      }
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
     });
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
@@ -100,6 +109,9 @@ test('a reader asks about a selection: off by default, validated, answered once 
     });
   const assist = (payload: object, headers = member) =>
     app.inject({ method: 'POST', url: '/api/v1/ai/assist', headers, payload });
+  const bilingual = (payload: object, headers: Record<string, string> = member) =>
+    app.inject({ method: 'POST', url: '/api/v1/ai/bilingual', headers, payload });
+  const chapter = { bookId: 'b1', target: 'fr', paragraphs: ['First paragraph', 'Second paragraph'], polish: false };
   const passage = {
     bookId: 'b1',
     action: 'translate',
@@ -116,6 +128,8 @@ test('a reader asks about a selection: off by default, validated, answered once 
   const off = await assist(passage);
   assert.equal(off.statusCode, 403);
   assert.equal(off.json().error.code, 'AI_DISABLED');
+  assert.equal((await bilingual(chapter)).statusCode, 403);
+  assert.equal((await bilingual(chapter, {})).statusCode, 401);
   assert.equal((await save({ assistEnabled: true })).statusCode, 200);
   assert.equal((await app.inject({ url: '/api/v1/ai/capabilities', headers: member })).json().assist, true);
 
@@ -149,4 +163,25 @@ test('a reader asks about a selection: off by default, validated, answered once 
   fail = false;
   assert.equal((await assist({ ...passage, text: 'another passage' })).json().cached, false, 'a failure is not cached');
   assert.ok(!first.body.includes('secret-key'));
+
+  const before = seen.length;
+  assert.equal((await bilingual({ ...chapter, paragraphs: [' '] })).statusCode, 400);
+  assert.equal((await bilingual({ ...chapter, target: 'bogus' })).statusCode, 400);
+  invalidTranslation = true;
+  assert.equal((await bilingual(chapter)).statusCode, 502);
+  invalidTranslation = false;
+  const drafts = { translations: ['First paragraph (draft)', 'Second paragraph (draft)'] };
+  assert.deepEqual((await bilingual(chapter)).json(), drafts);
+  assert.deepEqual((await bilingual(chapter)).json(), drafts);
+  assert.equal(seen.length, before + 2, 'a malformed translation is retried and the valid result is cached');
+  const polished = { translations: drafts.translations.map((text) => `${text} (polished)`) };
+  assert.deepEqual((await bilingual({ ...chapter, polish: true })).json(), polished);
+  assert.deepEqual((await bilingual({ ...chapter, polish: true })).json(), polished);
+  assert.equal(seen.length, before + 3, 'polish reuses the cached draft and has its own cache');
+  assert.equal((await bilingual(chapter, admin)).statusCode, 200);
+  assert.equal((await bilingual({ ...chapter, target: 'ja' })).statusCode, 200);
+  assert.equal((await bilingual({ ...chapter, paragraphs: ['Changed text'] })).statusCode, 200);
+  assert.equal((await save({ model: 'm2' })).statusCode, 200);
+  assert.equal((await bilingual(chapter)).statusCode, 200);
+  assert.equal(seen.length, before + 7, 'account, target, source text, and model each affect the cache');
 });
