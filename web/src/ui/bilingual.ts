@@ -26,6 +26,24 @@ export function readBilingualPreferences(
 
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, div';
 export const TRANSLATION_MARK = '[data-reader-mark="translation"]';
+export const BILINGUAL_CSS_LIMIT = 4000;
+
+/** Let the browser parse CSS, then retain only typography and decoration declarations. */
+export function bilingualInlineCss(document: Document, css: string): string {
+  const source = document.createElement('span').style;
+  source.cssText = css.slice(0, BILINGUAL_CSS_LIMIT);
+  const scoped = document.createElement('span').style;
+  const allowed =
+    /^(?:color|background-color|font(?:-(?:family|size|weight|style))?|line-height|text-(?:indent|align)|letter-spacing|word-spacing|padding(?:-.*)?|border(?:-(?!image).*?)?)$/;
+  for (let index = 0; index < source.length; index++) {
+    const name = source.item(index);
+    const property = name === 'background' ? 'background-color' : name;
+    if (!allowed.test(property)) continue;
+    const value = source.getPropertyValue(property);
+    if (value) scoped.setProperty(property, value, source.getPropertyPriority(property));
+  }
+  return scoped.cssText;
+}
 
 export interface TranslationPart {
   block: HTMLElement;

@@ -14,7 +14,7 @@ import { findGlossaryRanges, type GlossaryTermRef } from './glossary-marks.ts';
 import { isNoteReference, noteAt } from './footnote.ts';
 import { chapterSpan, locateSpanPage, pagesPerByte, spanPageCounts, type MeasuredPages } from './chapter-span.ts';
 import { t } from '../shared/i18n/index.ts';
-import { TRANSLATION_MARK } from './bilingual.ts';
+import { bilingualInlineCss, TRANSLATION_MARK } from './bilingual.ts';
 
 export interface ReaderViewOptions {
   onSelection?(anchor: TextAnchor | null, rect: DOMRect | null): void;
@@ -274,6 +274,7 @@ export class ReaderView {
   private pageCacheKey = '';
   /** The section whose body is in the stage right now; null while one is being drawn. */
   private renderedSectionId: string | null = null;
+  private translationCss = '';
   /** The latest whole-chapter page a scrub asked for, while an earlier one is still opening its file. */
   private pendingSeek: number | null = null;
   private seekLoop: Promise<void> | null = null;
@@ -930,22 +931,41 @@ export class ReaderView {
     );
     if (!changed.length && !obsolete.length) return;
 
+    this.reflowTranslations(() => {
+      obsolete.forEach((element) => element.remove());
+      for (const [block, text] of changed) {
+        block.querySelector(TRANSLATION_MARK)?.remove();
+        const translation = flow.ownerDocument.createElement('span');
+        translation.dataset['readerMark'] = 'translation';
+        translation.lang = target ?? '';
+        translation.dir = 'auto';
+        translation.textContent = text;
+        translation.style.cssText = this.translationCss;
+        block.append(translation);
+      }
+    });
+  }
+
+  setBilingualCss(css: string): void {
+    const flow = this.host.flow;
+    const inlineCss = bilingualInlineCss(flow.ownerDocument, css);
+    if (inlineCss === this.translationCss) return;
+    this.translationCss = inlineCss;
+    const translations = flow.querySelectorAll<HTMLElement>(TRANSLATION_MARK);
+    if (!translations.length) return;
+    this.reflowTranslations(() => {
+      for (const translation of translations) translation.style.cssText = inlineCss;
+    });
+  }
+
+  private reflowTranslations(change: () => void): void {
     this.settleDrag();
     const anchor = this.speechAnchor();
     const before = anchor && this.chunkRect(anchor);
     const scroller = this.scroller;
     const top = scroller.scrollTop;
     this.measureWithin();
-    obsolete.forEach((element) => element.remove());
-    for (const [block, text] of changed) {
-      block.querySelector(TRANSLATION_MARK)?.remove();
-      const translation = flow.ownerDocument.createElement('span');
-      translation.dataset['readerMark'] = 'translation';
-      translation.lang = target ?? '';
-      translation.dir = 'auto';
-      translation.textContent = text;
-      block.append(translation);
-    }
+    change();
     this.pageCache.clear();
     this.syncPageTrim();
     const after = anchor && this.chunkRect(anchor);

@@ -100,6 +100,14 @@ it('places translation under each source paragraph and keeps it outside source t
     expect(view.chapterText()).toBe(original);
     expect(view.refreshSpokenChunks().map(({ text }) => text)).toEqual(originalSpeech);
     expect(translationBatches(flow)[0]?.map((part) => part.text)).toEqual(['First paragraph.', 'Second paragraph.']);
+    view.setBilingualCss('color: red; position: fixed; background-image: url(example.png);');
+    const translation = first.querySelector<HTMLElement>(TRANSLATION_MARK)!;
+    expect(translation.style.color).toBe('red');
+    expect(translation.style.position).toBe('');
+    expect(translation.style.backgroundImage).toBe('');
+    expect(first.getAttribute('style')).toBeNull();
+    view.setBilingualCss('');
+    expect(translation.style.color).toBe('');
     view.showTranslations([]);
     expect(flow.querySelector(TRANSLATION_MARK)).toBeNull();
     expect(flow.querySelector('#first')).toBe(first);

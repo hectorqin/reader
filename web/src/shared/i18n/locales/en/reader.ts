@@ -9,6 +9,9 @@ export const reader = {
   'reader.bilingual.target': 'Translation language',
   'reader.bilingual.polish': 'Polish with AI',
   'reader.bilingual.polishHint': 'Use a second AI pass to make the translation read more naturally.',
+  'reader.bilingual.css': 'Translation CSS',
+  'reader.bilingual.cssHint':
+    'Enter CSS declarations for color, font, spacing or borders. Clear and save to restore the defaults on this device.',
   'reader.bilingual.loading': 'Translating this section…',
   'reader.bilingual.empty': 'This section has no text to translate.',
   'reader.bilingual.failed': 'Some text could not be translated. You can keep reading the original or retry.',

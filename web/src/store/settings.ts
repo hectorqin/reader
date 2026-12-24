@@ -92,6 +92,7 @@ export interface AppSettings extends ViewSettings {
   tapZones: TapZoneGrid;
   /** UTF-8 by default; a reader can force another for an odd TXT file. */
   txtEncoding: string;
+  bilingualCss: string;
   /** Only meaningful for fixed-layout books. */
   comicDirection: 'ltr' | 'rtl';
   /**
@@ -161,6 +162,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   txtIndent: 2,
   txtParagraphGap: 0.55,
   txtEncoding: '',
+  bilingualCss: '',
   comicDirection: 'ltr',
   focus: false,
   paper: 'theme',
@@ -191,6 +193,7 @@ export class SettingsStore {
       try {
         const parsed = JSON.parse(raw) as Partial<AppSettings> & { shelfSort?: string };
         this.settings = { ...DEFAULT_APP_SETTINGS, ...parsed };
+        if (typeof this.settings.bilingualCss !== 'string') this.settings.bilingualCss = '';
         for (const { key } of READOUT_FIELDS) {
           if (!READOUT_OPTIONS.some((option) => option.value === this.settings[key])) {
             this.settings[key] = DEFAULT_APP_SETTINGS[key];

@@ -24,7 +24,7 @@ import { ReaderView, type Position, type ViewSettings } from './reader-view.ts';
 import { readBilingualPreferences, translationBatches, type BilingualPreferences } from './bilingual.ts';
 import { makeAssetSigner } from '../net/asset-url.ts';
 import { attachGestures } from './gestures.ts';
-import { READOUT_FIELDS, type AppSettings } from '../store/settings.ts';
+import { DEFAULT_APP_SETTINGS, READOUT_FIELDS, type AppSettings } from '../store/settings.ts';
 import { createStagedDoc, isStagedKind, windowIndexOf } from '../formats/windowed.ts';
 import { pdfPageOf, pdfSectionId } from '../formats/pdf.ts';
 import { PdfRegionPainter } from '../formats/pdf-regions.ts';
@@ -64,7 +64,7 @@ import { AnnotationPopover, type AnnotationTarget } from './annotation-popover.t
 import { newId } from '../core/id.ts';
 import { htmlToText, isTextOnlyMarkup, textToChapterHtml } from '../formats/segments.ts';
 import { parseLocator } from './locator.ts';
-import { tapActionAt, tapZonePreset } from './tap-zones.ts';
+import { tapActionAt } from './tap-zones.ts';
 import { ReadingTimeTracker } from '../features/stats/reading-time.ts';
 import { noteInMarkup } from './footnote.ts';
 import { AiAssistSheet, type AssistAction } from './ai-assist.tsx';
@@ -1973,6 +1973,7 @@ export class ReaderScreen {
       },
     });
     this.view.applySettings(this.viewSettings());
+    this.view.setBilingualCss(this.settings.bilingualCss);
 
     if (doc.layout === 'reflowable') {
       // On the *scroll container*, which is the host element and not the stage
@@ -2917,9 +2918,12 @@ export class ReaderScreen {
   private async updateSetting(patch: Partial<AppSettings>): Promise<void> {
     this.options.onSettingsChange(patch);
     Object.assign(this.settings, patch);
+    if (patch.bilingualCss !== undefined) this.view?.setBilingualCss(patch.bilingualCss);
     if ('paper' in patch || 'paperFollowsDark' in patch) this.applyReadingTheme();
     // Reading information changes only the chrome, never the book's pagination.
-    if (Object.keys(patch).some((key) => !READOUT_FIELDS.some((field) => field.key === key))) {
+    if (
+      Object.keys(patch).some((key) => key !== 'bilingualCss' && !READOUT_FIELDS.some((field) => field.key === key))
+    ) {
       this.view?.applySettings(this.viewSettings());
     }
     this.patch({});
@@ -3414,6 +3418,7 @@ export class ReaderScreen {
     this.chrome = {
       ...this.chrome,
       ...patch,
+      bilingualCss: this.settings.bilingualCss,
       sourceName: this.content?.sourceName ?? '',
       chapterUrl:
         this.content?.items.find((item) => item.href === (patch.currentSectionId ?? this.chrome.currentSectionId))
@@ -3447,52 +3452,13 @@ export type { SyncStatus };
 
 /** A blank settings projection, so the initial chrome state is well-formed. */
 function emptyChromeSettings(): Partial<ChromeState> {
-  return settingsView(
-    {
-      mode: 'scroll',
-      fontScale: 1,
-      lineHeight: 'inherit',
-      theme: 'light',
-      fit: 'contain',
-      direction: 'ltr',
-      fontFamily: 'inherit',
-      pageMargin: 1.5,
-      textAlign: 'inherit',
-      brightness: 1,
-      pageAnimation: 'slide',
-      focus: false,
-      tapZone: 'standard',
-      tapZones: tapZonePreset('standard'),
-      txtIndent: 2,
-      txtParagraphGap: 0.55,
-      txtEncoding: '',
-      comicDirection: 'ltr',
-      paper: 'theme',
-      paperFollowsDark: true,
-      ttsRate: 1,
-      ttsPitch: 1,
-      ttsVolume: 1,
-      ttsVoice: '',
-      ttsAutoAdvance: true,
-      ttsEngine: 'auto',
-      shelfDensity: 'cozy',
-      exploreLayout: 'list',
-      shelfSort: 'recent',
-      shelfShowAuthor: true,
-      shelfShowProgress: true,
-      readoutTopLeft: 'chapter',
-      readoutTopRight: 'none',
-      readoutBottomLeft: 'progress',
-      readoutBottomRight: 'time',
-    },
-    {
-      layout: 'reflowable',
-      format: '',
-      availability: { system: false, native: false, http: false, preferred: null },
-      engine: null,
-      voices: [],
-    },
-  );
+  return settingsView(DEFAULT_APP_SETTINGS, {
+    layout: 'reflowable',
+    format: '',
+    availability: { system: false, native: false, http: false, preferred: null },
+    engine: null,
+    voices: [],
+  });
 }
 
 /**

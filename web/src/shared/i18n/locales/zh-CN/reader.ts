@@ -6,6 +6,8 @@ export const reader = {
   'reader.bilingual.target': '译文语言',
   'reader.bilingual.polish': 'AI 精修',
   'reader.bilingual.polishHint': '让 AI 再润色一遍，使译文更自然。',
+  'reader.bilingual.css': '译文 CSS',
+  'reader.bilingual.cssHint': '填写颜色、字体、间距或边框等 CSS 声明。清空并保存可恢复此设备上的默认样式。',
   'reader.bilingual.loading': '正在翻译当前章节…',
   'reader.bilingual.empty': '当前章节没有可翻译的正文。',
   'reader.bilingual.failed': '部分正文翻译失败。你可以继续阅读原文，或重试翻译。',
