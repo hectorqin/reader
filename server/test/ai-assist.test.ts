@@ -11,6 +11,7 @@ import { UserService } from '../src/services/users.ts';
 import { buildApp } from '../src/http/app.ts';
 import { signAccessToken } from '../src/services/tokens.ts';
 import { assistPrompt } from '../src/services/ai.ts';
+import { finalAiText } from '../src/services/ai-response.ts';
 
 function config(root: string): AppConfig {
   return {
@@ -43,11 +44,26 @@ test('the passage is fenced as material, and each action asks for its own thing'
   assert.doesNotMatch(ask.prompt, /上下文/);
 });
 
+test('only final answer text survives reasoning tags, including partial replies', () => {
+  assert.equal(finalAiText('<think>outer <THINK>inner</THINK> outer</think>answer'), 'answer');
+  assert.equal(finalAiText('prefilled reasoning</think>answer'), 'answer');
+  assert.equal(finalAiText('answer <think>truncated reasoning'), 'answer');
+  assert.equal(finalAiText('<think>reasoning only'), '');
+});
+
 test('a reader asks about a selection: off by default, validated, answered once and cached per user', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ai-assist-')),
     db = new Db(':memory:'),
     cfg = config(root);
-  const seen: Array<{ auth: string; body: { model: string; messages: Array<{ role: string; content: string }> } }> = [];
+  const seen: Array<{
+    auth: string;
+    body: {
+      model: string;
+      messages: Array<{ role: string; content: string }>;
+      enable_thinking?: boolean;
+      thinking?: { type: string };
+    };
+  }> = [];
   let fail = false;
   let invalidTranslation = false;
   const upstream = createServer((req, res) => {
@@ -63,7 +79,12 @@ test('a reader asks about a selection: off by default, validated, answered once 
         return;
       }
       res.setHeader('content-type', 'application/json');
-      const messages = seen.at(-1)!.body.messages;
+      const { messages, thinking } = seen.at(-1)!.body;
+      if (thinking) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { param: 'thinking', message: 'Unknown parameter: thinking' } }));
+        return;
+      }
       let content = ' 答案 ' + seen.length + ' ';
       if (messages[0]!.content.includes('paragraph correspondence')) {
         const rows = JSON.parse(messages[1]!.content) as Array<{ original: string; draft?: string }>;
@@ -71,7 +92,11 @@ test('a reader asks about a selection: off by default, validated, answered once 
           ? '[]'
           : JSON.stringify(rows.map(({ original, draft }) => (draft ? `${draft} (polished)` : `${original} (draft)`)));
       }
-      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: `<think>Working through the answer\n</think>\n${content}` } }],
+        }),
+      );
     });
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
@@ -144,6 +169,7 @@ test('a reader asks about a selection: off by default, validated, answered once 
   assert.deepEqual(first.json(), { answer: '答案 1', cached: false });
   assert.equal(seen[0]!.auth, 'Bearer secret-key');
   assert.equal(seen[0]!.body.model, 'm1');
+  assert.equal(seen[0]!.body.enable_thinking, undefined);
   assert.match(seen[0]!.body.messages[1]!.content, /翻译成简体中文/);
   assert.match(seen[0]!.body.messages[1]!.content, /To be, or not to be/);
   assert.deepEqual((await assist(passage)).json(), { answer: '答案 1', cached: true });
@@ -184,4 +210,31 @@ test('a reader asks about a selection: off by default, validated, answered once 
   assert.equal((await save({ model: 'm2' })).statusCode, 200);
   assert.equal((await bilingual(chapter)).statusCode, 200);
   assert.equal(seen.length, before + 7, 'account, target, source text, and model each affect the cache');
+
+  assert.equal((await save({ thinkingMode: 'enable_thinking' })).statusCode, 200);
+  assert.deepEqual((await bilingual(chapter)).json(), drafts);
+  assert.equal(seen.at(-1)!.body.enable_thinking, false);
+  assert.equal((await save({ thinkingMode: 'thinking' })).statusCode, 200);
+  const summary = await app.inject({
+    method: 'POST',
+    url: '/api/v1/ai/summary',
+    headers: member,
+    payload: { bookId: chapter.bookId, chapterId: 'ch1', content: 'Chapter prose.' },
+  });
+  assert.equal(summary.statusCode, 200);
+  assert.deepEqual(seen.at(-2)!.body.thinking, { type: 'disabled' });
+  assert.equal(seen.at(-1)!.body.thinking, undefined);
+  assert.deepEqual(summary.json(), { summary: `答案 ${seen.length}`, cached: false });
+  db.run('UPDATE ai_summaries SET summary=?', '<think>old reasoning</think>Old summary');
+  assert.deepEqual(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/summary',
+        headers: member,
+        payload: { bookId: chapter.bookId, chapterId: 'ch1', content: 'Chapter prose.' },
+      })
+    ).json(),
+    { summary: 'Old summary', cached: true },
+  );
 });

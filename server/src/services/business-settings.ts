@@ -2,6 +2,8 @@ import type { Db } from '../db/index.ts';
 import type { AppConfig } from '../config/index.ts';
 import { badRequest, conflict } from '../lib/errors.ts';
 
+export type AiThinkingMode = 'default' | 'enable_thinking' | 'thinking' | 'reasoning_effort';
+
 export interface BusinessValues {
   modules: { mediaEnabled: boolean; newUserMediaEnabled: boolean };
   ai: {
@@ -13,6 +15,7 @@ export interface BusinessValues {
     baseUrl: string;
     apiKey: string;
     model: string;
+    thinkingMode: AiThinkingMode;
     scanPrompt: string;
     summaryPrompt: string;
     batchSize: number;
@@ -90,6 +93,19 @@ export const SETTINGS_SCHEMA: Record<SettingsGroup, { label: string; fields: Fie
       },
       { key: 'apiKey', label: 'API Key', type: 'password', default: '' },
       { key: 'model', label: '模型', type: 'text', default: '', help: '填写地址和密钥后即可获取模型，无需先保存' },
+      {
+        key: 'thinkingMode',
+        label: '关闭模型思考',
+        type: 'select',
+        default: 'default',
+        options: [
+          { value: 'default', label: '使用服务默认行为' },
+          { value: 'enable_thinking', label: 'enable_thinking: false（如百炼 Qwen）' },
+          { value: 'thinking', label: 'thinking.type: disabled（如 DeepSeek）' },
+          { value: 'reasoning_effort', label: 'reasoning_effort: none（支持 none 的模型）' },
+        ],
+        help: '选择服务和模型支持的参数。服务拒绝该参数时会以默认行为重试。',
+      },
       {
         key: 'scanPrompt',
         label: 'AI 扫描 Prompt',
@@ -447,6 +463,7 @@ function legacySettings<K extends SettingsGroup>(group: K, config: AppConfig): B
       baseUrl: text('AI_BASE_URL'),
       apiKey: text('AI_API_KEY'),
       model: text('AI_MODEL'),
+      thinkingMode: 'default',
       scanPrompt:
         '请根据以下媒体路径识别类型。必须返回 JSON 数组，每项包含 path、category（movie/series/music/audiobook/other）、title、year、season、artist、album。不要添加解释。',
       summaryPrompt: '请用中文总结以下章节内容，提炼主要情节、人物和关键信息，输出简洁连贯的段落。',
