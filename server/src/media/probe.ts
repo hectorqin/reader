@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const MEDIA_PROBE_VERSION = 2;
+export const MEDIA_PROBE_VERSION = 3;
 export interface MediaStreamInfo {
   index: number;
   type: string;
@@ -71,12 +71,16 @@ export const probeMedia: MediaProbe = async (path, signal) => {
       chapters?: Array<Record<string, unknown>>;
     };
     if (!data || typeof data !== 'object') return { status: 'failed', info: null };
+    const format = String(data.format?.format_name || '');
+    const streams = Array.isArray(data.streams) ? data.streams : [];
+    // ffprobe reports Ogg comments on the audio stream. Keep container tags authoritative.
+    const audioTags = format === 'ogg' ? tags(streams.find((stream) => stream.codec_type === 'audio')?.tags) : {};
     const info: MediaTechnicalInfo = {
       schemaVersion: MEDIA_PROBE_VERSION,
       duration: finite(data.format?.duration),
-      format: String(data.format?.format_name || ''),
-      tags: tags(data.format?.tags),
-      streams: (Array.isArray(data.streams) ? data.streams : []).map((s) => {
+      format,
+      tags: { ...audioTags, ...tags(data.format?.tags) },
+      streams: streams.map((s) => {
         const t = tags(s.tags);
         return {
           index: finite(s.index) ?? 0,
