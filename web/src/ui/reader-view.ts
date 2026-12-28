@@ -2463,7 +2463,12 @@ export class ReaderView {
     const first = collectSpokenChunks(body, () => 0, { includeStandaloneTerminators: true })[0];
     if (!first) return null;
     // Older text sources may split a sentence without marking the continuation.
-    if (!explicitContinuation && !/^[，、。；）】」』”’,;)]/u.test(first.text)) return null;
+    if (
+      !explicitContinuation &&
+      !/^[\uFF0C\u3001\u3002\uFF1B\uFF09\u3011\u300D\u300F\u201D\u2019,;)]/u.test(first.text)
+    ) {
+      return null;
+    }
     const separator =
       section.textContinuation === 'whitespace' ? ' ' : section.textContinuation === 'adjacent' ? '' : undefined;
     return { text: first.text, ...(separator === undefined ? {} : { separator }) };
