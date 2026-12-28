@@ -49,6 +49,7 @@ These are defaults when running the server directly. The Docker image additional
 | `PUID` / `PGID` | Built-in `reader` user | Docker image only: UID/GID to run the server process as, to match host/NAS share permissions |
 | `MEDIA_FFPROBE_PATH` | `ffprobe` | Local media probe executable; without it media is still indexed, but duration, tags, and chapters may be incomplete |
 | `MEDIA_FFMPEG_PATH` | `ffmpeg` | Embedded artwork and subtitle extraction; no transcoding |
+| `MEDIA_REMOTE_AUDIO_METADATA` | `false` | `true` reads embedded tags, covers, lyrics, duration and chapters of OpenList music and audiobooks while scanning, with a few ranged requests per new or changed file |
 | `WEB_DIR` | `web` under the current working directory | Built Web client directory |
 
 Run `docker compose up -d` after changing environment variables. Keep the signing secret stable to preserve sessions. Accounts, progress, and notes cannot be recovered by rescanning book files.
@@ -110,7 +111,7 @@ The official image includes ffprobe and ffmpeg. For native runs, put them on PAT
 
 Configure TMDB credentials and MusicBrainz contact information under Me → Service configuration. Changes apply without restarting. Local tags and NFO work without online credentials.
 
-Configure OpenList in the library creation form; no local mount is needed. Reader must reach OpenList and its download upstreams. Remote embedded metadata is not read, and some drivers require OpenList Web proxy. See [OpenList setup (中文)](media-openlist.md).
+Configure OpenList in the library creation form; no local mount is needed. Reader must reach OpenList and its download upstreams. Embedded metadata of remote music and audiobooks is read only with `MEDIA_REMOTE_AUDIO_METADATA=true`, and some drivers require OpenList Web proxy. See [OpenList setup](media-openlist.en.md).
 
 Media uses media.db; reading and accounts use reader.db. Back up the complete DATA_DIR and restore both together. See [backup and restore (中文)](backup.zh-CN.md).
 

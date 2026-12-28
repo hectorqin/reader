@@ -57,7 +57,7 @@
 ## 当前边界
 
 - 视频与音频不提供转码，实际播放能力取决于浏览器或设备支持的容器和编码。
-- OpenList 支持外置 NFO、封面、歌词和字幕，暂不读取远端内嵌标签、封面和章节；部分驱动需开启 OpenList Web 代理并正确支持 Range。
+- OpenList 支持外置 NFO、封面、歌词和字幕；设置 `MEDIA_REMOTE_AUDIO_METADATA=true` 后可读取远端音乐和有声书的内嵌标签、封面、歌词和章节；部分驱动需开启 OpenList Web 代理并正确支持 Range。
 - 影音暂不支持 TVBox/JAR、离线下载或直接登录网盘；网盘挂载由 OpenList 管理。
 - PDF 为基础查看；不支持 `.rar/.cbr` 或通用书籍格式转换。阅读离线能力取决于当前设备已缓存内容。
 - 提供 Web 和 Android 客户端，没有独立 iOS 或桌面客户端；电脑端使用浏览器。

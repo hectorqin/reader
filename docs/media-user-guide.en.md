@@ -81,7 +81,7 @@ Cleanup cannot be undone. Once files are restored they can be rescanned into the
 
 ## Metadata, scraping and organization
 
-Local libraries first read file tags, NFO files and cover images in the same folder; ffprobe is used to probe codecs, duration and chapters, and ffmpeg to extract some embedded resources. Neither of them means transcoding. OpenList supports external NFO, covers, lyrics and subtitles, but does not yet read remote embedded tags, covers or chapters.
+Local libraries first read file tags, NFO files and cover images in the same folder; ffprobe is used to probe codecs, duration and chapters, and ffmpeg to extract some embedded resources. Neither of them means transcoding. OpenList supports external NFO, covers, lyrics and subtitles. Embedded tags, covers, lyrics and chapters of remote music and audiobooks are read when the server sets `MEDIA_REMOTE_AUDIO_METADATA=true`.
 
 Administrators open Me → Services and set the token, API key or application identifier in the TMDB and MusicBrainz categories; they take effect once saved. Administrators match metadata from a work's menu (Online match), review the candidates and confirm; they can also start batch jobs from the Scraping tab of Me → Scan & scrape and retry unfinished items. Network, credential or cover-download failures at the source are reported separately.
 

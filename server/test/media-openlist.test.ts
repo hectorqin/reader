@@ -622,3 +622,39 @@ test('OpenList HTTP creation and credential renewal enforce admin access and san
     403,
   );
 });
+
+test('files are listed with the mount they come from', async () => {
+  const folder = (name: string) => ({ name, size: 0, is_dir: true, modified: '2026-01-01T00:00:00Z' });
+  const file = (name: string) => ({ ...folder(name), size: 1, is_dir: false });
+  // Two mounts of the same driver in a virtual folder, one of which holds a mount of another driver.
+  const tree: Record<string, { provider?: string; content: object[] }> = {
+    '/music': { provider: 'unknown', content: [folder('a'), folder('b')] },
+    '/music/a': { provider: 'Local', content: [folder('album'), folder('cloud'), file('1.mp3')] },
+    '/music/a/album': { provider: 'Local', content: [file('2.mp3')] },
+    '/music/a/cloud': { provider: 'S3', content: [file('3.mp3')] },
+    '/music/b': { provider: 'Local', content: [file('4.mp3')] },
+    '/old': { content: [folder('album'), file('5.mp3')] },
+    '/old/album': { content: [file('6.mp3')] },
+  };
+  let requests = 0;
+  const request = (async (_url: unknown, init?: { body?: unknown }) => {
+    requests++;
+    const listed = tree[(JSON.parse(String(init!.body)) as { path: string }).path]!;
+    return Response.json({ code: 200, data: { ...listed, total: listed.content.length } });
+  }) as typeof fetch;
+  const sources = async (root: string) => {
+    const result: Record<string, string | undefined> = {};
+    for await (const entry of new OpenListMediaStorage({ baseUrl: 'http://list.example' }, root, request).list())
+      result[entry.ref] = entry.source;
+    return result;
+  };
+  assert.deepEqual(await sources('/music'), {
+    'a/1.mp3': 'a',
+    'a/album/2.mp3': 'a',
+    'a/cloud/3.mp3': 'a/cloud',
+    'b/4.mp3': 'b',
+  });
+  assert.equal(requests, 5, 'one request per folder');
+  assert.deepEqual(await sources('/music/a'), { '1.mp3': '', 'album/2.mp3': '', 'cloud/3.mp3': 'cloud' });
+  assert.deepEqual(await sources('/old'), { '5.mp3': '', 'album/6.mp3': '' }, 'no provider reported');
+});

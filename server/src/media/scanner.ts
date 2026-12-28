@@ -7,6 +7,7 @@ import type { MediaActor } from './libraries.ts';
 import { MediaLibraries } from './libraries.ts';
 import { probeMedia, MEDIA_PROBE_VERSION } from './probe.ts';
 import type { MediaProbe, ProbeResult } from './probe.ts';
+import { remoteAudioProber, remoteProbeEnabled } from './remote-probe.ts';
 import { readLocalMetadata } from './local-metadata.ts';
 import { readArtistProfile } from './artist-metadata.ts';
 import { MediaCatalog } from './catalog.ts';
@@ -368,6 +369,10 @@ export class MediaScanner {
       const supported = library.kind === 'video' ? VIDEO : AUDIO;
       const rules = library.kind === 'video' ? new MediaDirectoryRules(this.db).list(libraryId) : [];
       const readVideo = videoMetadataReader(storage);
+      const probeRemote =
+        !storage.filePath && library.kind !== 'video' && remoteProbeEnabled()
+          ? remoteAudioProber(storage, trace)
+          : undefined;
       let inspected = 0;
       const fallbackEpisodes = new Map<string, number>();
       const fallbackFor = (ref: string) => fallbackEpisodes.get(ref);
@@ -404,17 +409,26 @@ export class MediaScanner {
           old.probe_status === 'ready' &&
           oldProbe?.info?.schemaVersion === MEDIA_PROBE_VERSION &&
           oldProbe.info.streams.every((stream) => typeof stream.attachedPicture === 'boolean');
-        const probe: ProbeResult = reusable
+        let probe: ProbeResult = reusable
           ? this.dto(old).probe
           : storage.filePath
             ? await trace.measure('probe', entry.ref, async () =>
                 this.probe(await storage.filePath!(entry.ref), signal),
               )
-            : { status: 'unavailable', info: null };
+            : probeRemote
+              ? await probeRemote(entry, signal)
+              : { status: 'unavailable', info: null };
+        // A remote file keeps its known metadata while it can't be read, or while reading is turned off.
+        const kept =
+          !storage.filePath &&
+          !!oldProbe?.info &&
+          probe.status !== 'ready' &&
+          (!!unchanged || probe.status === 'failed');
+        if (kept) probe = unchanged ? oldProbe : { status: 'failed', info: oldProbe.info };
         // A cache upgrade must not discard known chapters when the probe is temporarily unavailable.
         if (unchanged && old.probe_status === 'ready' && oldProbe?.info && (probe.status !== 'ready' || !probe.info))
           throw Object.assign(new Error('probe-upgrade-failed'), { code: 'PROBE_UPGRADE_FAILED' });
-        if (!reusable && probe.info) probe.info = { ...probe.info, schemaVersion: MEDIA_PROBE_VERSION };
+        if (!reusable && !kept && probe.info) probe.info = { ...probe.info, schemaVersion: MEDIA_PROBE_VERSION };
         signal.throwIfAborted();
         // Remote scans publish directory snapshots. Resolving each file again
         // can fetch an expensive signed URL; only actual reads need that lookup.

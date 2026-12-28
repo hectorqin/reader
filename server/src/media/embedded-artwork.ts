@@ -3,6 +3,39 @@ import { promisify } from 'node:util';
 import { notFound } from '../lib/errors.ts';
 const run = promisify(execFile);
 
+/** The attached image of a local file, copied without re-encoding. */
+export async function extractLocalPicture(path: string, index: number): Promise<Buffer> {
+  if (!Number.isSafeInteger(index) || index < 0) throw notFound('invalid artwork track');
+  const { stdout } = await run(
+    process.env.MEDIA_FFMPEG_PATH || 'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-protocol_whitelist',
+      'file,pipe',
+      '-format_whitelist',
+      'mp3,flac,ogg,mov,matroska,webm,aac,wav,aiff,asf',
+      '-i',
+      path,
+      '-map',
+      `0:${index}`,
+      '-an',
+      '-sn',
+      '-c:v',
+      'copy',
+      '-frames:v',
+      '1',
+      '-f',
+      'image2pipe',
+      'pipe:1',
+    ],
+    { encoding: 'buffer', timeout: 15000, maxBuffer: 5 * 1024 * 1024, windowsHide: true },
+  );
+  return stdout;
+}
+
 /** Bounded, deduplicated extraction of the original attached image bytes. */
 export class EmbeddedArtwork {
   private readonly pending = new Map<string, Promise<Buffer>>();
@@ -10,7 +43,7 @@ export class EmbeddedArtwork {
   private bytes = 0;
   private active = 0;
   private readonly waiting: Array<() => void> = [];
-  async read(key: string, path: string, index: number): Promise<Buffer> {
+  async read(key: string, extract: () => Promise<Buffer>): Promise<Buffer> {
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -20,7 +53,7 @@ export class EmbeddedArtwork {
     const pending = this.pending.get(key);
     if (pending) return pending;
     if (this.pending.size >= 100) throw notFound('封面提取繁忙，请稍后重试', 'MEDIA_COVER_UNAVAILABLE');
-    const task = this.extract(path, index)
+    const task = this.limit(extract)
       .then((bytes) => {
         this.cache.set(key, bytes);
         this.bytes += bytes.length;
@@ -35,40 +68,13 @@ export class EmbeddedArtwork {
     this.pending.set(key, task);
     return task;
   }
-  private async extract(path: string, index: number) {
-    if (!Number.isSafeInteger(index) || index < 0) throw notFound('invalid artwork track');
+  private async limit(extract: () => Promise<Buffer>) {
     if (this.active >= 2) await new Promise<void>((resolve) => this.waiting.push(resolve));
     else this.active++;
     try {
-      const { stdout } = await run(
-        process.env.MEDIA_FFMPEG_PATH || 'ffmpeg',
-        [
-          '-nostdin',
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-protocol_whitelist',
-          'file,pipe',
-          '-format_whitelist',
-          'mp3,flac,ogg,mov,matroska,webm,aac,wav,aiff,asf',
-          '-i',
-          path,
-          '-map',
-          `0:${index}`,
-          '-an',
-          '-sn',
-          '-c:v',
-          'copy',
-          '-frames:v',
-          '1',
-          '-f',
-          'image2pipe',
-          'pipe:1',
-        ],
-        { encoding: 'buffer', timeout: 15000, maxBuffer: 5 * 1024 * 1024, windowsHide: true },
-      );
-      if (!stdout.length) throw new Error('empty image');
-      return stdout;
+      const bytes = await extract();
+      if (!bytes.length) throw new Error('empty image');
+      return bytes;
     } catch {
       throw notFound('嵌入封面暂不可用', 'MEDIA_COVER_UNAVAILABLE');
     } finally {
