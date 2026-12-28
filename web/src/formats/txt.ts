@@ -111,6 +111,7 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
         },
         html: textToChapterHtml(chunk.text),
         depth: 0,
+        ...(chunk.textContinuation ? { textContinuation: chunk.textContinuation } : {}),
       });
     }
   } else {
@@ -140,6 +141,7 @@ export function loadTxt(ctx: LoadContext, options: TxtOptions = {}): TxtSplitRes
           label: parts.length > 1 ? `${current.title} (${partIndex + 1}/${parts.length})` : current.title,
           html: textToChapterHtml(part.text),
           depth: 0,
+          ...(part.textContinuation ? { textContinuation: part.textContinuation } : {}),
         });
       }
     }
@@ -195,6 +197,7 @@ export function normaliseLineEndings(text: string): string {
 interface Chunk {
   text: string;
   label: string;
+  textContinuation?: Section['textContinuation'];
 }
 
 /**
@@ -223,13 +226,18 @@ export function chunkByLength(text: string, maxLength: number): Chunk[] {
     }
     const body = text.slice(start, end);
     const part = index + 1;
-    if (body.trim().length > 0)
+    if (body.trim().length > 0) {
+      const boundary = text.slice(Math.max(0, start - 1), start + 1);
+      const textContinuation =
+        start > 0 && !boundary.includes('\n') ? (/\s/.test(boundary) ? 'whitespace' : 'adjacent') : undefined;
       chunks.push({
         text: body,
+        ...(textContinuation ? { textContinuation } : {}),
         get label() {
           return t('reader.txt.part', { index: part });
         },
       });
+    }
     index += 1;
     start = end;
   }

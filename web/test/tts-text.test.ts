@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { collectSpokenChunks, splitSentence } from '../src/render/tts-text.ts';
+import { loadTxt } from '../src/formats/txt.ts';
 
 /**
  * Sentence chunking.
@@ -96,4 +97,15 @@ describe('collectSpokenChunks', () => {
     expect(chunks[0]?.node?.data).toBe('一句话。');
     expect(chunks[0]?.start).toBe(0);
   });
+});
+
+it('marks a TXT section as a speech continuation only when a length cut breaks the line', () => {
+  const load = (text: string) =>
+    loadTxt({ bytes: new TextEncoder().encode(text), fileName: 'book.txt', bookId: 'book' }, { encoding: 'utf-8' }).doc;
+  const longLine = '甲'.repeat(39_998) + '抬起手，关上门。';
+  expect(load(longLine).sections.map((section) => section.textContinuation)).toEqual([undefined, 'adjacent']);
+  const spacedLine = 'a'.repeat(39_999) + ' two words';
+  expect(load(spacedLine).sections.map((section) => section.textContinuation)).toEqual([undefined, 'whitespace']);
+  const separateLines = '甲'.repeat(39_997) + '\n\n下一段正文。';
+  expect(load(separateLines).sections.map((section) => section.textContinuation)).toEqual([undefined, undefined]);
 });

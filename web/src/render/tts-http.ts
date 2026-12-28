@@ -42,6 +42,7 @@
  */
 
 import type { TtsSnapshot, TtsState, TtsVoice } from './tts.ts';
+import { shouldPrefetch } from './prefetch.ts';
 import { t } from '../shared/i18n/index.ts';
 
 /** What the reader's server says it can do. */
@@ -93,6 +94,7 @@ export const HTTP_TTS_MAX_LENGTH = 800;
 export class HttpTtsEngine {
   private readonly options: HttpTtsOptions;
   private audio: HTMLAudioElement | null = null;
+  private prefetched: { url: string; audio: HTMLAudioElement } | null = null;
   private state: TtsState = 'idle';
   private error = '';
   private queue: string[] = [];
@@ -181,7 +183,9 @@ export class HttpTtsEngine {
       this.resume();
       return;
     }
+    const generation = ++this.generation;
     const loaded = await this.loadQueue(from);
+    if (generation !== this.generation) return;
     if (!loaded || loaded.chunks.length === 0) {
       this.state = 'idle';
       this.error = t('reader.tts.chapterEmpty');
@@ -189,7 +193,7 @@ export class HttpTtsEngine {
       return;
     }
     this.stopAudio();
-    this.generation += 1;
+    this.clearPrefetch();
     this.queue = loaded.chunks.map((chunk) => chunk.text);
     this.cursor = clamp(loaded.startIndex, 0, this.queue.length - 1) - 1;
     this.error = '';
@@ -201,6 +205,7 @@ export class HttpTtsEngine {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     this.audio?.pause();
+    this.clearPrefetch();
     this.emit();
   }
 
@@ -218,6 +223,7 @@ export class HttpTtsEngine {
   stop(): void {
     this.generation += 1;
     this.stopAudio();
+    this.clearPrefetch();
     this.queue = [];
     this.cursor = -1;
     this.state = 'idle';
@@ -230,6 +236,7 @@ export class HttpTtsEngine {
     if (this.queue.length === 0) return;
     this.generation += 1;
     this.stopAudio();
+    this.clearPrefetch();
     this.cursor = clamp(index, 0, this.queue.length - 1) - 1;
     this.state = 'playing';
     this.speakNext();
@@ -250,6 +257,7 @@ export class HttpTtsEngine {
   }
 
   setRate(rate: number): void {
+    this.clearPrefetch();
     this.rate = clamp(rate, 0.5, 3);
     // A rate change is a property of the audio element, not a re-synthesis:
     // `playbackRate` is applied to the audio already playing, so this is the one
@@ -266,6 +274,7 @@ export class HttpTtsEngine {
   }
 
   setVoice(voiceId: string): void {
+    this.clearPrefetch();
     this.voiceId = voiceId;
     this.emit();
   }
@@ -273,6 +282,7 @@ export class HttpTtsEngine {
   dispose(): void {
     this.generation += 1;
     this.stopAudio();
+    this.clearPrefetch();
     this.queue = [];
     this.listeners.clear();
   }
@@ -308,23 +318,25 @@ export class HttpTtsEngine {
     const nextIndex = this.cursor + 1;
     const text = this.queue[nextIndex];
     if (text === undefined) {
+      this.stopAudio();
+      this.clearPrefetch();
       void this.finish();
       return;
     }
     this.cursor = nextIndex;
     this.emit();
 
-    const url = this.buildUrl('/api/v1/tts', {
-      text,
-      ...(this.voiceId ? { voice: this.voiceId } : {}),
-      speed: String(this.rate),
-    });
+    const url = this.sentenceUrl(text);
     if (!url) {
       this.fail(t('reader.tts.http.notConfigured'));
       return;
     }
 
-    const audio = this.createAudio();
+    this.stopAudio();
+    const staged = this.prefetched?.url === url ? this.prefetched.audio : null;
+    if (staged) this.prefetched = null;
+    else this.clearPrefetch();
+    const audio = staged ?? this.createAudio();
     audio.preload = 'auto';
     audio.volume = clamp(1, 0, 1);
     this.audio = audio;
@@ -336,6 +348,28 @@ export class HttpTtsEngine {
     };
     audio.addEventListener('ended', advance, { once: true });
     audio.addEventListener(
+      'playing',
+      () => {
+        if (generation !== this.generation || this.state !== 'playing' || !shouldPrefetch()) return;
+        const next = this.queue[nextIndex + 1];
+        const nextUrl = next === undefined ? null : this.sentenceUrl(next);
+        if (!nextUrl) return;
+        const ahead = this.createAudio();
+        ahead.preload = 'auto';
+        this.prefetched = { url: nextUrl, audio: ahead };
+        ahead.addEventListener(
+          'error',
+          () => {
+            if (this.prefetched?.audio === ahead) this.clearPrefetch();
+          },
+          { once: true },
+        );
+        ahead.src = nextUrl;
+        ahead.load();
+      },
+      { once: true },
+    );
+    audio.addEventListener(
       'error',
       () => {
         if (generation !== this.generation) return;
@@ -345,7 +379,7 @@ export class HttpTtsEngine {
       { once: true },
     );
 
-    audio.src = url;
+    if (!staged) audio.src = url;
     audio.playbackRate = this.rate;
     void audio.play().catch(() => {
       // Autoplay policies reject play() when it is not the direct result of a
@@ -395,6 +429,7 @@ export class HttpTtsEngine {
     this.error = message;
     this.state = 'idle';
     this.stopAudio();
+    this.clearPrefetch();
     this.emit();
     this.options.onError?.(message);
   }
@@ -435,7 +470,16 @@ export class HttpTtsEngine {
     this.clearTimeout();
     const audio = this.audio;
     this.audio = null;
-    if (!audio) return;
+    if (audio) this.releaseAudio(audio);
+  }
+
+  private clearPrefetch(): void {
+    const staged = this.prefetched;
+    this.prefetched = null;
+    if (staged) this.releaseAudio(staged.audio);
+  }
+
+  private releaseAudio(audio: HTMLAudioElement): void {
     // Releasing the element matters more than stopping it: an `<audio>` left with
     // a `src` keeps a network buffer alive, and a chapter of sentences would leak
     // one per sentence.
@@ -446,6 +490,14 @@ export class HttpTtsEngine {
     } catch {
       // A detached element in a test double; nothing to release.
     }
+  }
+
+  private sentenceUrl(text: string): string | null {
+    return this.buildUrl('/api/v1/tts', {
+      text,
+      ...(this.voiceId ? { voice: this.voiceId } : {}),
+      speed: String(this.rate),
+    });
   }
 
   private clearTimeout(): void {

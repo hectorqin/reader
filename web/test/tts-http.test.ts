@@ -164,6 +164,34 @@ describe('HttpTtsEngine', () => {
     expect(audios[2]!.src).toContain(encodeURIComponent('三。'));
   });
 
+  it('preloads the next sentence during playback and reuses that element', async () => {
+    const { engine, audios } = makeEngine({ chunks: [['一。', '二。', '三。']] });
+    await engine.play(0);
+    audios[0]!.fire('playing');
+    expect(audios).toHaveLength(2);
+    expect(new URL(audios[1]!.src).searchParams.get('text')).toBe('二。');
+    expect(audios[1]!.playCalls).toBe(0);
+    audios[0]!.fire('ended');
+    expect(audios).toHaveLength(2);
+    expect(audios[0]!.src).toBe('');
+    expect(audios[1]!.playCalls).toBe(1);
+    audios[1]!.fire('playing');
+    engine.stop();
+    expect(audios[2]!.src).toBe('');
+  });
+
+  it('replaces a preload that used a previous voice', async () => {
+    const { engine, audios } = makeEngine({ chunks: [['一。', '二。']] });
+    await engine.play(0);
+    audios[0]!.fire('playing');
+    engine.setVoice('new-voice');
+    expect(audios[1]!.src).toBe('');
+    audios[0]!.fire('ended');
+    expect(audios[1]!.playCalls).toBe(0);
+    expect(new URL(audios[2]!.src).searchParams.get('voice')).toBe('new-voice');
+    engine.stop();
+  });
+
   it('does not advance when a stale element reports it finished', async () => {
     const { engine, audios } = makeEngine({ chunks: [['一。', '二。', '三。']] });
     await engine.play(0);

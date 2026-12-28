@@ -45,7 +45,7 @@ const tocOf = (items: ContentItem[]): ChromeTocEntry[] =>
     }));
 import type { NativePageHost } from './native-page.ts';
 import { TtsEngine, type TtsSnapshot } from '../render/tts.ts';
-import type { SpokenChunk } from '../render/tts-text.ts';
+import { endsSpokenSentence, type SpokenChunk } from '../render/tts-text.ts';
 import {
   createSpeechEngine,
   speechAvailability,
@@ -72,6 +72,8 @@ import { AiCompanionSheet, GlossaryEntrySheet, type CompanionEntity } from './ai
 import { ImageViewer, type ViewerImage } from './image-viewer.tsx';
 import { Sheet } from './sheet.tsx';
 import { Button } from './toolkit.tsx';
+
+const HTTP_SPEECH_CHUNK_LIMIT = 700;
 
 export interface ReaderScreenOptions {
   /** Where the shared app theme is stored (see the media theme service). */
@@ -195,6 +197,8 @@ export class ReaderScreen {
   private pendingSpeechAnchor: SpokenChunk | null = null;
   /** Chapter the current speech queue was built from. */
   private spokenSectionIndex = -1;
+  private spokenContinuation: { view: ReaderView; index: number; text: string } | null = null;
+  private speechQueueRequest = 0;
   /**
    * The engine's fragment list, which is what an engine index refers to.
    *
@@ -1968,7 +1972,16 @@ export class ReaderScreen {
         // instead of stopping dead while the toolbar still says "playing".
         if (this.tts?.active && index !== this.spokenSectionIndex) {
           this.spokenSectionIndex = index;
-          void this.tts.jump(0);
+          if (this.tts.kind === 'http') {
+            this.stopSpeech();
+            queueMicrotask(() => {
+              if (epoch === this.viewEpoch && this.view?.currentSectionIndex() === index) {
+                void this.speakFromReaderPosition();
+              }
+            });
+          } else {
+            void this.tts.jump(0);
+          }
         }
       },
     });
@@ -3029,6 +3042,7 @@ export class ReaderScreen {
     }
     this.patch({ tts: { ...this.chrome.tts, active: true } });
     this.spokenSectionIndex = view.currentSectionIndex();
+    this.spokenContinuation = null;
     const chunks = this.rememberSpeechChunks(view);
     if (chunks.length === 0) {
       // A fixed-layout page has no text; say so instead of showing an empty bar.
@@ -3123,6 +3137,7 @@ export class ReaderScreen {
   private async loadSpeechQueue(from: number): Promise<{ chunks: SpokenChunk[]; startIndex: number }> {
     const view = this.view;
     if (!view) return { chunks: [], startIndex: 0 };
+    if (this.tts?.kind === 'http') return this.loadHttpSpeechQueue(view, from);
     let chunks = this.rememberSpeechChunks(view);
     if (from < chunks.length && view.currentSectionIndex() === this.spokenSectionIndex) {
       return { chunks, startIndex: from };
@@ -3139,6 +3154,51 @@ export class ReaderScreen {
     return { chunks, startIndex: 0 };
   }
 
+  private async loadHttpSpeechQueue(view: ReaderView, startIndex: number) {
+    const engine = this.tts;
+    const request = ++this.speechQueueRequest;
+    let index = view.currentSectionIndex();
+    const isCurrent = () =>
+      this.speechQueueRequest === request &&
+      this.view === view &&
+      this.tts === engine &&
+      view.currentSectionIndex() === index;
+    let chunks = this.lastSpeechQueue;
+    const continuation = this.spokenContinuation;
+    this.spokenContinuation = null;
+    while (startIndex >= chunks.length) {
+      if (!this.settings.ttsAutoAdvance || ++index >= view.sectionCount) return { chunks: [], startIndex: 0 };
+      this.spokenSectionIndex = index;
+      await view.open(index, 0);
+      if (!isCurrent()) return { chunks: [], startIndex: 0 };
+      chunks = this.rememberSpeechChunks(view);
+      if (!chunks.length) return { chunks, startIndex: 0 };
+      // The continuation was spoken while the previous section was still visible.
+      if (continuation?.view === view && continuation.index === index && chunks[0]?.text === continuation.text) {
+        chunks = chunks.slice(1);
+      }
+      startIndex = 0;
+    }
+
+    const last = chunks.at(-1)!;
+    if (this.settings.ttsAutoAdvance && !endsSpokenSentence(last.text)) {
+      const next = await view.speechContinuation(index).catch(() => null);
+      if (!isCurrent()) return { chunks: [], startIndex: 0 };
+      if (next && this.settings.ttsAutoAdvance) {
+        const separator =
+          next.separator ??
+          (/[\p{Script=Latin}\d]$/u.test(last.text) && /^[\p{Script=Latin}\d]/u.test(next.text) ? ' ' : '');
+        const text = last.text + separator + next.text;
+        if (text.length <= HTTP_SPEECH_CHUNK_LIMIT) {
+          chunks = [...chunks.slice(0, -1), { ...last, text }];
+          this.spokenContinuation = { view, index: index + 1, text: next.text };
+        }
+      }
+    }
+    this.lastSpeechQueue = chunks;
+    return { chunks, startIndex };
+  }
+
   /**
    * Caches the chapter's sentence list and trims it for the engine in use.
    *
@@ -3153,7 +3213,7 @@ export class ReaderScreen {
     const chunks = view.speechChunks as SpokenChunk[];
     this.lastSpeechQueue = chunks;
     if (this.tts?.kind !== 'http') return chunks;
-    const max = 700;
+    const max = HTTP_SPEECH_CHUNK_LIMIT;
     const trimmed: SpokenChunk[] = [];
     for (const chunk of chunks) {
       if (chunk.text.length <= max) {
@@ -3183,6 +3243,8 @@ export class ReaderScreen {
   }
 
   private stopSpeech(): void {
+    this.speechQueueRequest++;
+    this.spokenContinuation = null;
     this.tts?.stop();
     this.patch({ tts: { ...this.chrome.tts, active: false, state: 'idle' } });
     this.view?.clearSpeechHighlight();
