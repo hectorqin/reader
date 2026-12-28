@@ -61,6 +61,15 @@ export interface SpokenChunk {
 export interface CollectOptions {
   /** Hard ceiling per utterance; a pathological paragraph must still be spoken. */
   maxChunkLength?: number;
+  /** A terminator at the start of a section can belong to its predecessor. */
+  includeStandaloneTerminators?: boolean;
+}
+
+export function endsSpokenSentence(text: string): boolean {
+  let end = text.trimEnd().length - 1;
+  while (end >= 0 && CLOSERS.has(text[end]!)) end--;
+  const last = text[end];
+  return last === '.' ? isSentenceDot(text, end) : !!last && (CJK_TERMINATORS.has(last) || LATIN_TERMINATORS.has(last));
 }
 
 /**
@@ -93,7 +102,9 @@ export function collectSpokenChunks(
         if (!value) continue;
         // A chunk needs at least one letter or ideograph; a lone "——" or "123"
         // produces no useful audio and would make the highlight look broken.
-        if (!/[\p{L}\p{N}]/u.test(value)) continue;
+        if (!/[\p{L}\p{N}]/u.test(value) && !(options.includeStandaloneTerminators && endsSpokenSentence(value))) {
+          continue;
+        }
         const lead = piece.text.length - piece.text.trimStart().length;
         chunks.push({ text: value, node: text, start: piece.start + lead, blockIndex });
       }

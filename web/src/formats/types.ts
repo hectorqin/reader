@@ -87,6 +87,8 @@ export interface Section {
    * 「本章第 X/Y 页」 does not restart at every file (#750).
    */
   continues?: boolean;
+  /** A TXT length limit split a line immediately before this section. */
+  textContinuation?: 'adjacent' | 'whitespace';
   /** Byte length of the section's document, for estimating pages not yet laid out. */
   size?: number;
   /**

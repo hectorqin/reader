@@ -214,12 +214,16 @@ class HttpTtsAdapter implements SpeechEngine {
     // queue from `onChunk`'s own consumer via `loadQueue`, which is the only
     // place the two sides share the list.
     this.unsubscribe?.();
-    this.lastIndex = -1;
+    this.lastChunk = null;
     this.unsubscribe = this.engine.onState((snapshot) => {
+      if (snapshot.state === 'playing' || snapshot.state === 'paused') {
+        const chunk = this.chunkSource()[snapshot.index];
+        if (chunk && chunk !== this.lastChunk) {
+          this.lastChunk = chunk;
+          this.onChunk(chunk, snapshot.index);
+        }
+      }
       this.onState(snapshot);
-      if (snapshot.index === this.lastIndex) return;
-      this.lastIndex = snapshot.index;
-      this.emitChunk(snapshot.index);
     });
     // The trailing emit was removed deliberately: the state listener above already
     // fires for the first sentence, and calling both made every chapter start with
@@ -228,22 +232,8 @@ class HttpTtsAdapter implements SpeechEngine {
     await this.engine.play(from);
   }
 
-  /** Index of the last chunk reported, so one sentence is highlighted once. */
-  private lastIndex = -1;
-
-  /**
-   * Maps an engine index back to a sentence.
-   *
-   * The engine indexes *fragments*, because a paragraph with no punctuation is
-   * split before it is sent (the server caps an utterance at 800 characters). The
-   * fragment's own `start` offset is what maps it back to the sentence the reader
-   * can see, which is why the split copies the original `node` and adjusts only
-   * `start`.
-   */
-  private emitChunk(index: number): void {
-    const chunk = this.queue()[index];
-    if (chunk) this.onChunk(chunk, index);
-  }
+  /** Two sections can both use index zero; the text nodes identify their highlights. */
+  private lastChunk: SpokenChunk | null = null;
 
   /**
    * The engine's fragment list.
@@ -252,10 +242,6 @@ class HttpTtsAdapter implements SpeechEngine {
    * sees the queue otherwise — it hands plain text to the HTTP engine.
    */
   chunkSource: () => SpokenChunk[] = () => [];
-
-  private queue(): SpokenChunk[] {
-    return this.chunkSource();
-  }
 
   pause(): void {
     this.engine.pause();

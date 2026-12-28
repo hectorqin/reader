@@ -161,6 +161,66 @@ function body(screen: ReaderScreen): ShadowRoot | null | undefined {
   return screen.element.querySelector('book-content')?.shadowRoot;
 }
 
+it.each([
+  { continues: true, opening: '手，关上门。', expected: '他抬起手，关上门。' },
+  { continues: false, opening: '，关上门。', expected: '他抬起，关上门。' },
+])(
+  'reads an unfinished sentence once and highlights the next sentence (marked: $continues)',
+  async ({ continues, opening, expected }) => {
+    const { screen, transport } = await setup();
+    const current = content(['a', 'b', 'c', 'd']);
+    current.items[1]!.continues = continues;
+    const sections = new Map([
+      ['resource:r1:a', '他抬起'],
+      ['resource:r1:b', `${opening}屋里亮了。`],
+      ['resource:r1:c', '另起一章'],
+      ['resource:r1:d', '独立正文。'],
+    ]);
+    transport.respondWith((request) => {
+      if (request.url.endsWith('/manifest')) return { status: 200, headers: {}, json: manifest(current) };
+      if (request.url.includes('/assets?')) {
+        const ref = new URL(request.url, 'http://test').searchParams.get('ref') ?? '';
+        return { status: 200, headers: {}, bytes: new TextEncoder().encode(sections.get(ref)) };
+      }
+      return { status: 200, headers: {}, json: { progress: null } };
+    });
+    const played: Array<{ text: string | null; audio: EventTarget }> = [];
+    class TestAudio extends EventTarget {
+      src = '';
+      setAttribute() {}
+      removeAttribute() {
+        this.src = '';
+      }
+      load() {}
+      pause() {}
+      async play() {
+        played.push({ text: new URL(this.src).searchParams.get('text'), audio: this });
+      }
+    }
+    const audio = vi
+      .spyOn(globalThis, 'Audio')
+      .mockImplementation(() => new TestAudio() as unknown as HTMLAudioElement);
+    try {
+      await screen.open(book);
+      screen['httpTtsAvailable'] = true;
+      screen['updateSpeechSetting']({ ttsEngine: 'http', ttsAutoAdvance: true });
+      await screen['speakFromReaderPosition']();
+      expect(played.map(({ text }) => text)).toEqual([expected]);
+      expect(body(screen)?.textContent).toContain('他抬起');
+      played[0]!.audio.dispatchEvent(new Event('ended'));
+      await vi.waitFor(() => expect(played.map(({ text }) => text)).toEqual([expected, '屋里亮了。']));
+      expect(screen['speechCursor']?.node?.isConnected).toBe(true);
+      expect(screen['speechCursor']?.text).toBe('屋里亮了。');
+      played[1]!.audio.dispatchEvent(new Event('ended'));
+      await vi.waitFor(() => expect(played.at(-1)?.text).toBe('另起一章'));
+      played[2]!.audio.dispatchEvent(new Event('ended'));
+      await vi.waitFor(() => expect(played.at(-1)?.text).toBe('独立正文。'));
+    } finally {
+      audio.mockRestore();
+    }
+  },
+);
+
 describe('PDF reading', () => {
   function servePdf(transport: FakeTransport) {
     transport.respondWith((request) => {

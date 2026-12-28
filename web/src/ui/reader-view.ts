@@ -3,7 +3,13 @@ import type { BookDoc, Section, StagedBook } from '../formats/types.ts';
 import type { BookContent } from '../net/api.ts';
 import type { NativePageHost } from './native-page.ts';
 import { ResourceResolver, hydrateResources } from './resources.ts';
-import { createBookHost, extractBody, extractInlineStyles, type BookShadowHost } from './shadow.ts';
+import {
+  createBookHost,
+  extractBody,
+  extractInlineStyles,
+  sanitiseInjectedContent,
+  type BookShadowHost,
+} from './shadow.ts';
 import { escapeHtml, textToChapterHtml } from '../formats/segments.ts';
 import { bookPercentage, formatLocator, LOCATOR_OFFSET_ROUNDING_ERROR, parseLocator } from './locator.ts';
 import { collectSpokenChunks, type SpokenChunk } from '../render/tts-text.ts';
@@ -2437,6 +2443,35 @@ export class ReaderView {
 
   get speechChunks(): readonly SpokenChunk[] {
     return this.spokenChunks;
+  }
+
+  /** Reads the beginning of a continuation without mounting or navigating to it. */
+  async speechContinuation(index: number): Promise<{ text: string; separator?: string } | null> {
+    const section = this.doc.sections[index + 1];
+    if (!section) return null;
+    const explicitContinuation = section.continues || section.textContinuation;
+    if (!explicitContinuation && !this.isPlainText(section)) return null;
+    if (this.staged) await this.staged.loadSection(index + 1);
+    if (!section.html || this.doc.sections[index + 1] !== section) return null;
+    // An inert template reads the publisher's text without fetching its media.
+    const template = document.createElement('template');
+    template.innerHTML = extractBody(this.retypePlainText(section));
+    const body = template.content.ownerDocument.createElement('div');
+    body.append(template.content);
+    sanitiseInjectedContent(body);
+    this.options.transformText?.(body, section.id);
+    const first = collectSpokenChunks(body, () => 0, { includeStandaloneTerminators: true })[0];
+    if (!first) return null;
+    // Older text sources may split a sentence without marking the continuation.
+    if (
+      !explicitContinuation &&
+      !/^[\uFF0C\u3001\u3002\uFF1B\uFF09\u3011\u300D\u300F\u201D\u2019,;)]/u.test(first.text)
+    ) {
+      return null;
+    }
+    const separator =
+      section.textContinuation === 'whitespace' ? ' ' : section.textContinuation === 'adjacent' ? '' : undefined;
+    return { text: first.text, ...(separator === undefined ? {} : { separator }) };
   }
 
   /**
