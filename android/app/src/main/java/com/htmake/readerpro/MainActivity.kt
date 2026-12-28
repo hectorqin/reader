@@ -133,7 +133,12 @@ class MainActivity : AppCompatActivity() {
                         webView.goBack()
                     } else {
                         isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
+                        try {
+                            onBackPressedDispatcher.onBackPressed()
+                        } finally {
+                            // Back from the launcher root can background this activity for reuse.
+                            isEnabled = true
+                        }
                     }
                 }
             },
