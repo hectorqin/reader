@@ -3,7 +3,8 @@ import { notFound } from '../lib/errors.ts';
 import { MediaLibraries } from './libraries.ts';
 import type { MediaActor } from './libraries.ts';
 import { RemoteArtwork } from './remote-artwork.ts';
-import { EmbeddedArtwork } from './embedded-artwork.ts';
+import { EmbeddedArtwork, extractLocalPicture } from './embedded-artwork.ts';
+import { readRemotePicture } from './remote-probe.ts';
 import type { MediaTechnicalInfo } from './probe.ts';
 
 const MAX_COVER_BYTES = 20 * 1024 * 1024;
@@ -49,8 +50,12 @@ export class MediaArtwork {
         before.modifiedAt,
         picture.index,
       ]);
-      if (!storage.filePath) throw notFound('embedded artwork is unavailable for this storage');
-      bytes = await this.embedded.read(key, await storage.filePath(asset.ref), picture.index);
+      const path = await storage.filePath?.(asset.ref);
+      bytes = await this.embedded.read(key, () =>
+        path === undefined
+          ? readRemotePicture(storage, before, picture.index)
+          : extractLocalPicture(path, picture.index),
+      );
       const after = await storage.stat(asset.ref);
       const latest = this.db.get<{ metadata_json: string }>('SELECT metadata_json FROM media_items WHERE id=?', itemId);
       const latestAsset = this.db.get<{ ref: string; technical_json: string }>(

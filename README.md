@@ -59,7 +59,7 @@ As an administrator, open Me → Media libraries, or More actions → Manage lib
 ## Current limits
 
 - No audio/video transcoding. Playback depends on the browser or device's container and codec support.
-- OpenList supports sidecar NFO, artwork, lyrics, and subtitles; remote embedded tags, artwork, and chapters are not read. Some drivers require OpenList Web proxy and correct Range support.
+- OpenList supports sidecar NFO, artwork, lyrics, and subtitles; embedded tags, artwork, lyrics, and chapters of remote music and audiobooks are read with `MEDIA_REMOTE_AUDIO_METADATA=true`. Some drivers require OpenList Web proxy and correct Range support.
 - No TVBox/JAR, media offline downloads, or direct cloud account login. OpenList manages cloud storage mounts.
 - PDF viewing is basic; `.rar/.cbr` and general book conversion are unsupported. Offline reading depends on content cached on the current device.
 - Web and Android clients are available. There are no standalone iOS or desktop clients; use a browser on desktop.

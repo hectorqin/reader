@@ -48,6 +48,7 @@
 | `PUID` / `PGID` | 镜像内 `reader` 用户 | 仅 Docker 镜像生效：指定容器内服务端运行的 UID/GID，用于匹配 NAS 共享目录权限 |
 | `MEDIA_FFPROBE_PATH` | `ffprobe` | 影音技术信息读取程序；缺失时仍可扫描入库，时长、标签及章节信息可能不完整 |
 | `MEDIA_FFMPEG_PATH` | `ffmpeg` | 内嵌封面与字幕提取程序，不提供转码 |
+| `MEDIA_REMOTE_AUDIO_METADATA` | `false` | 设为 `true` 时，扫描期间读取 OpenList 音乐和有声书的内嵌标签、封面、歌词、时长及章节，每个新增或变化的文件需要少量 Range 请求 |
 | `WEB_DIR` | 当前工作目录下的 `web` | 已构建 Web 客户端目录 |
 
 修改 Compose 环境变量后执行 `docker compose up -d`。签名密钥需要稳定保存，否则已有会话会失效。数据目录中的账号、进度和笔记不能靠重新扫描书籍恢复。
@@ -107,7 +108,7 @@ reader 代理语音请求，不内置合成模型。上游接口需兼容项目�
 
 在线匹配在「我的 → 服务配置」的 TMDB 和 MusicBrainz 分类中配置令牌、API Key、应用标识与联系地址。可测试连接、调整资料语言并保存，无需重启。本地 NFO 和标签读取不依赖在线凭据。
 
-OpenList 连接信息在建库界面设置，无需本地挂载；服务端必须能访问 OpenList 和其下载源。远端内嵌资料暂不读取，某些驱动需要 OpenList Web 代理。配置与限制见 [OpenList 接入](media-openlist.md)。
+OpenList 连接信息在建库界面设置，无需本地挂载；服务端必须能访问 OpenList 和其下载源。远端音乐和有声书的内嵌资料仅在设置 `MEDIA_REMOTE_AUDIO_METADATA=true` 后读取，某些驱动需要 OpenList Web 代理。配置与限制见 [OpenList 接入](media-openlist.md)。
 
 影音使用独立 media.db；阅读与账号使用 reader.db。备份整个 DATA_DIR，成对恢复，见[备份指南](backup.zh-CN.md)。
 

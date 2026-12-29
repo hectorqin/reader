@@ -8,6 +8,8 @@ export interface StorageEntry {
   modifiedAt: number;
   /** A move hint, not a content hash or a work identity. */
   fileIdentity: string | null;
+  /** Set by `list` when one storage combines several: files with the same value come from the same one. */
+  source?: string;
 }
 
 export interface ByteRange {

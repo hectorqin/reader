@@ -14,6 +14,8 @@ interface RemoteObject {
   is_dir: boolean;
   modified: string;
   raw_url?: string;
+  /** Driver of the mount which holds the object. */
+  provider?: string;
 }
 interface VideoPreviewData {
   video_preview_play_info?: {
@@ -228,7 +230,7 @@ export class OpenListMediaStorage implements MediaStorage {
       seen = new Set<string>();
     let total: number | undefined;
     for (let page = 1; ; page++) {
-      const data = await this.api<{ content: unknown[] | null; total: number }>(
+      const data = await this.api<{ content: unknown[] | null; total: number; provider?: unknown }>(
         'list',
         {
           path: ref ? this.path(ref) : this.root,
@@ -254,7 +256,7 @@ export class OpenListMediaStorage implements MediaStorage {
         const obj = this.object(value);
         if (seen.has(obj.name)) throw remoteError('MEDIA_OPENLIST_CHANGED');
         seen.add(obj.name);
-        entries.push(obj);
+        entries.push({ ...obj, provider: typeof data.provider === 'string' ? data.provider : undefined });
       }
       if (entries.length > total) throw remoteError('MEDIA_OPENLIST_CHANGED');
       if (entries.length === total)
@@ -262,17 +264,21 @@ export class OpenListMediaStorage implements MediaStorage {
     }
   }
   async *list(signal?: AbortSignal): AsyncIterable<StorageEntry> {
-    const pending = [''];
+    // OpenList does not name the mount of a file, but the driver changes at the root folder of each mount.
+    const pending: Array<{ prefix: string; source: string; provider?: string }> = [{ prefix: '', source: '' }];
     let directories = 0;
     while (pending.length) {
       signal?.throwIfAborted();
-      const prefix = pending.pop()!;
+      const { prefix, ...parent } = pending.pop()!;
       if (++directories > 10_000 || prefix.split('/').length > 64) throw remoteError();
-      for (const obj of await this.directory(prefix, signal)) {
+      const objects = await this.directory(prefix, signal),
+        provider = objects[0]?.provider,
+        source = provider === parent.provider ? parent.source : prefix;
+      for (const obj of objects) {
         const ref = prefix ? `${prefix}/${obj.name}` : obj.name;
         this.path(ref);
-        if (obj.is_dir) pending.push(ref);
-        else yield this.entry(ref, obj);
+        if (obj.is_dir) pending.push({ prefix: ref, source, provider });
+        else yield { ...this.entry(ref, obj), source };
       }
     }
   }
